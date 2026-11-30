@@ -1,0 +1,547 @@
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from pathlib import Path
+from typing import Any, Dict, Iterable, List, Optional
+
+from . import store
+from .dedup import dedupe
+from .ingest import fetch_article, seed_entities, seed_queries
+from .normalize import canonical_url, clean_text, iso, now_utc, parse_datetime
+from .projects import (
+    append_jsonl,
+    load_project,
+    read_json,
+    read_jsonl,
+    save_project,
+    set_status,
+    write_json,
+    write_jsonl,
+)
+from .rank import rank_items
+from .schema import make_source
+from .sources import fetch_all, resolve_sources
+
+SEED_SOURCE = make_source("seed", "用户输入", "seed", "zh", 1.2)
+WEB_SOURCE = make_source("web", "网页", "web_article", "mixed", 1.0)
+CLAIM_WORDS = (
+    "发布", "推出", "宣布", "收购", "融资", "增长", "下降", "超过", "达到",
+    "支持", "不支持", "问题", "风险", "裁员", "召回", "判决", "处罚", "合作",
+    "定价", "售价", "上线", "开源", "测试", "评测", "对比", "认为", "表示",
+)
+
+
+def _seed_item(project: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    seed = project.get("seed") or {}
+    article = seed.get("article") or {}
+    if article.get("text") or article.get("title"):
+        text = article.get("text") or ""
+        return {
+            "id": f"seed-{project['id']}",
+            "source": dict(SEED_SOURCE),
+            "title": clean_text(article.get("title") or project.get("title"), 300),
+            "title_original": None,
+            "summary": clean_text(article.get("summary") or text[:600], 900),
+            "content_excerpt": clean_text(text, 1500),
+            "url": canonical_url(article.get("url") or ""),
+            "url_page": article.get("url") or f"local://{project['id']}/seed",
+            "author": article.get("author"),
+            "published_at": article.get("published_at"),
+            "fetched_at": iso(now_utc()),
+            "lang": "zh",
+            "category": "other",
+            "tags": ["seed"],
+            "native": {"score": None, "score_kind": "seed", "content_hash": article.get("content_hash")},
+            "query": {},
+            "rank_score": 100.0,
+            "cluster_id": "",
+            "duplicate_of": None,
+            "also_seen_in": [],
+            "duplicate_count": 1,
+            "published_at_estimated": not bool(article.get("published_at")),
+        }
+    text = clean_text(seed.get("text") or "", 3000)
+    if not text:
+        return None
+    return {
+        "id": f"seed-{project['id']}",
+        "source": dict(SEED_SOURCE),
+        "title": clean_text(project.get("title") or text, 300),
+        "title_original": None,
+        "summary": text[:900],
+        "content_excerpt": clean_text(text, 1500),
+        "url": "",
+        "url_page": f"local://{project['id']}/seed",
+        "author": None,
+        "published_at": None,
+        "fetched_at": iso(now_utc()),
+        "lang": "zh",
+        "category": "other",
+        "tags": ["seed"],
+        "native": {"score": None, "score_kind": "seed"},
+        "query": {},
+        "rank_score": 100.0,
+        "cluster_id": "",
+        "duplicate_of": None,
+        "also_seen_in": [],
+        "duplicate_count": 1,
+        "published_at_estimated": True,
+    }
+
+
+def _web_item(article: Dict[str, Any], kind: str = "web_article") -> Optional[Dict[str, Any]]:
+    text = article.get("text") or ""
+    if not text and not article.get("title"):
+        return None
+    blob = ((article.get("title") or "") + " " + text).lower()
+    if any(marker in blob for marker in ("cf_app_waf", "cf-browser-verification", "just a moment", "access denied", "enable javascript")):
+        return None
+    digest = article.get("content_hash") or hashlib.sha1(((article.get("url") or "") + (article.get("title") or "")).encode("utf-8")).hexdigest()
+    source = dict(WEB_SOURCE)
+    if kind in ("official", "media", "community"):
+        source["kind"] = kind
+        source["name"] = {"official": "官方", "media": "媒体", "community": "社区"}[kind]
+        source["weight"] = 1.1 if kind == "official" else 1.0
+    return {
+        "id": "web-" + re.sub(r"[^a-zA-Z0-9]", "", digest)[:12],
+        "source": source,
+        "title": clean_text(article.get("title"), 300),
+        "title_original": None,
+        "summary": clean_text(article.get("summary") or text[:600], 900),
+        "content_excerpt": clean_text(text, 1500),
+        "url": canonical_url(article.get("url") or ""),
+        "url_page": article.get("url") or "",
+        "author": article.get("author"),
+        "published_at": article.get("published_at"),
+        "fetched_at": article.get("fetched_at") or iso(now_utc()),
+        "lang": "zh",
+        "category": "other",
+        "tags": ["web"],
+        "native": {"score": None, "score_kind": "web", "content_hash": article.get("content_hash")},
+        "query": {},
+        "rank_score": 90.0,
+        "cluster_id": "",
+        "duplicate_of": None,
+        "also_seen_in": [],
+        "duplicate_count": 1,
+        "published_at_estimated": not bool(article.get("published_at")),
+    }
+
+
+def plan_queries(project: Dict[str, Any]) -> List[str]:
+    seed = project.get("seed") or {}
+    text = seed.get("text") or project.get("title") or ""
+    if project.get("seed_type") == "article":
+        text = project.get("title") or text[:120]
+    entities = seed.get("entities") or seed_entities(text)
+    if not entities:
+        entities = seed_entities(text + " " + (seed.get("article") or {}).get("text", ""))
+    return seed_queries(text, project.get("seed_type", "unknown"), entities)
+
+
+def _assign_evidence(items: List[Dict[str, Any]]) -> None:
+    used = []
+    for item in items:
+        eid = item.get("evidence_id")
+        if eid and eid.startswith("E") and eid[1:].isdigit():
+            used.append(int(eid[1:]))
+    next_index = max(used, default=0) + 1
+    for item in items:
+        if not item.get("evidence_id"):
+            item["evidence_id"] = f"E{next_index:02d}"
+            next_index += 1
+
+
+def _save_sources(project_id: str, items: List[Dict[str, Any]]) -> None:
+    rows = []
+    seen = set()
+    for item in items:
+        source = item.get("source") or {}
+        source_id = source.get("id", "")
+        if source_id in seen:
+            continue
+        seen.add(source_id)
+        rows.append(
+            {
+                "source_id": source_id,
+                "type": source.get("kind", ""),
+                "url": item.get("url") or item.get("url_page"),
+                "title": source.get("name", ""),
+                "trust_tier": "T1" if source.get("kind") in ("official", "seed") else "T2",
+                "status": "fetched",
+            }
+        )
+    write_jsonl(project_id, "sources.jsonl", rows)
+
+
+def _db_save_research(project_id: str, items: List[Dict[str, Any]], facts: List[Dict[str, Any]], entities: List[Dict[str, Any]]) -> None:
+    conn = store.connect(None)
+    try:
+        for item in items:
+            source = item.get("source") or {}
+            conn.execute(
+                "INSERT OR REPLACE INTO content_items "
+                "(project_id, item_id, evidence_id, source_id, title, url, published_at, lang, category, rank_score, data) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    project_id, item.get("id", ""), item.get("evidence_id", ""), source.get("id", ""),
+                    item.get("title", ""), item.get("url", ""), item.get("published_at", ""),
+                    item.get("lang", ""), item.get("category", ""), item.get("rank_score", 0),
+                    json.dumps(item, ensure_ascii=False),
+                ),
+            )
+        for fact in facts:
+            conn.execute(
+                "INSERT OR REPLACE INTO content_facts (project_id, fact_id, statement, evidence_ids, status, data) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                (
+                    project_id, fact["fact_id"], fact["statement"],
+                    json.dumps(fact.get("evidence_ids", []), ensure_ascii=False),
+                    fact.get("status", ""), json.dumps(fact, ensure_ascii=False),
+                ),
+            )
+        for entity in entities:
+            conn.execute(
+                "INSERT OR REPLACE INTO content_entities (project_id, entity_id, name, type, aliases, data) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                (
+                    project_id, entity["entity_id"], entity["name"], entity.get("type", ""),
+                    json.dumps(entity.get("aliases", []), ensure_ascii=False),
+                    json.dumps(entity, ensure_ascii=False),
+                ),
+            )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def _facts_from_items(items: List[Dict[str, Any]], entities: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    entity_names = [entity["name"] for entity in entities]
+    facts: List[Dict[str, Any]] = []
+    for item in items:
+        eid = item.get("evidence_id", "")
+        text = (item.get("summary") or "") + "。" + (item.get("title") or "")
+        sentences = [s.strip() for s in re.split(r"[。！？!?]", text) if 15 <= len(s.strip()) <= 220]
+        added = 0
+        for sentence in sentences:
+            has_signal = bool(re.search(r"\d", sentence)) or any(word in sentence for word in CLAIM_WORDS) or any(name in sentence for name in entity_names)
+            if not has_signal:
+                continue
+            fact_id = f"F{len(facts) + 1:03d}"
+            facts.append(
+                {
+                    "fact_id": fact_id,
+                    "statement": clean_text(sentence, 240),
+                    "evidence_ids": [eid],
+                    "source_id": (item.get("source") or {}).get("id", ""),
+                    "source_url": item.get("url") or item.get("url_page"),
+                    "source_title": item.get("title"),
+                    "status": "supported",
+                    "confidence": 0.7,
+                    "quote": clean_text(sentence, 240),
+                }
+            )
+            added += 1
+            if added >= 2:
+                break
+    return facts
+
+
+def _entities_from_items(project: Dict[str, Any], items: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    seed = project.get("seed") or {}
+    names: List[str] = list(seed.get("entities") or [])
+    for item in items:
+        names.extend(seed_entities((item.get("title") or "") + " " + (item.get("summary") or ""), limit=4))
+    seen = set()
+    entities: List[Dict[str, Any]] = []
+    for name in names:
+        name = clean_text(name, 60)
+        if not name or name in seen:
+            continue
+        seen.add(name)
+        lower = name.lower()
+        if any(word in name for word in ("公司", "集团", "科技", "实验室", "研究院")):
+            kind = "company"
+        elif any(word in name for word in ("产品", "平台", "模型", "机器人", "设备")):
+            kind = "product"
+        elif any(word in name for word in ("创始人", "CEO", "教授", "博士")):
+            kind = "person"
+        else:
+            kind = "technology"
+        entities.append({"entity_id": f"ENT{len(entities)+1:02d}", "name": name, "type": kind, "aliases": []})
+    return entities[:20]
+
+
+def coverage(project_id: str) -> Dict[str, Any]:
+    project = load_project(project_id)
+    items = read_jsonl(project_id, "items.jsonl")
+    facts = read_jsonl(project_id, "facts.jsonl")
+    by_source: Dict[str, int] = {}
+    by_category: Dict[str, int] = {}
+    domains = set()
+    official = 0
+    seed_sources = 0
+    for item in items:
+        source = item.get("source") or {}
+        source_id = source.get("id", "unknown")
+        by_source[source_id] = by_source.get(source_id, 0) + 1
+        by_category[item.get("category", "other")] = by_category.get(item.get("category", "other"), 0) + 1
+        url = item.get("url") or ""
+        if "://" in url:
+            domains.add(url.split("://", 1)[1].split("/", 1)[0].lower())
+        if source.get("kind") == "official":
+            official += 1
+        if source.get("kind") == "seed":
+            seed_sources += 1
+    gaps: List[str] = []
+    if len(items) < 8:
+        gaps.append(f"证据只有 {len(items)} 条，少于 8 条")
+    if len(domains) < 2:
+        gaps.append("独立来源不足，至少需要 2 个不同域名/来源")
+    if official == 0:
+        gaps.append("缺少官方/一手来源")
+    if not facts:
+        gaps.append("尚未抽出可引用的事实")
+    return {
+        "project_id": project_id,
+        "seed_type": project.get("seed_type"),
+        "items": len(items),
+        "facts": len(facts),
+        "independent_sources": len(domains),
+        "official_sources": official,
+        "seed_sources": seed_sources,
+        "by_source": by_source,
+        "by_category": by_category,
+        "gaps": gaps,
+        "verdict": "PASS" if not gaps else "PASS_WITH_GAP",
+    }
+
+
+GATE_MIN_EXTERNAL_ITEMS = 4
+GATE_MIN_INDEPENDENT_SOURCES = 3
+OFFICIAL_REQUIRED_TYPES = ("company", "product", "event")
+
+
+def gate(project_id: str) -> Dict[str, Any]:
+    """Evidence sufficiency gate before topic generation.
+
+    External evidence excludes the user's own seed. A project may continue when
+    the minimums are met, or when the user has explicitly accepted the gaps.
+    """
+    project = load_project(project_id)
+    cov = read_json(project_id, "coverage.json", {}) or {}
+    if not cov:
+        cov = coverage(project_id)
+    external_items = max(0, int(cov.get("items", 0)) - int(cov.get("seed_sources", 0)))
+    independent = int(cov.get("independent_sources", 0))
+    official = int(cov.get("official_sources", 0))
+    blockers: List[str] = []
+    if external_items < GATE_MIN_EXTERNAL_ITEMS:
+        blockers.append(f"外部证据只有 {external_items} 条，至少需要 {GATE_MIN_EXTERNAL_ITEMS} 条（不含用户输入）")
+    if independent < GATE_MIN_INDEPENDENT_SOURCES:
+        blockers.append(f"独立来源只有 {independent} 个，至少需要 {GATE_MIN_INDEPENDENT_SOURCES} 个")
+    if project.get("seed_type") in OFFICIAL_REQUIRED_TYPES and official == 0:
+        blockers.append("缺少官方/一手来源（公司/产品/事件类题材需要）")
+    accepted = project.get("accepted_gaps") or {}
+    return {
+        "project_id": project_id,
+        "seed_type": project.get("seed_type"),
+        "external_items": external_items,
+        "independent_sources": independent,
+        "official_sources": official,
+        "blockers": blockers,
+        "blocked": bool(blockers) and not accepted,
+        "accepted": bool(accepted),
+        "accepted_at": accepted.get("at") if accepted else None,
+        "accepted_note": accepted.get("note") if accepted else None,
+        "accepted_gaps": accepted.get("gaps") if accepted else [],
+    }
+
+
+def accept_gap(project_id: str, note: str = "") -> Dict[str, Any]:
+    project = load_project(project_id)
+    info = gate(project_id)
+    if not info["blockers"]:
+        return {"accepted": False, "message": "证据已达标，不需要接受缺口", "gate": info}
+    project["accepted_gaps"] = {
+        "gaps": info["blockers"],
+        "note": clean_text(note, 300),
+        "at": iso(now_utc()),
+        "external_items": info["external_items"],
+    }
+    save_project(project)
+    return {
+        "accepted": True,
+        "message": "已记录缺口接受；选题生成将继续，缺口仍会显示在 coverage 和 review 中",
+        "gate": gate(project_id),
+    }
+
+
+def run_research(
+    project_id: str,
+    preview: bool = False,
+    sources: str = "auto",
+    days: int = 30,
+    max_items: int = 60,
+    add_urls: Optional[Iterable[str]] = None,
+) -> Dict[str, Any]:
+    project = load_project(project_id)
+    if (project.get("intake") or {}).get("status") != "confirmed":
+        raise ValueError("任务卡尚未确认；先运行 topicovo confirm-task " + project_id)
+    queries = plan_queries(project)
+    if preview:
+        queries = queries[:3]
+        max_items = min(max_items, 15)
+    results = fetch_all(
+        terms=queries,
+        days=days,
+        limit=max_items,
+        sources=resolve_sources(sources, days),
+        per_source=min(max_items, 30),
+    )
+    items: List[Dict[str, Any]] = []
+    source_rows = []
+    for result in results:
+        items.extend(result.items)
+        source_rows.append(
+            {
+                "source_id": result.source_id,
+                "count": len(result.items),
+                "elapsed_ms": result.elapsed_ms,
+                "warnings": result.warnings,
+                "error": result.error,
+            }
+        )
+    seed_item = _seed_item(project)
+    if seed_item:
+        items.insert(0, seed_item)
+    for url in add_urls or []:
+        try:
+            article = fetch_article(url)
+            item = _web_item(article)
+            if item:
+                items.append(item)
+        except Exception:
+            continue
+    unique = dedupe(items)
+    items = rank_items(unique, queries, half_life_days=14.0)
+    for item in items:
+        if (item.get("source") or {}).get("id") == "seed":
+            item["rank_score"] = max(float(item.get("rank_score", 0)), 95.0)
+    items = sorted(items, key=lambda item: (item.get("rank_score", 0), item.get("published_at") or ""), reverse=True)[:max_items]
+    _assign_evidence(items)
+    _save_sources(project_id, items)
+    write_jsonl(project_id, "items.jsonl", items)
+
+    entities = _entities_from_items(project, items)
+    write_json(project_id, "entities.json", entities)
+    facts = _facts_from_items(items, entities)
+    write_jsonl(project_id, "facts.jsonl", facts)
+    write_json(
+        project_id,
+        "queries.json",
+        {"queries": queries, "preview": preview, "sources": sources, "days": days},
+    )
+    cov = coverage(project_id)
+    write_json(project_id, "coverage.json", cov)
+    _db_save_research(project_id, items, facts, entities)
+    project = load_project(project_id)
+    project["status"] = "research_ready"
+    save_project(project)
+    return {
+        "project": project,
+        "queries": queries,
+        "items": items,
+        "facts": facts,
+        "entities": entities,
+        "coverage": cov,
+        "sources": source_rows,
+        "preview": preview,
+    }
+
+
+def search_plan(project_id: str, limit: int = 8) -> Dict[str, Any]:
+    project = load_project(project_id)
+    queries = plan_queries(project)[:limit]
+    seed_type = project.get("seed_type", "unknown")
+    purposes = {
+        "article": ["种子文章的核心实体", "引用/参考来源", "后续报道", "反方/争议", "背景"],
+        "product": ["官方产品页", "定价/发布", "评测/对比", "竞品", "用户反馈/争议"],
+        "company": ["官网/About", "融资/财报", "产品线", "关键人物", "风险/诉讼"],
+        "event": ["官方通报", "时间线", "独立报道", "当事人回应", "影响/后续"],
+        "text": ["主题相关", "背景/定义", "最新进展", "反方/风险", "案例/数据"],
+    }.get(seed_type, ["主题相关", "最新进展", "背景", "反方/风险"])
+    plan = []
+    for index, query in enumerate(queries):
+        plan.append(
+            {
+                "query": query,
+                "purpose": purposes[index % len(purposes)],
+                "source_hint": "official" if index == 0 else ("media" if index < 3 else "community/counter"),
+            }
+        )
+    return {
+        "project_id": project_id,
+        "seed_type": seed_type,
+        "queries": plan,
+        "instructions": (
+            "Use the host agent's own WebSearch/WebFetch or browser search. "
+            "Do not require a paid search API. Prefer official/first-party pages, then reputable media, then community. "
+            "Collect 3-8 URLs; skip login/paywall pages; pass the URLs to topicovo add-sources."
+        ),
+        "existing_urls": [item.get("url") for item in read_jsonl(project_id, "items.jsonl") if item.get("url")],
+    }
+
+
+def add_sources(project_id: str, urls: Iterable[str], kind: str = "web_article") -> Dict[str, Any]:
+    project = load_project(project_id)
+    if (project.get("intake") or {}).get("status") != "confirmed":
+        raise ValueError("任务卡尚未确认；先运行 topicovo confirm-task " + project_id)
+    existing_items = read_jsonl(project_id, "items.jsonl")
+    existing_urls = {canonical_url(item.get("url") or item.get("url_page") or "") for item in existing_items}
+    added: List[Dict[str, Any]] = []
+    failed: List[Dict[str, str]] = []
+    reclassified = 0
+    for url in urls:
+        canonical = canonical_url(url)
+        if canonical and canonical in existing_urls:
+            if kind in ("official", "media", "community"):
+                for item in existing_items:
+                    if canonical_url(item.get("url") or item.get("url_page") or "") == canonical:
+                        source = item.setdefault("source", {})
+                        source["kind"] = kind
+                        source["name"] = {"official": "官方", "media": "媒体", "community": "社区"}[kind]
+                        source["weight"] = 1.1 if kind == "official" else 1.0
+                        reclassified += 1
+            continue
+        try:
+            article = fetch_article(url)
+            item = _web_item(article, kind=kind)
+            if not item:
+                failed.append({"url": url, "error": "无法提取正文"})
+                continue
+            added.append(item)
+            if canonical:
+                existing_urls.add(canonical)
+        except Exception as exc:  # noqa: BLE001 - one URL must not kill the batch
+            failed.append({"url": url, "error": f"{type(exc).__name__}: {exc}"})
+    items = dedupe(existing_items + added)
+    _assign_evidence(items)
+    write_jsonl(project_id, "items.jsonl", items)
+    entities = _entities_from_items(project, items)
+    write_json(project_id, "entities.json", entities)
+    facts = _facts_from_items(items, entities)
+    write_jsonl(project_id, "facts.jsonl", facts)
+    cov = coverage(project_id)
+    write_json(project_id, "coverage.json", cov)
+    _db_save_research(project_id, items, facts, entities)
+    return {"added": len(added), "reclassified": reclassified, "failed": failed, "items": len(items), "coverage": cov}
+
+
+def add_source(project_id: str, url: str, kind: str = "web_article") -> Dict[str, Any]:
+    result = add_sources(project_id, [url], kind=kind)
+    if result.get("added", 0) == 0 and not result.get("reclassified"):
+        raise RuntimeError("无法从该 URL 提取正文或 URL 已存在")
+    return result

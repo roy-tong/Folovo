@@ -1,0 +1,61 @@
+# Changelog
+
+## 0.7.0 — 2026-11-30
+
+- Evidence gate before topics: external evidence (excluding the user's seed) >= 4, independent sources >= 3, and an official source for company/product/event seeds. `next` returns `stage=research` with gaps; `accept-gap --note` records an explicit user decision.
+- `topics` and `apply topics` enforce the same gate, so the CLI, MCP and host-model paths cannot bypass it.
+- Shorter search queries: sentence clauses are reduced to subject + intent (e.g. `人形机器人量产`, `AI 编程 Agent`), capped at 24 characters.
+- Evidence items now keep `content_excerpt` (1500 chars); number checks compare against the excerpt instead of the 300-char summary and skip years and bare single digits.
+- Platform hard limits: exceeding a profile's max length or max paragraph is now an issue (FAIL), not a warning; Xiaohongshu variants no longer append a citation block that pushed them over 900 chars.
+- `add-sources --kind official|media|community` classifies host-found pages so company/product/event projects can satisfy the official-source requirement without a bypass.
+- Added `topicovo_accept_gap` MCP tool and updated the skill with the evidence gate; 13 unit tests.
+
+## 0.4.0 — 2026-11-30
+
+- Content workflow: project workspace, open input (article/product/company/event/text), guided intake, task card, research expansion, evidence ledger, facts/entities/coverage.
+- Topic and outline generation with human gates; deterministic fallback and optional model.
+- Platform profiles for WeChat, Xiaohongshu, Zhihu, X, blog, newsletter, LinkedIn and video; canonical draft + variants; platform fit.
+- Quality gates: citation integrity, unsupported claims, number/quote checks, source diversity, platform fit.
+- CLI and MCP content tools; Skill updated with guided-intake and four human gates.
+- 5 core tests for seed detection, intake, end-to-end chain, platform fit and missing citations.
+
+## 0.3.0 — 2026-11-30
+
+- Project workspace, state machine, conversation/questions/answers/assumptions.
+- Event/random-text input support; article extraction with optional bs4/lxml/pypdf.
+- Research expansion reusing Signal sources; evidence IDs, facts, entities, coverage.
+- Topic/outline generation (v0.3 scope).
+
+## 0.2.0 — 2026-11-30
+
+- Renamed the product from `intel-sweep` to **Topicovo** and moved it into the ovo family.
+- Added feed profiles: `rsshub` (36氪快讯、虎嗅、机器之心、品玩、36氪资讯) and `wechat`/`local` for account-level RSS.
+- Added local SQLite persistence: `runs`, `items`, `item_runs`; `history`, `trend`, `export` commands.
+- Added `topicovo_history` and `topicovo_trend` MCP tools.
+- Run directories now carry a short id to avoid same-second collisions.
+- Kept the v0.1 behavior: six source adapters, normalization, dedup, ranking, Markdown brief, CLI/MCP/Skill.
+
+## 0.1.0 — 2026-11-30
+
+- Initial keyword-driven sweep: AIHOT, AI News Radar, Chinese/English RSS, arXiv, Hacker News.
+- Unified `topicovo/1` item schema, URL canonicalization, title-similarity dedup, relevance/freshness ranking.
+- Markdown brief + `items.jsonl` + `run.json`.
+- CLI, MCP and Skill surfaces; zero third-party dependencies.
+
+## 0.5.0 — 2026-11-30
+
+- Host search is now the default discovery path: `search-plan` emits queries/purposes; the host agent uses its own WebSearch/WebFetch; `add-sources` ingests the found URLs and recomputes facts/coverage. A paid search API is only a headless fallback and is not required.
+- Added stable evidence IDs: adding sources no longer renumbers existing `E01…` citations.
+- HTML export via the local `report-html` generator: `export-draft --format html|both`; MCP `topicovo_export` supports `format`.
+- Added MCP `topicovo_search_plan`, `topicovo_add_sources`; CLI `search-plan`, `add-sources`.
+- Version/docs/tests updated.
+
+## 0.6.0 — 2026-11-30
+
+- Agent-native positioning: Skill/MCP are primary; CLI is debug/headless.
+- `topicovo_next` / `next` control surface: returns stage, next tool, confirmation requirement, question cards/task card and next command; agents must not hardcode the workflow.
+- Optional open-source adapters with fallback: trafilatura (article extraction), feedparser (RSS), RapidFuzz (English title dedup), jieba (Chinese query terms), markdown-it (HTML fallback).
+- Optional extras: `extract`, `dedupe`, `zh`, `render`.
+- research-to-publish handoff package: `export-r2p` writes draft/evidence/claims/platforms/manifest; `--run` creates r2p source/topic/claims/brief without writing editorial or publishing.
+- Open-source reuse assessment document.
+- 8 core tests including next-state machine and a mock model API path.

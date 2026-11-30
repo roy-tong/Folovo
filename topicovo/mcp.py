@@ -1,0 +1,584 @@
+from __future__ import annotations
+
+import json
+import re
+import sys
+from typing import Any, Dict, List, Optional
+
+from . import __version__, agent, exporting, generate, ingest, intake, platforms, projects, research, review as review_mod, store
+from .feeds import describe as describe_feeds
+from .pipeline import load_run, run_sweep
+from .sources import FEEDS, SOURCE_REGISTRY
+
+SERVER_NAME = "topicovo"
+DEFAULT_PROTOCOL_VERSION = "2025-06-18"
+SUPPORTED_PROTOCOL_VERSIONS = {"2024-11-05", "2025-03-26", "2025-06-18"}
+SERVER_INSTRUCTIONS = (
+    "Topicovo (ovo family, content production) exposes the Signal engine: keyword-driven "
+    "multi-source collection, normalization, deduplication, ranking, and a local SQLite time series. "
+    "Call topicovo when the user provides a keyword, industry, company, or topic. "
+    "Sources: AIHOT (Chinese curated AI news and events), AI News Radar (24k+ archive, "
+    "mixed Chinese/English), Chinese and English RSS feeds, arXiv, and Hacker News. "
+    "The tool normalizes items, deduplicates near-identical titles, ranks by keyword "
+    "relevance and freshness, and writes a Markdown brief plus items.jsonl. "
+    "Agent-native control: after every user action call topicovo_next and follow its next_tool/next_command; do not hardcode the workflow. Content workflow: topicovo_start -> topicovo_intake/topicovo_answer -> topicovo_task_card -> "
+    "topicovo_research -> topicovo_topics -> topicovo_select_topic -> topicovo_outline -> "
+    "topicovo_confirm_outline -> topicovo_draft -> topicovo_review -> topicovo_approve -> topicovo_export. "
+    "Human gates are mandatory: never auto-select a topic, auto-confirm an outline, or auto-approve a draft. "
+    "Ask at most 3 questions per turn, explain why, offer defaults/examples, and record assumptions. For discovery, prefer host-agent search: call topicovo_search_plan, use the host's WebSearch/WebFetch, then topicovo_add_sources; a paid search API is only a headless fallback. "
+    "Platform variants may change structure/length/tone but never facts, numbers or quotes. "
+    "Sweep tools remain available for standalone collection. "
+    "Always cite original links; rank_score is a relative ordering score, not credibility."
+)
+
+TOOLS: List[Dict[str, Any]] = [
+    {
+        "name": "topicovo_sweep",
+        "description": (
+            "Run one keyword-driven sweep across AIHOT, AI News Radar, Chinese/English RSS, "
+            "arXiv and Hacker News. Returns a Chinese Markdown brief, the run directory, and counts. "
+            "Use this whenever the user gives a keyword or topic to research."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "description": "关键词；多个词用逗号、顿号或分号分隔"},
+                "days": {"type": "integer", "default": 7, "minimum": 1, "maximum": 90},
+                "limit": {"type": "integer", "default": 60, "minimum": 1, "maximum": 200},
+                "sources": {
+                    "type": "string",
+                    "default": "auto",
+                    "description": "auto/all/zh 或逗号分隔：aihot,reports,radar,rss,arxiv,hn",
+                },
+                "en": {"type": "string", "description": "arXiv / Hacker News 的英文别名"},
+                "feeds": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "追加的自定义 RSS/Atom feed",
+                },
+                "profiles": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "feed profile：rsshub / wechat / local / all",
+                },
+                "db": {"type": "string", "description": "SQLite 路径；默认 ~/.topicovo/topicovo.db"},
+                "no_db": {"type": "boolean", "default": False, "description": "不写入 SQLite"},
+                "out": {"type": "string", "default": "./runs", "description": "运行目录"},
+            },
+            "required": ["query"],
+        },
+    },
+    {
+        "name": "topicovo_sources",
+        "description": "List available sources, default RSS feeds, feed profiles, and access notes.",
+        "inputSchema": {"type": "object", "properties": {}},
+    },
+    {
+        "name": "topicovo_history",
+        "description": "List persisted sweep runs from the local SQLite database.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "description": "只看这个关键词"},
+                "days": {"type": "integer", "default": 30, "minimum": 1, "maximum": 365},
+                "limit": {"type": "integer", "default": 50, "minimum": 1, "maximum": 200},
+                "db": {"type": "string", "description": "SQLite 路径"},
+            },
+        },
+    },
+    {
+        "name": "topicovo_trend",
+        "description": "Show daily seen/new item counts for a query from the local SQLite database.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "description": "关键词"},
+                "days": {"type": "integer", "default": 30, "minimum": 1, "maximum": 365},
+                "db": {"type": "string", "description": "SQLite 路径"},
+            },
+            "required": ["query"],
+        },
+    },
+    {
+        "name": "topicovo_start",
+        "description": "Create a content project from an article, product, company, event, random text or file. Returns questions/task card; does not auto-research.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "input": {"type": "string"},
+                "type": {"type": "string", "default": "auto"},
+                "project": {"type": "string"},
+                "file": {"type": "string"},
+                "url": {"type": "string"},
+                "platform": {"type": "string"},
+                "audience": {"type": "string"},
+                "length": {"type": "integer"},
+                "defaults": {"type": "boolean", "default": False}
+            },
+        },
+    },
+    {
+        "name": "topicovo_next",
+        "description": "Agent-native control surface: return the single next action, whether it needs user confirmation, question cards or next command. Call after every user action instead of hardcoding the workflow.",
+        "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]},
+    },
+    {
+        "name": "topicovo_intake",
+        "description": "Return the next up to 3 question cards for a project.",
+        "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]},
+    },
+    {
+        "name": "topicovo_answer",
+        "description": "Record an answer and return next questions or task card.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"project": {"type": "string"}, "question_id": {"type": "string"}, "value": {"type": "string"}},
+            "required": ["project", "question_id", "value"],
+        },
+    },
+    {
+        "name": "topicovo_task_card",
+        "description": "Show the task card (seed, platform, audience, length, assumptions).",
+        "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]},
+    },
+    {
+        "name": "topicovo_confirm_task",
+        "description": "Confirm the task card and allow research. Human gate.",
+        "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]},
+    },
+    {
+        "name": "topicovo_research",
+        "description": "Expand research and build the evidence ledger. Use preview=true for a quick scan.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "project": {"type": "string"},
+                "preview": {"type": "boolean", "default": False},
+                "sources": {"type": "string", "default": "auto"},
+                "days": {"type": "integer", "default": 30},
+                "max_items": {"type": "integer", "default": 60},
+                "add_urls": {"type": "array", "items": {"type": "string"}}
+            },
+            "required": ["project"],
+        },
+    },
+    {
+        "name": "topicovo_search_plan",
+        "description": "Return host-agent search queries. Use the host WebSearch/WebFetch, not a paid search API. Pass found URLs to topicovo_add_sources.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"project": {"type": "string"}, "limit": {"type": "integer", "default": 8}},
+            "required": ["project"],
+        },
+    },
+    {
+        "name": "topicovo_add_sources",
+        "description": "Add one or more URLs found by host search as evidence, then recompute facts/coverage.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "project": {"type": "string"},
+                "urls": {"type": "array", "items": {"type": "string"}},
+                "kind": {"type": "string", "enum": ["web_article", "official", "media", "community"], "default": "web_article"},
+            },
+            "required": ["project", "urls"],
+        },
+    },
+    {
+        "name": "topicovo_accept_gap",
+        "description": "Explicitly accept evidence gaps with a reason so topic generation can proceed. Gaps stay visible in coverage and review.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"project": {"type": "string"}, "note": {"type": "string"}},
+            "required": ["project"],
+        },
+    },
+    {
+        "name": "topicovo_topics",
+        "description": "Generate 3-5 evidence-grounded topic candidates.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"project": {"type": "string"}, "count": {"type": "integer", "default": 5}, "no_model": {"type": "boolean", "default": False}},
+            "required": ["project"],
+        },
+    },
+    {
+        "name": "topicovo_select_topic",
+        "description": "Select a topic. Human gate.",
+        "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "topic_id": {"type": "string"}}, "required": ["project", "topic_id"]},
+    },
+    {
+        "name": "topicovo_outline",
+        "description": "Generate an outline from the selected topic.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"project": {"type": "string"}, "topic": {"type": "string"}, "sections": {"type": "integer", "default": 5}, "no_model": {"type": "boolean", "default": False}},
+            "required": ["project"],
+        },
+    },
+    {
+        "name": "topicovo_confirm_outline",
+        "description": "Confirm an outline. Human gate.",
+        "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "outline_id": {"type": "string", "default": "O1"}}, "required": ["project"]},
+    },
+    {
+        "name": "topicovo_draft",
+        "description": "Generate a canonical draft and platform variants.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "project": {"type": "string"},
+                "outline": {"type": "string", "default": "O1"},
+                "platforms": {"type": "array", "items": {"type": "string"}},
+                "no_model": {"type": "boolean", "default": False}
+            },
+            "required": ["project"],
+        },
+    },
+    {
+        "name": "topicovo_review",
+        "description": "Run citation, number, source-diversity and platform-fit checks.",
+        "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "draft_id": {"type": "string", "default": "D1"}}, "required": ["project"]},
+    },
+    {
+        "name": "topicovo_approve",
+        "description": "Approve a draft after review. Human gate.",
+        "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "draft_id": {"type": "string", "default": "D1"}}, "required": ["project"]},
+    },
+    {
+        "name": "topicovo_export_r2p",
+        "description": "Export an approved draft as a research-to-publish handoff package; optionally create r2p source/topic/brief.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "project": {"type": "string"},
+                "draft_id": {"type": "string", "default": "D1"},
+                "platform": {"type": "string"},
+                "out": {"type": "string"},
+                "workspace": {"type": "string"},
+                "run": {"type": "boolean", "default": False}
+            },
+            "required": ["project"],
+        },
+    },
+    {
+        "name": "topicovo_export",
+        "description": "Export an approved draft with evidence appendix. format=md|html|both; HTML uses the local report-html generator.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "project": {"type": "string"},
+                "draft_id": {"type": "string", "default": "D1"},
+                "platform": {"type": "string"},
+                "format": {"type": "string", "enum": ["md", "html", "both"], "default": "md"},
+                "out": {"type": "string"},
+                "html_out": {"type": "string"}
+            },
+            "required": ["project"],
+        },
+    },
+    {
+        "name": "topicovo_status",
+        "description": "Show project status, evidence coverage and next step.",
+        "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]},
+    },
+    {
+        "name": "topicovo_platforms",
+        "description": "List platform profiles.",
+        "inputSchema": {"type": "object", "properties": {}},
+    },
+    {
+        "name": "topicovo_read_run",
+        "description": "Read a previous sweep's brief and manifest by run directory.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"run_dir": {"type": "string", "description": "sweep 返回的运行目录"}},
+            "required": ["run_dir"],
+        },
+    },
+]
+
+
+def _respond(request_id: Any, result: Any = None, error: Optional[Dict[str, Any]] = None) -> None:
+    payload: Dict[str, Any] = {"jsonrpc": "2.0", "id": request_id}
+    if error is not None:
+        payload["error"] = error
+    else:
+        payload["result"] = result
+    sys.stdout.write(json.dumps(payload, ensure_ascii=False) + "\n")
+    sys.stdout.flush()
+
+
+def _tool_result(text: str, is_error: bool = False) -> Dict[str, Any]:
+    return {"content": [{"type": "text", "text": text}], "isError": is_error}
+
+
+def _call_tool(name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
+    if name == "topicovo_sweep":
+        query = str(arguments.get("query", "")).strip()
+        if not query:
+            return _tool_result("query 不能为空", is_error=True)
+        result = run_sweep(
+            query=query,
+            days=int(arguments.get("days", 7) or 7),
+            limit=int(arguments.get("limit", 60) or 60),
+            sources=str(arguments.get("sources", "auto") or "auto"),
+            en_query=arguments.get("en") or None,
+            feeds=arguments.get("feeds") or None,
+            profiles=arguments.get("profiles") or None,
+            db_path=arguments.get("db") or None,
+            write_db=not bool(arguments.get("no_db", False)),
+            out=str(arguments.get("out", "./runs") or "./runs"),
+        )
+        counts = result.get("manifest", {}).get("counts", {})
+        header = (
+            f"运行目录：{result['run_dir']}\n"
+            f"条目：{counts.get('returned', 0)}（原始 {counts.get('raw', 0)}，"
+            f"去重后 {counts.get('deduped', 0)}），中文 {counts.get('zh', 0)}，"
+            f"多源共同报道 {counts.get('clusters', 0)} 组\n\n"
+        )
+        return _tool_result(header + result.get("brief", ""))
+
+    if name == "topicovo_sources":
+        payload = {
+            "sources": SOURCE_REGISTRY,
+            "feeds": FEEDS,
+            "feed_profiles": describe_feeds(),
+            "note": "中文覆盖：AIHOT + AI News Radar + 中文 RSS；RSSHub/公众号用 profiles 追加。",
+        }
+        return _tool_result(json.dumps(payload, ensure_ascii=False, indent=2))
+
+    if name == "topicovo_history":
+        rows = store.history(
+            db_path=arguments.get("db") or None,
+            query=arguments.get("query") or None,
+            days=int(arguments.get("days", 30) or 30),
+            limit=int(arguments.get("limit", 50) or 50),
+        )
+        return _tool_result(json.dumps(rows, ensure_ascii=False, indent=2))
+
+    if name == "topicovo_trend":
+        query = str(arguments.get("query", "")).strip()
+        if not query:
+            return _tool_result("query 不能为空", is_error=True)
+        rows = store.trend(
+            query=query,
+            db_path=arguments.get("db") or None,
+            days=int(arguments.get("days", 30) or 30),
+        )
+        lines = ["| 日期 | 看到 | 新增 |", "| --- | ---: | ---: |"]
+        for row in rows:
+            lines.append(f"| {row['day']} | {row['seen']} | {row['new']} |")
+        if not rows:
+            lines.append("| — | 0 | 0 |")
+        return _tool_result("\n".join(lines))
+
+    if name == "topicovo_start":
+        source = str(arguments.get("url") or arguments.get("input") or "").strip()
+        seed_article = None
+        urls = []
+        if arguments.get("file"):
+            seed_article = ingest.read_file(str(arguments["file"]))
+            source = seed_article.get("text", "") or str(arguments["file"])
+            urls = [str(arguments["file"])]
+        elif source and re.match(r"^https?://", source, re.I):
+            seed_article = ingest.fetch_article(source)
+            source = seed_article.get("text", "") or source
+            urls = [str(arguments.get("url") or arguments.get("input"))]
+        seed_type = ingest.detect_seed_type(source, urls, str(arguments.get("type", "auto") or "auto"))
+        title = (seed_article or {}).get("title") or ingest.seed_title(source, urls[0] if urls else None)
+        project = projects.create_project(
+            source, seed_type=seed_type, title=title,
+            project_id=arguments.get("project") or None,
+            platform=arguments.get("platform") or None,
+            audience=arguments.get("audience") or None,
+            length=arguments.get("length") or None,
+            urls=urls, seed_article=seed_article,
+        )
+        if arguments.get("defaults"):
+            project = intake.apply_defaults(project["id"])
+            intake.confirm_task(project["id"])
+            project = projects.load_project(project["id"])
+        payload = {"project": project, "questions": intake.next_questions(project), "task_card": intake.build_task_card(project)}
+        return _tool_result(json.dumps(payload, ensure_ascii=False, indent=2))
+
+    if name == "topicovo_next":
+        return _tool_result(json.dumps(agent.next_step(str(arguments["project"])), ensure_ascii=False, indent=2))
+
+    if name == "topicovo_intake":
+        project = projects.load_project(str(arguments["project"]))
+        return _tool_result(json.dumps({"questions": intake.next_questions(project), "task_card": intake.build_task_card(project)}, ensure_ascii=False, indent=2))
+
+    if name == "topicovo_answer":
+        result = intake.record_answer(str(arguments["project"]), str(arguments["question_id"]), str(arguments["value"]))
+        return _tool_result(json.dumps(result, ensure_ascii=False, indent=2))
+
+    if name == "topicovo_task_card":
+        return _tool_result(json.dumps(intake.task_card(str(arguments["project"])), ensure_ascii=False, indent=2))
+
+    if name == "topicovo_confirm_task":
+        return _tool_result(json.dumps(intake.confirm_task(str(arguments["project"])), ensure_ascii=False, indent=2))
+
+    if name == "topicovo_research":
+        result = research.run_research(
+            str(arguments["project"]),
+            preview=bool(arguments.get("preview", False)),
+            sources=str(arguments.get("sources", "auto") or "auto"),
+            days=int(arguments.get("days", 30) or 30),
+            max_items=int(arguments.get("max_items", 60) or 60),
+            add_urls=arguments.get("add_urls") or None,
+        )
+        return _tool_result(json.dumps({"coverage": result["coverage"], "queries": result["queries"], "items": result["items"][:10]}, ensure_ascii=False, indent=2))
+
+    if name == "topicovo_search_plan":
+        return _tool_result(json.dumps(research.search_plan(str(arguments["project"]), limit=int(arguments.get("limit", 8) or 8)), ensure_ascii=False, indent=2))
+
+    if name == "topicovo_add_sources":
+        result = research.add_sources(str(arguments["project"]), arguments.get("urls") or [], kind=str(arguments.get("kind") or "web_article"))
+        return _tool_result(json.dumps(result, ensure_ascii=False, indent=2)[:16000])
+
+    if name == "topicovo_accept_gap":
+        result = research.accept_gap(str(arguments["project"]), note=str(arguments.get("note") or ""))
+        return _tool_result(json.dumps(result, ensure_ascii=False, indent=2))
+
+    if name == "topicovo_topics":
+        topics = generate.generate_topics(str(arguments["project"]), count=int(arguments.get("count", 5) or 5), use_model=not bool(arguments.get("no_model", False)))
+        return _tool_result(json.dumps(topics, ensure_ascii=False, indent=2))
+
+    if name == "topicovo_select_topic":
+        topic = generate.select_topic(str(arguments["project"]), str(arguments["topic_id"]))
+        return _tool_result(json.dumps(topic, ensure_ascii=False, indent=2))
+
+    if name == "topicovo_outline":
+        outline = generate.generate_outline(
+            str(arguments["project"]), topic_id=arguments.get("topic") or None,
+            sections=int(arguments.get("sections", 5) or 5), use_model=not bool(arguments.get("no_model", False)),
+        )
+        return _tool_result(json.dumps(outline, ensure_ascii=False, indent=2))
+
+    if name == "topicovo_confirm_outline":
+        outline = generate.confirm_outline(str(arguments["project"]), str(arguments.get("outline_id", "O1") or "O1"))
+        return _tool_result(json.dumps(outline, ensure_ascii=False, indent=2))
+
+    if name == "topicovo_draft":
+        result = generate.generate_draft(
+            str(arguments["project"]), outline_id=str(arguments.get("outline", "O1") or "O1"),
+            platforms=arguments.get("platforms") or None, use_model=not bool(arguments.get("no_model", False)),
+        )
+        return _tool_result(json.dumps({"draft": result["draft"], "variants": result["variants"]}, ensure_ascii=False, indent=2)[:18000])
+
+    if name == "topicovo_review":
+        review = review_mod.review_draft(str(arguments["project"]), str(arguments.get("draft_id", "D1") or "D1"))
+        return _tool_result(json.dumps(review, ensure_ascii=False, indent=2))
+
+    if name == "topicovo_approve":
+        result = review_mod.approve_draft(str(arguments["project"]), str(arguments.get("draft_id", "D1") or "D1"))
+        return _tool_result(json.dumps({"status": "approved", "draft_id": result["draft"].get("id")}, ensure_ascii=False, indent=2))
+
+    if name == "topicovo_export_r2p":
+        result = exporting.export_r2p(
+            str(arguments["project"]), str(arguments.get("draft_id", "D1") or "D1"),
+            platform=str(arguments.get("platform", "") or ""), out=str(arguments.get("out", "") or ""),
+            workspace=str(arguments.get("workspace", "") or ""), run=bool(arguments.get("run", False)),
+        )
+        return _tool_result(json.dumps(result, ensure_ascii=False, indent=2)[:18000])
+
+    if name == "topicovo_export":
+        results = {}
+        fmt = str(arguments.get("format", "md") or "md")
+        if fmt in ("md", "both"):
+            results["markdown"] = review_mod.export_draft(
+                str(arguments["project"]), str(arguments.get("draft_id", "D1") or "D1"),
+                platform=str(arguments.get("platform", "") or ""), out=str(arguments.get("out", "") or ""),
+            )
+        if fmt in ("html", "both"):
+            results["html"] = exporting.export_html(
+                str(arguments["project"]), str(arguments.get("draft_id", "D1") or "D1"),
+                platform=str(arguments.get("platform", "") or ""), out=str(arguments.get("html_out", "") or ""),
+            )
+        return _tool_result(json.dumps(results, ensure_ascii=False, indent=2))
+
+    if name == "topicovo_status":
+        project = projects.load_project(str(arguments["project"]))
+        context = generate.load_context(str(arguments["project"]))
+        payload = {
+            "project": project,
+            "coverage": context["coverage"],
+            "counts": {"items": len(context["items"]), "facts": len(context["facts"]), "topics": len(context["topics"])},
+            "questions": intake.next_questions(project),
+        }
+        return _tool_result(json.dumps(payload, ensure_ascii=False, indent=2)[:16000])
+
+    if name == "topicovo_platforms":
+        return _tool_result(json.dumps(platforms.load_profiles(), ensure_ascii=False, indent=2))
+
+    if name == "topicovo_read_run":
+        run_dir = str(arguments.get("run_dir", "")).strip()
+        if not run_dir:
+            return _tool_result("run_dir 不能为空", is_error=True)
+        data = load_run(run_dir)
+        text = data.get("brief", "") or "没有 brief.md"
+        manifest = json.dumps(data.get("manifest", {}), ensure_ascii=False, indent=2)
+        return _tool_result(text + "\n\n## manifest\n\n```json\n" + manifest + "\n```")
+
+    return _tool_result(f"未知工具：{name}", is_error=True)
+
+
+def _handle(message: Dict[str, Any]) -> None:
+    method = message.get("method")
+    request_id = message.get("id")
+    params = message.get("params") or {}
+
+    if method == "initialize":
+        requested = params.get("protocolVersion") or DEFAULT_PROTOCOL_VERSION
+        version = requested if requested in SUPPORTED_PROTOCOL_VERSIONS else DEFAULT_PROTOCOL_VERSION
+        _respond(
+            request_id,
+            {
+                "protocolVersion": version,
+                "capabilities": {"tools": {"listChanged": False}},
+                "serverInfo": {"name": SERVER_NAME, "version": __version__},
+                "instructions": SERVER_INSTRUCTIONS,
+            },
+        )
+        return
+
+    if method in ("notifications/initialized", "initialized"):
+        return
+
+    if method == "ping":
+        _respond(request_id, {})
+        return
+
+    if method == "tools/list":
+        _respond(request_id, {"tools": TOOLS})
+        return
+
+    if method == "tools/call":
+        name = str(params.get("name", ""))
+        arguments = params.get("arguments") or {}
+        try:
+            _respond(request_id, _call_tool(name, arguments))
+        except Exception as exc:  # noqa: BLE001 - return the failure as a tool error
+            _respond(request_id, _tool_result(f"{type(exc).__name__}: {exc}", is_error=True))
+        return
+
+    _respond(request_id, error={"code": -32601, "message": f"Method not found: {method}"})
+
+
+def main() -> None:
+    for line in sys.stdin:
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            message = json.loads(line)
+        except json.JSONDecodeError:
+            sys.stderr.write("topicovo-mcp: invalid JSON line\n")
+            continue
+        if isinstance(message, dict):
+            _handle(message)
+
+
+if __name__ == "__main__":
+    main()
