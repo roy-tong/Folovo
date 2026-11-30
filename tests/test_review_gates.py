@@ -10,8 +10,8 @@ import re
 import tempfile
 import unittest
 
-from topicovo import projects, research, review
-from topicovo.normalize import iso, now_utc
+from folovo import projects, research, review
+from folovo.normalize import iso, now_utc
 
 FILLER = "这一段是补充背景说明，用来满足平台的最小长度限制，不包含新的事实主张。"
 
@@ -50,8 +50,8 @@ def item(index: int, title: str, summary: str, url: str, kind: str = "web_articl
 class ReviewGateTest(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
-        self.old_home = os.environ.get("TOPICOVO_HOME")
-        os.environ["TOPICOVO_HOME"] = self.tmp.name
+        self.old_home = os.environ.get("FOLOVO_HOME")
+        os.environ["FOLOVO_HOME"] = self.tmp.name
         self.pid = "gate-project"
         projects.create_project("某公司发布 Product X", seed_type="event", project_id=self.pid, title="某公司发布 Product X")
         items = [
@@ -82,9 +82,9 @@ class ReviewGateTest(unittest.TestCase):
 
     def tearDown(self) -> None:
         if self.old_home is None:
-            os.environ.pop("TOPICOVO_HOME", None)
+            os.environ.pop("FOLOVO_HOME", None)
         else:
-            os.environ["TOPICOVO_HOME"] = self.old_home
+            os.environ["FOLOVO_HOME"] = self.old_home
         self.tmp.cleanup()
 
     def write_draft(self, draft: dict) -> None:

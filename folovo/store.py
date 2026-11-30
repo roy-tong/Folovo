@@ -58,10 +58,10 @@ CREATE INDEX IF NOT EXISTS idx_item_runs_query ON item_runs(query, seen_at);
 
 
 def default_db_path() -> Path:
-    root = os.environ.get("TOPICOVO_HOME")
-    base = Path(root).expanduser() if root else Path.home() / ".topicovo"
+    root = os.environ.get("FOLOVO_HOME")
+    base = Path(root).expanduser() if root else Path.home() / ".folovo"
     base.mkdir(parents=True, exist_ok=True)
-    return base / "topicovo.db"
+    return base / "folovo.db"
 
 
 def connect(db_path: Optional[str] = None) -> sqlite3.Connection:

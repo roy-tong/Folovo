@@ -10,22 +10,22 @@ from .feeds import describe as describe_feeds
 from .pipeline import load_run, run_sweep
 from .sources import FEEDS, SOURCE_REGISTRY
 
-SERVER_NAME = "topicovo"
+SERVER_NAME = "folovo"
 DEFAULT_PROTOCOL_VERSION = "2025-06-18"
 SUPPORTED_PROTOCOL_VERSIONS = {"2024-11-05", "2025-03-26", "2025-06-18"}
 SERVER_INSTRUCTIONS = (
-    "Topicovo (ovo family, content production) exposes the Signal engine: keyword-driven "
+    "Folovo (ovo family, content production) exposes the Signal engine: keyword-driven "
     "multi-source collection, normalization, deduplication, ranking, and a local SQLite time series. "
-    "Call topicovo when the user provides a keyword, industry, company, or topic. "
+    "Call folovo when the user provides a keyword, industry, company, or topic. "
     "Sources: AIHOT (Chinese curated AI news and events), AI News Radar (24k+ archive, "
     "mixed Chinese/English), Chinese and English RSS feeds, arXiv, and Hacker News. "
     "The tool normalizes items, deduplicates near-identical titles, ranks by keyword "
     "relevance and freshness, and writes a Markdown brief plus items.jsonl. "
-    "Agent-native control: after every user action call topicovo_next and follow its next_tool/next_command; do not hardcode the workflow. Content workflow: topicovo_start -> topicovo_intake/topicovo_answer -> topicovo_task_card -> "
-    "topicovo_research -> topicovo_topics -> topicovo_select_topic -> topicovo_outline -> "
-    "topicovo_confirm_outline -> topicovo_draft -> topicovo_review -> topicovo_approve -> topicovo_export. "
+    "Agent-native control: after every user action call folovo_next and follow its next_tool/next_command; do not hardcode the workflow. Content workflow: folovo_start -> folovo_intake/folovo_answer -> folovo_task_card -> "
+    "folovo_research -> folovo_topics -> folovo_select_topic -> folovo_outline -> "
+    "folovo_confirm_outline -> folovo_draft -> folovo_review -> folovo_approve -> folovo_export. "
     "Human gates are mandatory: never auto-select a topic, auto-confirm an outline, or auto-approve a draft. "
-    "Ask at most 3 questions per turn, explain why, offer defaults/examples, and record assumptions. For discovery, prefer host-agent search: call topicovo_search_plan, use the host's WebSearch/WebFetch, then topicovo_add_sources; a paid search API is only a headless fallback. "
+    "Ask at most 3 questions per turn, explain why, offer defaults/examples, and record assumptions. For discovery, prefer host-agent search: call folovo_search_plan, use the host's WebSearch/WebFetch, then folovo_add_sources; a paid search API is only a headless fallback. "
     "Platform variants may change structure/length/tone but never facts, numbers or quotes. "
     "Sweep tools remain available for standalone collection. "
     "Always cite original links; rank_score is a relative ordering score, not credibility."
@@ -33,7 +33,7 @@ SERVER_INSTRUCTIONS = (
 
 TOOLS: List[Dict[str, Any]] = [
     {
-        "name": "topicovo_sweep",
+        "name": "folovo_sweep",
         "description": (
             "Run one keyword-driven sweep across AIHOT, AI News Radar, Chinese/English RSS, "
             "arXiv and Hacker News. Returns a Chinese Markdown brief, the run directory, and counts. "
@@ -61,7 +61,7 @@ TOOLS: List[Dict[str, Any]] = [
                     "items": {"type": "string"},
                     "description": "feed profile：rsshub / wechat / local / all",
                 },
-                "db": {"type": "string", "description": "SQLite 路径；默认 ~/.topicovo/topicovo.db"},
+                "db": {"type": "string", "description": "SQLite 路径；默认 ~/.folovo/folovo.db"},
                 "no_db": {"type": "boolean", "default": False, "description": "不写入 SQLite"},
                 "out": {"type": "string", "default": "./runs", "description": "运行目录"},
             },
@@ -69,12 +69,12 @@ TOOLS: List[Dict[str, Any]] = [
         },
     },
     {
-        "name": "topicovo_sources",
+        "name": "folovo_sources",
         "description": "List available sources, default RSS feeds, feed profiles, and access notes.",
         "inputSchema": {"type": "object", "properties": {}},
     },
     {
-        "name": "topicovo_history",
+        "name": "folovo_history",
         "description": "List persisted sweep runs from the local SQLite database.",
         "inputSchema": {
             "type": "object",
@@ -87,7 +87,7 @@ TOOLS: List[Dict[str, Any]] = [
         },
     },
     {
-        "name": "topicovo_trend",
+        "name": "folovo_trend",
         "description": "Show daily seen/new item counts for a query from the local SQLite database.",
         "inputSchema": {
             "type": "object",
@@ -100,7 +100,7 @@ TOOLS: List[Dict[str, Any]] = [
         },
     },
     {
-        "name": "topicovo_start",
+        "name": "folovo_start",
         "description": "Create a content project from an article, product, company, event, random text or file. Returns questions/task card; does not auto-research.",
         "inputSchema": {
             "type": "object",
@@ -118,17 +118,17 @@ TOOLS: List[Dict[str, Any]] = [
         },
     },
     {
-        "name": "topicovo_next",
+        "name": "folovo_next",
         "description": "Agent-native control surface: return the single next action, whether it needs user confirmation, question cards or next command. Call after every user action instead of hardcoding the workflow.",
         "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]},
     },
     {
-        "name": "topicovo_intake",
+        "name": "folovo_intake",
         "description": "Return the next up to 3 question cards for a project.",
         "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]},
     },
     {
-        "name": "topicovo_answer",
+        "name": "folovo_answer",
         "description": "Record an answer and return next questions or task card.",
         "inputSchema": {
             "type": "object",
@@ -137,17 +137,17 @@ TOOLS: List[Dict[str, Any]] = [
         },
     },
     {
-        "name": "topicovo_task_card",
+        "name": "folovo_task_card",
         "description": "Show the task card (seed, platform, audience, length, assumptions).",
         "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]},
     },
     {
-        "name": "topicovo_confirm_task",
+        "name": "folovo_confirm_task",
         "description": "Confirm the task card and allow research. Human gate.",
         "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]},
     },
     {
-        "name": "topicovo_research",
+        "name": "folovo_research",
         "description": "Expand research and build the evidence ledger. Use preview=true for a quick scan.",
         "inputSchema": {
             "type": "object",
@@ -163,8 +163,8 @@ TOOLS: List[Dict[str, Any]] = [
         },
     },
     {
-        "name": "topicovo_search_plan",
-        "description": "Return host-agent search queries. Use the host WebSearch/WebFetch, not a paid search API. Pass found URLs to topicovo_add_sources.",
+        "name": "folovo_search_plan",
+        "description": "Return host-agent search queries. Use the host WebSearch/WebFetch, not a paid search API. Pass found URLs to folovo_add_sources.",
         "inputSchema": {
             "type": "object",
             "properties": {"project": {"type": "string"}, "limit": {"type": "integer", "default": 8}},
@@ -172,7 +172,7 @@ TOOLS: List[Dict[str, Any]] = [
         },
     },
     {
-        "name": "topicovo_add_sources",
+        "name": "folovo_add_sources",
         "description": "Add one or more URLs found by host search as evidence, then recompute facts/coverage.",
         "inputSchema": {
             "type": "object",
@@ -185,7 +185,7 @@ TOOLS: List[Dict[str, Any]] = [
         },
     },
     {
-        "name": "topicovo_accept_gap",
+        "name": "folovo_accept_gap",
         "description": "Explicitly accept evidence gaps with a reason so topic generation can proceed. Gaps stay visible in coverage and review.",
         "inputSchema": {
             "type": "object",
@@ -194,7 +194,7 @@ TOOLS: List[Dict[str, Any]] = [
         },
     },
     {
-        "name": "topicovo_topics",
+        "name": "folovo_topics",
         "description": "Generate 3-5 evidence-grounded topic candidates.",
         "inputSchema": {
             "type": "object",
@@ -203,12 +203,12 @@ TOOLS: List[Dict[str, Any]] = [
         },
     },
     {
-        "name": "topicovo_select_topic",
+        "name": "folovo_select_topic",
         "description": "Select a topic. Human gate.",
         "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "topic_id": {"type": "string"}}, "required": ["project", "topic_id"]},
     },
     {
-        "name": "topicovo_outline",
+        "name": "folovo_outline",
         "description": "Generate an outline from the selected topic.",
         "inputSchema": {
             "type": "object",
@@ -217,12 +217,12 @@ TOOLS: List[Dict[str, Any]] = [
         },
     },
     {
-        "name": "topicovo_confirm_outline",
+        "name": "folovo_confirm_outline",
         "description": "Confirm an outline. Human gate.",
         "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "outline_id": {"type": "string", "default": "O1"}}, "required": ["project"]},
     },
     {
-        "name": "topicovo_draft",
+        "name": "folovo_draft",
         "description": "Generate a canonical draft and platform variants.",
         "inputSchema": {
             "type": "object",
@@ -236,17 +236,17 @@ TOOLS: List[Dict[str, Any]] = [
         },
     },
     {
-        "name": "topicovo_review",
+        "name": "folovo_review",
         "description": "Run citation, number, source-diversity and platform-fit checks.",
         "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "draft_id": {"type": "string", "default": "D1"}}, "required": ["project"]},
     },
     {
-        "name": "topicovo_approve",
+        "name": "folovo_approve",
         "description": "Approve a draft after review. Human gate.",
         "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "draft_id": {"type": "string", "default": "D1"}}, "required": ["project"]},
     },
     {
-        "name": "topicovo_export_r2p",
+        "name": "folovo_export_r2p",
         "description": "Export an approved draft as a research-to-publish handoff package; optionally create r2p source/topic/brief.",
         "inputSchema": {
             "type": "object",
@@ -262,7 +262,7 @@ TOOLS: List[Dict[str, Any]] = [
         },
     },
     {
-        "name": "topicovo_export",
+        "name": "folovo_export",
         "description": "Export an approved draft with evidence appendix. format=md|html|both; HTML uses the local report-html generator.",
         "inputSchema": {
             "type": "object",
@@ -278,17 +278,17 @@ TOOLS: List[Dict[str, Any]] = [
         },
     },
     {
-        "name": "topicovo_status",
+        "name": "folovo_status",
         "description": "Show project status, evidence coverage and next step.",
         "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]},
     },
     {
-        "name": "topicovo_platforms",
+        "name": "folovo_platforms",
         "description": "List platform profiles.",
         "inputSchema": {"type": "object", "properties": {}},
     },
     {
-        "name": "topicovo_read_run",
+        "name": "folovo_read_run",
         "description": "Read a previous sweep's brief and manifest by run directory.",
         "inputSchema": {
             "type": "object",
@@ -314,7 +314,7 @@ def _tool_result(text: str, is_error: bool = False) -> Dict[str, Any]:
 
 
 def _call_tool(name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
-    if name == "topicovo_sweep":
+    if name == "folovo_sweep":
         query = str(arguments.get("query", "")).strip()
         if not query:
             return _tool_result("query 不能为空", is_error=True)
@@ -339,7 +339,7 @@ def _call_tool(name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
         )
         return _tool_result(header + result.get("brief", ""))
 
-    if name == "topicovo_sources":
+    if name == "folovo_sources":
         payload = {
             "sources": SOURCE_REGISTRY,
             "feeds": FEEDS,
@@ -348,7 +348,7 @@ def _call_tool(name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
         }
         return _tool_result(json.dumps(payload, ensure_ascii=False, indent=2))
 
-    if name == "topicovo_history":
+    if name == "folovo_history":
         rows = store.history(
             db_path=arguments.get("db") or None,
             query=arguments.get("query") or None,
@@ -357,7 +357,7 @@ def _call_tool(name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
         )
         return _tool_result(json.dumps(rows, ensure_ascii=False, indent=2))
 
-    if name == "topicovo_trend":
+    if name == "folovo_trend":
         query = str(arguments.get("query", "")).strip()
         if not query:
             return _tool_result("query 不能为空", is_error=True)
@@ -373,7 +373,7 @@ def _call_tool(name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
             lines.append("| — | 0 | 0 |")
         return _tool_result("\n".join(lines))
 
-    if name == "topicovo_start":
+    if name == "folovo_start":
         source = str(arguments.get("url") or arguments.get("input") or "").strip()
         seed_article = None
         urls = []
@@ -402,24 +402,24 @@ def _call_tool(name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
         payload = {"project": project, "questions": intake.next_questions(project), "task_card": intake.build_task_card(project)}
         return _tool_result(json.dumps(payload, ensure_ascii=False, indent=2))
 
-    if name == "topicovo_next":
+    if name == "folovo_next":
         return _tool_result(json.dumps(agent.next_step(str(arguments["project"])), ensure_ascii=False, indent=2))
 
-    if name == "topicovo_intake":
+    if name == "folovo_intake":
         project = projects.load_project(str(arguments["project"]))
         return _tool_result(json.dumps({"questions": intake.next_questions(project), "task_card": intake.build_task_card(project)}, ensure_ascii=False, indent=2))
 
-    if name == "topicovo_answer":
+    if name == "folovo_answer":
         result = intake.record_answer(str(arguments["project"]), str(arguments["question_id"]), str(arguments["value"]))
         return _tool_result(json.dumps(result, ensure_ascii=False, indent=2))
 
-    if name == "topicovo_task_card":
+    if name == "folovo_task_card":
         return _tool_result(json.dumps(intake.task_card(str(arguments["project"])), ensure_ascii=False, indent=2))
 
-    if name == "topicovo_confirm_task":
+    if name == "folovo_confirm_task":
         return _tool_result(json.dumps(intake.confirm_task(str(arguments["project"])), ensure_ascii=False, indent=2))
 
-    if name == "topicovo_research":
+    if name == "folovo_research":
         result = research.run_research(
             str(arguments["project"]),
             preview=bool(arguments.get("preview", False)),
@@ -430,52 +430,52 @@ def _call_tool(name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
         )
         return _tool_result(json.dumps({"coverage": result["coverage"], "queries": result["queries"], "items": result["items"][:10]}, ensure_ascii=False, indent=2))
 
-    if name == "topicovo_search_plan":
+    if name == "folovo_search_plan":
         return _tool_result(json.dumps(research.search_plan(str(arguments["project"]), limit=int(arguments.get("limit", 8) or 8)), ensure_ascii=False, indent=2))
 
-    if name == "topicovo_add_sources":
+    if name == "folovo_add_sources":
         result = research.add_sources(str(arguments["project"]), arguments.get("urls") or [], kind=str(arguments.get("kind") or "web_article"))
         return _tool_result(json.dumps(result, ensure_ascii=False, indent=2)[:16000])
 
-    if name == "topicovo_accept_gap":
+    if name == "folovo_accept_gap":
         result = research.accept_gap(str(arguments["project"]), note=str(arguments.get("note") or ""))
         return _tool_result(json.dumps(result, ensure_ascii=False, indent=2))
 
-    if name == "topicovo_topics":
+    if name == "folovo_topics":
         topics = generate.generate_topics(str(arguments["project"]), count=int(arguments.get("count", 5) or 5), use_model=not bool(arguments.get("no_model", False)))
         return _tool_result(json.dumps(topics, ensure_ascii=False, indent=2))
 
-    if name == "topicovo_select_topic":
+    if name == "folovo_select_topic":
         topic = generate.select_topic(str(arguments["project"]), str(arguments["topic_id"]))
         return _tool_result(json.dumps(topic, ensure_ascii=False, indent=2))
 
-    if name == "topicovo_outline":
+    if name == "folovo_outline":
         outline = generate.generate_outline(
             str(arguments["project"]), topic_id=arguments.get("topic") or None,
             sections=int(arguments.get("sections", 5) or 5), use_model=not bool(arguments.get("no_model", False)),
         )
         return _tool_result(json.dumps(outline, ensure_ascii=False, indent=2))
 
-    if name == "topicovo_confirm_outline":
+    if name == "folovo_confirm_outline":
         outline = generate.confirm_outline(str(arguments["project"]), str(arguments.get("outline_id", "O1") or "O1"))
         return _tool_result(json.dumps(outline, ensure_ascii=False, indent=2))
 
-    if name == "topicovo_draft":
+    if name == "folovo_draft":
         result = generate.generate_draft(
             str(arguments["project"]), outline_id=str(arguments.get("outline", "O1") or "O1"),
             platforms=arguments.get("platforms") or None, use_model=not bool(arguments.get("no_model", False)),
         )
         return _tool_result(json.dumps({"draft": result["draft"], "variants": result["variants"]}, ensure_ascii=False, indent=2)[:18000])
 
-    if name == "topicovo_review":
+    if name == "folovo_review":
         review = review_mod.review_draft(str(arguments["project"]), str(arguments.get("draft_id", "D1") or "D1"))
         return _tool_result(json.dumps(review, ensure_ascii=False, indent=2))
 
-    if name == "topicovo_approve":
+    if name == "folovo_approve":
         result = review_mod.approve_draft(str(arguments["project"]), str(arguments.get("draft_id", "D1") or "D1"))
         return _tool_result(json.dumps({"status": "approved", "draft_id": result["draft"].get("id")}, ensure_ascii=False, indent=2))
 
-    if name == "topicovo_export_r2p":
+    if name == "folovo_export_r2p":
         result = exporting.export_r2p(
             str(arguments["project"]), str(arguments.get("draft_id", "D1") or "D1"),
             platform=str(arguments.get("platform", "") or ""), out=str(arguments.get("out", "") or ""),
@@ -483,7 +483,7 @@ def _call_tool(name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
         )
         return _tool_result(json.dumps(result, ensure_ascii=False, indent=2)[:18000])
 
-    if name == "topicovo_export":
+    if name == "folovo_export":
         results = {}
         fmt = str(arguments.get("format", "md") or "md")
         if fmt in ("md", "both"):
@@ -498,7 +498,7 @@ def _call_tool(name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
             )
         return _tool_result(json.dumps(results, ensure_ascii=False, indent=2))
 
-    if name == "topicovo_status":
+    if name == "folovo_status":
         project = projects.load_project(str(arguments["project"]))
         context = generate.load_context(str(arguments["project"]))
         payload = {
@@ -509,10 +509,10 @@ def _call_tool(name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
         }
         return _tool_result(json.dumps(payload, ensure_ascii=False, indent=2)[:16000])
 
-    if name == "topicovo_platforms":
+    if name == "folovo_platforms":
         return _tool_result(json.dumps(platforms.load_profiles(), ensure_ascii=False, indent=2))
 
-    if name == "topicovo_read_run":
+    if name == "folovo_read_run":
         run_dir = str(arguments.get("run_dir", "")).strip()
         if not run_dir:
             return _tool_result("run_dir 不能为空", is_error=True)
@@ -574,7 +574,7 @@ def main() -> None:
         try:
             message = json.loads(line)
         except json.JSONDecodeError:
-            sys.stderr.write("topicovo-mcp: invalid JSON line\n")
+            sys.stderr.write("folovo-mcp: invalid JSON line\n")
             continue
         if isinstance(message, dict):
             _handle(message)

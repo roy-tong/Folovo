@@ -193,7 +193,7 @@ def adapt_fallback(
     elif platform == "blog":
         body = markdown
         if "> " not in body[:200]:
-            body = f"> {profile.get('tone', '')}｜Topicovo 生成\n\n" + body
+            body = f"> {profile.get('tone', '')}｜Folovo 生成\n\n" + body
     elif platform == "linkedin":
         sections = _sections(markdown)
         body_text = _strip_citations("\n\n".join(sections[:4]))[:1400]
