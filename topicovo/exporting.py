@@ -1,0 +1,226 @@
+from __future__ import annotations
+
+import html
+import os
+import json
+import re
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+from typing import Any, Dict, Optional
+
+from . import review
+from .normalize import clean_text, iso, now_utc
+from .projects import read_jsonl
+from .platforms import title_of
+from .projects import load_project, project_dir, read_json
+
+
+def report_html_path() -> Optional[Path]:
+    env = os.environ.get("TOPICOVO_REPORT_HTML")
+    if env:
+        path = Path(env).expanduser()
+        return path if path.exists() else None
+    candidates = [
+        Path(__file__).resolve().parents[4] / "05-工具中心" / "01-单环节能力" / "report-html" / "build_report_html.py",
+        Path.home() / "Documents" / "AI 工作台" / "05-工具中心" / "01-单环节能力" / "report-html" / "build_report_html.py",
+    ]
+    for path in candidates:
+        if path.exists():
+            return path
+    return None
+
+
+def _fallback_html(markdown: str, title: str) -> str:
+    try:
+        from markdown_it import MarkdownIt  # type: ignore
+
+        body = MarkdownIt("commonmark", {"html": False}).enable("table").render(markdown)
+    except Exception:
+        try:
+            import markdown as md_lib  # type: ignore
+
+            body = md_lib.markdown(markdown, extensions=["tables", "fenced_code"])
+        except Exception:
+            body = "<pre>" + html.escape(markdown) + "</pre>"
+    return f"""<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{html.escape(title)}</title>
+<style>body{{max-width:900px;margin:40px auto;padding:0 20px;font:16px/1.75 -apple-system,BlinkMacSystemFont,"PingFang SC","Noto Sans SC",sans-serif;color:#1a1a1a;background:#f7f7f5}}h1,h2,h3{{line-height:1.3}}pre{{background:#f0f0ec;padding:12px;overflow:auto}}code{{background:#f0f0ec;padding:2px 4px}}blockquote{{border-left:3px solid #0f6b4f;margin-left:0;padding-left:14px;color:#555}}a{{color:#0f6b4f}}</style>
+</head><body>{body}</body></html>"""
+
+
+def export_html(project_id: str, draft_id: str = "D1", platform: str = "", out: str = "") -> Dict[str, Any]:
+    draft = read_json(project_id, f"drafts/{draft_id}.json")
+    if not draft:
+        raise FileNotFoundError(f"draft not found: {draft_id}")
+    if draft.get("status") != "approved":
+        raise ValueError("草稿尚未批准；先 approve")
+    platform = (platform or draft.get("platform") or "wechat").strip()
+    target = Path(out).expanduser() if out else project_dir(project_id) / "exports" / f"{draft_id}-{platform}.html"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory() as tmp:
+        md_path = Path(tmp) / f"{draft_id}-{platform}.md"
+        md_result = review.export_draft(project_id, draft_id, platform=platform, out=str(md_path))
+        markdown = md_path.read_text(encoding="utf-8")
+        title = title_of(markdown) or load_project(project_id).get("title") or draft_id
+        script = report_html_path()
+        method = "report-html"
+        if script:
+            completed = subprocess.run(
+                [
+                    sys.executable, str(script), "-i", str(md_path), "-o", str(target),
+                    "--title", title, "--subtitle", f"Topicovo · 证据稿 · {iso(now_utc())[:10]}",
+                ],
+                capture_output=True,
+                text=True,
+                timeout=60,
+            )
+            if completed.returncode != 0:
+                method = "fallback"
+                target.write_text(_fallback_html(markdown, title), encoding="utf-8")
+        else:
+            method = "fallback"
+            target.write_text(_fallback_html(markdown, title), encoding="utf-8")
+    return {"path": str(target), "html_chars": target.stat().st_size, "md_chars": len(markdown), "method": method, "platform": platform}
+
+
+def r2p_repo_path() -> Optional[Path]:
+    env = os.environ.get("TOPICOVO_R2P_REPO")
+    if env:
+        path = Path(env).expanduser()
+        return path if path.exists() else None
+    path = Path(__file__).resolve().parents[4] / "03-个人与求职" / "个人主页" / "代码仓库" / "research-to-publish"
+    return path if path.exists() else None
+
+
+def _slug(value: str) -> str:
+    text = re.sub(r"[^a-z0-9-]+", "-", value.lower()).strip("-")
+    return (text[:60] or "topicovo")
+
+
+def _run_r2p(repo: Path, workspace: Path, args: list[str]) -> dict:
+    completed = subprocess.run(
+        [sys.executable, "-m", "research_to_publish", "--workspace", str(workspace), *args],
+        cwd=str(repo),
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    return {
+        "args": args,
+        "returncode": completed.returncode,
+        "stdout": completed.stdout.strip()[-2000:],
+        "stderr": completed.stderr.strip()[-2000:],
+    }
+
+
+def export_r2p(
+    project_id: str,
+    draft_id: str = "D1",
+    platform: str = "",
+    out: str = "",
+    workspace: str = "",
+    run: bool = False,
+) -> Dict[str, Any]:
+    draft = read_json(project_id, f"drafts/{draft_id}.json")
+    if not draft:
+        raise FileNotFoundError(f"draft not found: {draft_id}")
+    if draft.get("status") != "approved":
+        raise ValueError("草稿尚未批准；先 approve")
+    platform = (platform or draft.get("platform") or "wechat").strip()
+    package = Path(out).expanduser() if out else project_dir(project_id) / "exports" / f"r2p-{draft_id}"
+    package.mkdir(parents=True, exist_ok=True)
+    md_result = review.export_draft(project_id, draft_id, platform=platform, out=str(package / "draft.md"))
+    markdown = (package / "draft.md").read_text(encoding="utf-8")
+    evidence = review._evidence_map(project_id)
+    facts = read_jsonl(project_id, "facts.jsonl")
+    with (package / "evidence.jsonl").open("w", encoding="utf-8") as handle:
+        for eid, row in sorted(evidence.items(), key=lambda pair: int(pair[0][1:])):
+            handle.write(json.dumps({"evidence_id": eid, **row}, ensure_ascii=False) + "\n")
+    with (package / "claims.jsonl").open("w", encoding="utf-8") as handle:
+        for fact in facts:
+            handle.write(json.dumps(fact, ensure_ascii=False) + "\n")
+    variants_dir = package / "platforms"
+    variants_dir.mkdir(exist_ok=True)
+    for path in project_dir(project_id).glob(f"drafts/{draft_id}-*.md"):
+        (variants_dir / path.name).write_text(path.read_text(encoding="utf-8"), encoding="utf-8")
+    manifest = {
+        "project_id": project_id,
+        "draft_id": draft_id,
+        "platform": platform,
+        "title": load_project(project_id).get("title", ""),
+        "review": read_json(project_id, "reviews/R1.json", {}).get("verdict"),
+        "evidence_count": len(evidence),
+        "fact_count": len(facts),
+        "generated_at": iso(now_utc()),
+    }
+    write = package / "manifest.json"
+    write.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+    (package / "README.md").write_text(
+        "# Topicovo → research-to-publish 交付包\n\n"
+        "- `draft.md`：已批准的 canonical 稿（含证据附录）\n"
+        "- `evidence.jsonl`：E01… 证据映射\n"
+        "- `claims.jsonl`：事实/主张台账\n"
+        "- `platforms/`：平台变体\n"
+        "- `manifest.json`：项目/评审元数据\n\n"
+        "r2p 导入示例：\n\n"
+        "```bash\n"
+        "r2p --workspace <r2p-workspace> init\n"
+        "r2p --workspace <r2p-workspace> ingest topicovo-evidence --file evidence-bundle.md --label 'Topicovo evidence'\n"
+        "r2p --workspace <r2p-workspace> topic <topic-id> --title '<title>' --question '<question>' --sources topicovo-evidence --channels site wechat xiaohongshu\n"
+        "```\n",
+        encoding="utf-8",
+    )
+    result: Dict[str, Any] = {"package": str(package), "markdown": md_result, "run": None}
+    if not run:
+        return result
+    repo = r2p_repo_path()
+    if not repo:
+        result["run"] = {"error": "research-to-publish repo not found；设置 TOPICOVO_R2P_REPO"}
+        return result
+    workspace_path = Path(workspace).expanduser() if workspace else package / "r2p-workspace"
+    workspace_path.mkdir(parents=True, exist_ok=True)
+    bundle_lines = ["# Topicovo evidence bundle", ""]
+    for fact in facts:
+        quote = clean_text(fact.get("quote") or fact.get("statement") or "", 500)
+        if not quote:
+            continue
+        bundle_lines.append(f"## {fact.get('fact_id', '')}")
+        if fact.get("source_title"):
+            bundle_lines.append(fact["source_title"])
+        if fact.get("source_url"):
+            bundle_lines.append(fact["source_url"])
+        bundle_lines.append("")
+        bundle_lines.append(quote)
+        bundle_lines.append("")
+    bundle = package / "evidence-bundle.md"
+    bundle.write_text("\n".join(bundle_lines), encoding="utf-8")
+    suffix = _slug(project_id)[:40]
+    case_id = f"tv-{suffix}-{_slug(draft_id)}"
+    topic_id = f"tv-{suffix}"
+    logs = []
+    logs.append(_run_r2p(repo, workspace_path, ["init"]))
+    logs.append(_run_r2p(repo, workspace_path, ["ingest", case_id, "--file", str(bundle), "--label", "Topicovo evidence"]))
+    logs.append(_run_r2p(repo, workspace_path, ["topic", topic_id, "--title", manifest["title"] or topic_id, "--question", manifest["title"] or "Topicovo content task", "--sources", case_id, "--channels", "site", "wechat", "xiaohongshu"]))
+    topic_path = workspace_path / "topics" / topic_id / "topic.json"
+    if topic_path.exists():
+        topic = json.loads(topic_path.read_text(encoding="utf-8"))
+        claims = []
+        for index, fact in enumerate(facts[:30], start=1):
+            quote = clean_text(fact.get("quote") or fact.get("statement") or "", 500)
+            if not quote or quote not in bundle.read_text(encoding="utf-8"):
+                continue
+            claims.append({
+                "id": f"c{index:02d}",
+                "text": quote,
+                "boundary": "Topicovo 自动抽取；请人工复核",
+                "kind": "fact",
+                "evidence": [{"source": case_id, "quote": quote}],
+            })
+        topic["claims"] = claims
+        topic_path.write_text(json.dumps(topic, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        logs.append(_run_r2p(repo, workspace_path, ["brief", topic_id]))
+    result["run"] = {"workspace": str(workspace_path), "case_id": case_id, "topic_id": topic_id, "logs": logs}
+    return result

@@ -1,0 +1,139 @@
+# Topicovo
+
+<p><a href="README.md">English</a> | <b>简体中文</b></p>
+
+**把信号变成故事，把故事变成可交付的内容。**
+
+Topicovo 是 agent 原生的内容生产产品。你可以给一篇文章、一个产品、一家公司、一个事件，或者一段还没想清楚的想法。你的 agent 用 Topicovo 找证据、提选题、搭大纲，再按你真正要发布的平台成稿。
+
+它不是一个让你写得更快的 prompt 外壳。它保留证据账本，在证据不够时停下来，并让你确认任务、选题、大纲和成稿。
+
+[OVO 统一官网](https://roy-tong.github.io/ovo/) · [Topicovo 产品页](https://roy-tong.github.io/ovo/topicovo/) · [快速开始](docs/quickstart.md) · [能力状态](docs/feature-status.md)
+
+**关注进展：** [X @elliwoodtong](https://x.com/elliwoodtong) · [加入 OVO Discord](https://discord.gg/UqrM8MCXb)
+
+[![CI](https://github.com/roy-tong/Topicovo/actions/workflows/tests.yml/badge.svg)](https://github.com/roy-tong/Topicovo/actions/workflows/tests.yml)
+[![License](https://img.shields.io/badge/License-MIT-blue)](LICENSE)
+[![Status](https://img.shields.io/badge/status-early%20preview-orange)](docs/feature-status.md)
+
+## 为什么做这件事
+
+写作本身不再是瓶颈。任何人都能在一分钟内生成两千字。真正稀缺的是写作之前的部分：哪个选题值得发，材料到底说了什么，哪些来源互相矛盾，哪些句子经不起核对。
+
+这就是**内容生产缺口**。文本越便宜，缺口越大。通用 agent 能按 prompt 交一篇稿；它不会告诉你，最漂亮的那句话没有证据，两个来源的数字对不上，或者你选的平台会惩罚你现在的结构。
+
+Topicovo 把证据和人的判断放进生产线，而不是留到成稿之后再补。
+
+## 它做什么
+
+1. **从任何输入开始。** 链接、产品、公司、事件、人物、技术、政策，或者一段自由文本。每轮最多问三个问题，并解释为什么问。
+2. **建立证据账本。** 先用你配置的信源扩展种子，再把搜索计划交给宿主 agent 自己的 WebSearch/WebFetch。每条事实保留来源、引文和边界。
+3. **提选题，再搭大纲。** 给出 3–5 个有证据支撑的角度，附判断、缺口和风险。你选一个，再确认大纲。
+4. **按平台成稿。** 公众号、小红书、知乎、X、博客、Newsletter、LinkedIn 或视频脚本。每个平台有自己的长度、结构和段落上限；不合规的稿子会被质量门拦下。
+5. **发布前过质量门。** 引用完整性、无依据陈述、全文数字核对、来源多样性、平台适配。你批准后才导出。
+
+## 门是怎么卡的
+
+Topicovo 在该慢的地方故意慢。
+
+- **证据门。** 进入选题前，外部证据至少 4 条、独立来源至少 3 个；公司、产品、事件题材还需要一手来源。证据不够时 `next` 会停下来展示缺口。你可以写明理由后显式接受，缺口仍会留在 coverage 和 review 里。
+- **四道人的门。** 任务卡、选题、大纲、成稿都需要明确确认。协议要求 agent 不得自动推进。
+- **平台硬约束。** 超过平台长度或段落上限，是质量门失败，不是一条 warning。
+
+## 三种形态
+
+同一套行为，三种入口。按你的 agent 支持的方式选。
+
+| 形态 | 入口 | 适合 |
+| --- | --- | --- |
+| Skill | [`skills/topicovo/SKILL.md`](skills/topicovo/SKILL.md) | 在 Claude Code、Codex、Kimi Code 等能加载 skill 的 agent 里跑完整流程 |
+| MCP | `topicovo-mcp`（stdio，零依赖） | 偏好 MCP 工具调用的 agent |
+| CLI | `topicovo` | 调试、headless 运行和脚本化检查 |
+
+CLI、MCP 和 Skill 调用同一个包。`next` 是控制面：每次用户动作后先调它，按返回的 `next_tool` / `next_command` 继续。
+
+## 快速开始
+
+要求 Python 3.9+。核心运行时只用标准库。
+
+```bash
+git clone https://github.com/roy-tong/Topicovo.git
+cd Topicovo
+
+# 1. 从任意输入建项目
+python3 -m topicovo.cli start "人形机器人开始量产，2026 年是不是商业化拐点？" --project humanoid
+
+# 2. 问下一步
+python3 -m topicovo.cli next humanoid --json
+```
+
+一条典型链路：
+
+```bash
+python3 -m topicovo.cli answer humanoid q_platform --value wechat
+python3 -m topicovo.cli task-card humanoid
+python3 -m topicovo.cli confirm-task humanoid
+
+python3 -m topicovo.cli research humanoid --preview
+python3 -m topicovo.cli search-plan humanoid
+# 宿主 agent 用自己的搜索工具找 URL，然后：
+python3 -m topicovo.cli add-sources humanoid --url "https://..." --url "https://..."
+
+python3 -m topicovo.cli topics humanoid --count 5
+python3 -m topicovo.cli select-topic humanoid T1
+python3 -m topicovo.cli outline humanoid
+python3 -m topicovo.cli confirm-outline humanoid O1
+
+python3 -m topicovo.cli draft humanoid --platform wechat
+python3 -m topicovo.cli review humanoid D1
+python3 -m topicovo.cli approve humanoid D1
+python3 -m topicovo.cli export-draft humanoid D1 --platform wechat --format both
+```
+
+本地安装 CLI 和 MCP：
+
+```bash
+python3 -m pip install -e ".[extract,dedupe,zh]"
+topicovo --version
+topicovo-mcp
+```
+
+可选 extra 提供正文抽取、模糊去重、中文分词和 HTML 渲染。不装也能跑核心流程。
+
+## 一次真实运行
+
+来自 2026-11-30 的内部端到端运行（不是客户案例）：
+
+- 输入：「人形机器人开始量产，2026 年是不是商业化拐点？」
+- 7 条证据、13 条事实、4 个选题。
+- 选中的角度：量产是事实，商业化仍在验证。
+- 质量门：`PASS_WITH_GAP`，列出缺失的一手来源和未支撑的数字。
+- 产出：2453 字公众号稿 + HTML，附证据附录。
+
+同一次运行也暴露了真实问题：缺少证据门、搜索查询是整句、数字只比 300 字摘要。这些问题在 v0.7.0 修复并有测试覆盖。[验收报告](docs/02-真实任务验收-20261130.md)写清了哪些已验证、哪些没有。
+
+## 本地优先
+
+- 内容项目在 `~/.topicovo/projects/<id>/`，SQLite 历史在 `~/.topicovo/`。
+- 没有定时任务、守护进程或后台监听。每次运行都是你发起的任务。
+- 没有遥测。账号级 feed URL 和 API key 只留在本地配置或环境变量。
+- 空结果也是结果。Topicovo 报告信源缺口，不凭记忆补数据。
+
+## 状态与边界
+
+Topicovo 是 **early preview**，也是 OVO 家族的第四款产品，仍在本地孵化。
+
+- v0.7.0 通过了内部真实任务和多源 research-to-publish 交付，但**还没有**通过 OVO L2/L3 验收，因此不宣称“可委托”。
+- 三个真实选题是在 v0.6.0 上跑的；v0.7.0 增加了证据门和质量修复，并单独复验。
+- Skill 和 MCP 两个表面较新，CLI 走得最久。
+- AIHOT 条款：个人研究和内部使用免费；对外商业产品、客户交付、研究报告、数据库、插件和 RAG 服务需要 AIHOT 书面授权。Topicovo 保留署名和原文链接，不抓取付费墙后的全文。
+
+如果你需要的是一个带验收记录的托管内容服务，Topicovo 还没到。如果你想要一条在自己 agent 里运行、证据优先的内容生产线，它可以开始用了。
+
+## 参与
+
+欢迎 issue 和边界清晰的 PR。提交前读 [CONTRIBUTING.md](CONTRIBUTING.md)。安全问题走 [SECURITY.md](SECURITY.md)，不要开公开 issue。
+
+## 许可
+
+MIT，见 [LICENSE](LICENSE)。
