@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- Approval is bound to a review record: `approve` requires a review for the same draft ID whose `content_sha256` matches the current Markdown. A missing review, a review of another draft, or any edit after review/inspection blocks approval instead of silently passing.
+- Platform variants get their own review (`reviews/<draft_id>.json`): dangling citations and number drift in a variant now fail the canonical review, the variant cannot be approved, and it is excluded from `export-draft` / `export-r2p` (recorded under `skipped_variants`). Exporting a platform with no variant raises instead of silently falling back to the canonical draft.
+- Source independence counts original reports, not domains: `cluster_items` merges reprints/mirrors by canonical URL, content hash, cluster/duplicate markers and title similarity. `coverage` and `review` share the same grouping.
+- Number checks compare normalized values and units (thousands separators, 千/万/亿, %, common measure words) instead of substring matching; years are checked separately and reported as warnings.
+- Gap acceptance stores an evidence fingerprint; when the gap list or `items.jsonl` / `facts.jsonl` changes, the old acceptance returns `accepted_stale` and the project is blocked again.
+- `next` detects a review that no longer matches the draft and routes back to `review`. 8 new regression tests (21 total).
+
 ## 0.7.0 — 2026-11-30
 
 - Evidence gate before topics: external evidence (excluding the user's seed) >= 4, independent sources >= 3, and an official source for company/product/event seeds. `next` returns `stage=research` with gaps; `accept-gap --note` records an explicit user decision.

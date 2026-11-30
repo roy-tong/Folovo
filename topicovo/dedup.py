@@ -126,3 +126,51 @@ def dedupe(items: List[Dict]) -> List[Dict]:
         item["cluster_id"] = item.get("id", "")
         item["duplicate_count"] = int(item.get("duplicate_count", 1))
     return unique
+
+
+def _same_origin(left: Dict, right: Dict) -> bool:
+    """Whether two items trace back to the same original report."""
+    left_url = canonical_url(left.get("url") or left.get("url_page") or "")
+    right_url = canonical_url(right.get("url") or right.get("url_page") or "")
+    if left_url and left_url == right_url:
+        return True
+    left_hash = str(left.get("content_hash") or "")
+    if left_hash and left_hash == str(right.get("content_hash") or ""):
+        return True
+    left_cluster = str(left.get("cluster_id") or "")
+    if left_cluster and left_cluster == str(right.get("cluster_id") or ""):
+        return True
+
+    def ids(item: Dict) -> set:
+        return {str(value) for value in (item.get("evidence_id"), item.get("id")) if value}
+
+    if str(left.get("duplicate_of") or "") in ids(right):
+        return True
+    if str(right.get("duplicate_of") or "") in ids(left):
+        return True
+    return similar_titles(left.get("title", "") or "", right.get("title", "") or "")
+
+
+def cluster_items(items: List[Dict]) -> List[List[Dict]]:
+    """Group items that describe the same original report (reprints, syndication, mirrors)."""
+    if not items:
+        return []
+    parent = list(range(len(items)))
+
+    def find(index: int) -> int:
+        while parent[index] != index:
+            parent[index] = parent[parent[index]]
+            index = parent[index]
+        return index
+
+    for i in range(len(items)):
+        for j in range(i + 1, len(items)):
+            if _same_origin(items[i], items[j]):
+                root_i, root_j = find(i), find(j)
+                if root_i != root_j:
+                    parent[root_j] = root_i
+
+    groups: Dict[int, List[Dict]] = {}
+    for index, item in enumerate(items):
+        groups.setdefault(find(index), []).append(item)
+    return list(groups.values())

@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
 
 from . import store
-from .dedup import dedupe
+from .dedup import cluster_items, dedupe
 from .ingest import fetch_article, seed_entities, seed_queries
 from .normalize import canonical_url, clean_text, iso, now_utc, parse_datetime
 from .projects import (
@@ -295,11 +295,12 @@ def coverage(project_id: str) -> Dict[str, Any]:
             official += 1
         if source.get("kind") == "seed":
             seed_sources += 1
+    independent = len(cluster_items(items))
     gaps: List[str] = []
     if len(items) < 8:
         gaps.append(f"证据只有 {len(items)} 条，少于 8 条")
-    if len(domains) < 2:
-        gaps.append("独立来源不足，至少需要 2 个不同域名/来源")
+    if independent < 2:
+        gaps.append("独立来源不足，至少需要 2 个（同一报道的转载已合并）")
     if official == 0:
         gaps.append("缺少官方/一手来源")
     if not facts:
@@ -309,7 +310,8 @@ def coverage(project_id: str) -> Dict[str, Any]:
         "seed_type": project.get("seed_type"),
         "items": len(items),
         "facts": len(facts),
-        "independent_sources": len(domains),
+        "independent_sources": independent,
+        "distinct_domains": len(domains),
         "official_sources": official,
         "seed_sources": seed_sources,
         "by_source": by_source,
@@ -322,6 +324,24 @@ def coverage(project_id: str) -> Dict[str, Any]:
 GATE_MIN_EXTERNAL_ITEMS = 4
 GATE_MIN_INDEPENDENT_SOURCES = 3
 OFFICIAL_REQUIRED_TYPES = ("company", "product", "event")
+
+
+def _evidence_fingerprint(project_id: str, blockers: List[str]) -> str:
+    """Bind a gap acceptance to the current gap list and the evidence snapshot."""
+    digest = hashlib.sha256()
+    digest.update("\n".join(sorted(blockers)).encode("utf-8"))
+    for name in ("items.jsonl", "facts.jsonl"):
+        for row in read_jsonl(project_id, name):
+            identity = str(
+                row.get("content_hash")
+                or row.get("url")
+                or row.get("quote")
+                or row.get("statement")
+                or ""
+            )
+            key = str(row.get("evidence_id") or row.get("fact_id") or row.get("id") or "")
+            digest.update(("|" + key + identity).encode("utf-8"))
+    return "sha256:" + digest.hexdigest()
 
 
 def gate(project_id: str) -> Dict[str, Any]:
@@ -345,6 +365,17 @@ def gate(project_id: str) -> Dict[str, Any]:
     if project.get("seed_type") in OFFICIAL_REQUIRED_TYPES and official == 0:
         blockers.append("缺少官方/一手来源（公司/产品/事件类题材需要）")
     accepted = project.get("accepted_gaps") or {}
+    accepted_valid = False
+    stale_reason = ""
+    if accepted:
+        stored_gaps = sorted(str(item) for item in (accepted.get("gaps") or []))
+        fingerprint = _evidence_fingerprint(project_id, blockers)
+        if stored_gaps != sorted(blockers):
+            stale_reason = "缺口已变化：接受时记录的缺口与当前不一致，需要重新确认"
+        elif accepted.get("fingerprint") and accepted["fingerprint"] != fingerprint:
+            stale_reason = "证据已变化：接受记录绑定的证据快照已过期，需要重新确认"
+        else:
+            accepted_valid = True
     return {
         "project_id": project_id,
         "seed_type": project.get("seed_type"),
@@ -352,10 +383,12 @@ def gate(project_id: str) -> Dict[str, Any]:
         "independent_sources": independent,
         "official_sources": official,
         "blockers": blockers,
-        "blocked": bool(blockers) and not accepted,
-        "accepted": bool(accepted),
-        "accepted_at": accepted.get("at") if accepted else None,
-        "accepted_note": accepted.get("note") if accepted else None,
+        "blocked": bool(blockers) and not accepted_valid,
+        "accepted": accepted_valid,
+        "accepted_stale": bool(accepted) and not accepted_valid,
+        "stale_reason": stale_reason,
+        "accepted_at": accepted.get("at") if accepted_valid else None,
+        "accepted_note": accepted.get("note") if accepted_valid else None,
         "accepted_gaps": accepted.get("gaps") if accepted else [],
     }
 
@@ -370,6 +403,7 @@ def accept_gap(project_id: str, note: str = "") -> Dict[str, Any]:
         "note": clean_text(note, 300),
         "at": iso(now_utc()),
         "external_items": info["external_items"],
+        "fingerprint": _evidence_fingerprint(project_id, info["blockers"]),
     }
     save_project(project)
     return {

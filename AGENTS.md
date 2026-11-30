@@ -35,7 +35,7 @@ Do not fork behavior between the three. `pipeline.run_sweep` is the single sweep
 Content workflow commands: `next`, `start`, `intake`, `answer`, `task-card`, `confirm-task`, `research`, `search-plan`, `add-sources`, `add-source`, `coverage`, `accept-gap`, `topics`, `select-topic`, `outline`, `confirm-outline`, `draft`, `review`, `approve`, `export-draft`, `export-r2p`, `platforms`, `status`, `projects`, `prompt`, `apply`.
 
 Source ids: `aihot`, `reports`, `radar`, `rss`, `arxiv`, `hn`. Profiles: `rsshub`, `wechat`, `local`, `all`.
-Evidence gate: `next` stops at `research` when external evidence (`items - seed_sources`) < 4, independent sources < 3, or a company/product/event seed lacks an official source. `accept-gap --note` records an explicit user decision; gaps stay visible in `coverage` and `review`.
+Evidence gate: `next` stops at `research` when external evidence (`items - seed_sources`) < 4, independent sources < 3, or a company/product/event seed lacks an official source. Independent sources are counted by original report: reprints and mirrors collapse into one group. `accept-gap --note` records an explicit user decision; gaps stay visible in `coverage` and `review`, and the acceptance expires when the gap list or the evidence snapshot changes (`accepted_stale`).
 
 ## Working rules
 
@@ -50,7 +50,7 @@ Evidence gate: `next` stops at `research` when external evidence (`items - seed_
 - **Agent-native control.** After every user action, call `next` (CLI) or `topicovo_next` (MCP) and follow its `next_tool`/`next_command`; never hardcode the workflow. Skill/MCP are primary; CLI is debug/headless.
 - **Discovery is host-first.** Use `search-plan` + the host agent's WebSearch/WebFetch + `add-sources`; mark official pages with `--kind official` for company/product/event seeds. A paid search API is only a headless fallback and is not required.
 - **HTML export uses report-html.** `export-draft --format html|both` calls the local report-html generator; keep the Markdown source and evidence appendix.
-- **Human gates are mandatory.** Task card, topic, outline and draft need explicit user confirmation. Do not auto-advance. Platform variants may change structure, length, tone and CTA, but never facts, numbers, quotes or key counterevidence.
+- **Human gates are mandatory.** Task card, topic, outline and draft need explicit user confirmation. Do not auto-advance. Platform variants may change structure, length, tone and CTA, but never facts, numbers, quotes or key counterevidence. Approval requires a review record for that exact draft whose content hash still matches; every platform variant is fact-checked and approved independently before export.
 - **Intake is guided, not a form.** At most 3 questions per turn; every question explains why, offers a default/example, and can be skipped. Record assumptions; never re-ask answered questions.
 - **Keep the `ovo` family boundary.** Topicovo is in local incubation; do not claim it is a delegated service or add it to family BP/GTM without a real task and L2/L3 acceptance.
 

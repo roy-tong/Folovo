@@ -4,6 +4,7 @@ from typing import Any, Dict, List
 
 from . import intake, projects, research
 from .projects import load_project, read_json, read_jsonl
+from .review import content_sha256
 
 
 def next_step(project_id: str) -> Dict[str, Any]:
@@ -145,6 +146,15 @@ def next_step(project_id: str) -> Dict[str, Any]:
             "next_tool": "topicovo_review",
             "requires_user_confirmation": False,
             "message": "跑质量门，展示引用/数字/来源/平台问题。",
+            "next_command": f"topicovo review {project_id} D1",
+        }
+    if review.get("content_sha256") != content_sha256(draft.get("markdown") or ""):
+        return {
+            "stage": "review",
+            "project_id": project_id,
+            "next_tool": "topicovo_review",
+            "requires_user_confirmation": False,
+            "message": "草稿在审查后被修改（或审查记录来自旧版本），原质量门已失效；先重新 review。",
             "next_command": f"topicovo review {project_id} D1",
         }
     if review.get("verdict") == "FAIL":
