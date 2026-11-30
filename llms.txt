@@ -1,0 +1,51 @@
+# Topicovo
+
+> Topicovo is the agent-native content-production product in the ovo family. The user runs it inside their own agent; Skill/MCP are primary, CLI is debug/headless. It turns an open input (article, product, company, event, person, technology, policy, or free text) into a guided task, an evidence ledger, topics and an outline, then drafts for a selected publishing platform. Product name: Topicovo. Internal engine: Signal.
+
+Topicovo is built for personal research and content work. Input can be an article, product, company, event, or free text; the agent clarifies with at most three questions per turn, then researches (evidence gate before topics), proposes topics and an outline, and drafts for a selected platform. No scheduler, no background daemon. It keeps original links and source signals; `rank_score` is a relative ordering score, not credibility.
+
+## Surfaces
+
+- CLI: `topicovo` (`next`, `start`, `intake`, `answer`, `task-card`, `confirm-task`, `research`, `coverage`, `accept-gap`, `topics`, `select-topic`, `outline`, `confirm-outline`, `draft`, `review`, `approve`, `export-draft`, `status`, `platforms`; plus `sweep`, `feeds`, `history`, `trend`, `export`)
+- MCP: `topicovo-mcp` (content tools `topicovo_start` ... `topicovo_export`, including `topicovo_search_plan` and `topicovo_add_sources`; sweep tools `topicovo_sweep`, `topicovo_sources`, `topicovo_history`, `topicovo_trend`, `topicovo_read_run`)
+- Skill: `skills/topicovo/SKILL.md`
+
+## Quick start
+
+```bash
+cd "01-商业项目/ovo family/Topicovo"
+# Content workflow
+python3 -m topicovo.cli start "具身智能最近很火，想写一篇行业分析" --project embodied
+python3 -m topicovo.cli intake embodied
+python3 -m topicovo.cli task-card embodied
+python3 -m topicovo.cli research embodied --preview --sources radar,aihot
+python3 -m topicovo.cli search-plan embodied
+# host WebSearch -> collect URLs -> topicovo add-sources embodied --url ...
+python3 -m topicovo.cli topics embodied
+python3 -m topicovo.cli outline embodied
+python3 -m topicovo.cli draft embodied --platform wechat,xiaohongshu
+python3 -m topicovo.cli export-draft embodied D1 --platform wechat --format both
+# Sweep
+python3 -m topicovo.cli sweep "具身智能" --days 7 --limit 60
+python3 -m topicovo.cli history --query "机器人" --days 30
+```
+
+## Sources
+
+AIHOT (7-day items + event digests), AIHOT daily-report archive (up to 180 issues), AI News Radar (24k+ archive), Chinese/English RSS feeds, RSSHub profiles, arXiv, Hacker News.
+
+Chinese coverage: AIHOT + AIHOT reports + AI News Radar + Chinese RSS + RSSHub profile. WeChat has no direct API; account-level feeds go into `~/.topicovo/feeds.json` via wechat2rss or RSSHub.
+
+## Data contract
+
+Items use the `topicovo/1` schema: `title`, `summary`, `content_excerpt`, `url`, `url_page`, `published_at`, `lang`, `category`, `source`, `native`, `query`, `rank_score`, `also_seen_in`. Content projects add `items`, `facts`, `entities`, `coverage`, `topics`, `outlines`, `drafts`, `reviews` and conversation records under `~/.topicovo/projects/<id>/`. See `skills/topicovo/references/schema.md`.
+
+- Product plan: `docs/00-产品方案-v1-20261130.md` (product, workflow, data contracts, architecture, roadmap)
+
+## Boundaries
+
+Personal research and internal use. AIHOT external commercial use, client delivery, research reports, databases, plugins and RAG services require written authorization from AIHOT. Do not scrape full text behind paywalls. Do not treat source scores as fact-checking.
+
+## ovo family
+
+Topicovo is the fourth product, in local incubation. It closes the **Content Production Gap**: content supply is cheap, but trusted topics, evidence and deliverable drafts remain scarce. It does not replace Askovo (research), Growovo (growth) or Verovo (accountability), and it does not claim delegated-service status before real-task L2/L3 acceptance.

@@ -1,0 +1,14 @@
+{
+  "rsshub_base": "https://rsshub.rssforever.com",
+  "feeds": [
+    {
+      "id": "wechat-example",
+      "name": "微信公众号示例",
+      "url": "https://wechat2rss.example.com/feed/REPLACE_ME.xml",
+      "lang": "zh",
+      "weight": 0.9,
+      "kind": "wechat",
+      "note": "替换成你自己的 wechat2rss / RSSHub 公众号输出；账号级 URL 不写进仓库。"
+    }
+  ]
+}

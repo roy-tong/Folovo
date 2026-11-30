@@ -1,0 +1,820 @@
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+from . import __version__, agent, exporting, generate, ingest, intake, models, platforms, projects, research, review as review_mod, store
+from .cache import fetch_cached
+from .feeds import describe as describe_feeds, profile_feeds
+from .pipeline import latest_run, load_run, run_sweep
+from .sources import FEEDS, SOURCE_REGISTRY, fetch_all, resolve_sources
+
+
+def _print_sweep(result: Dict[str, Any], quiet: bool = False) -> None:
+    manifest = result.get("manifest", {})
+    counts = manifest.get("counts", {})
+    print(f"扫描完成：{counts.get('returned', 0)} 条（原始 {counts.get('raw', 0)}，去重后 {counts.get('deduped', 0)}）")
+    print(f"中文：{counts.get('zh', 0)} 条；多源共同报道：{counts.get('clusters', 0)} 组")
+    print(f"运行目录：{result['run_dir']}")
+    print(f"简报：{result['run_dir']}/brief.md")
+    db = manifest.get("db", {})
+    if db.get("recorded"):
+        print(f"数据库：{db.get('path')}（已记录 {db.get('items', 0)} 条）")
+    elif db.get("error"):
+        print(f"数据库：写入失败（{db['error']}）")
+    if quiet:
+        return
+    print("\nTop:")
+    for index, item in enumerate(result.get("items", [])[:10], start=1):
+        source = (item.get("source") or {}).get("name", "")
+        print(f"{index:>2}. [{item.get('rank_score', 0):>6}] {item.get('title', '')} — {source}")
+
+
+def cmd_sweep(args: argparse.Namespace) -> int:
+    try:
+        result = run_sweep(
+            query=args.query,
+            days=args.days,
+            limit=args.limit,
+            sources=args.sources,
+            en_query=args.en,
+            feeds=args.feed,
+            half_life=args.half_life,
+            per_source=args.per_source,
+            profiles=args.profile,
+            db_path=args.db,
+            write_db=not args.no_db,
+            out=args.out,
+        )
+    except ValueError as exc:
+        print(f"错误：{exc}", file=sys.stderr)
+        return 2
+    _print_sweep(result, quiet=args.quiet)
+    return 0
+
+
+def cmd_sources(_: argparse.Namespace) -> int:
+    print("信源：")
+    for source_id, row in SOURCE_REGISTRY.items():
+        print(f"  {source_id:<8} {row['name']:<16} {row['kind']:<12} 权重 {row['weight']}")
+        print(f"           {row['description']}")
+    print("\n默认 RSS：")
+    for feed in FEEDS:
+        print(f"  {feed['id']:<14} {feed['name']:<14} {feed['url']}")
+    print("\n自定义：sweep ... --feed https://example.com/feed.xml")
+    print("Feed profile：sweep ... --profile rsshub,wechat（详情见 topicovo feeds）")
+    return 0
+
+
+def cmd_doctor(args: argparse.Namespace) -> int:
+    selected = resolve_sources(args.sources, args.days)
+    print(f"doctor：query={args.query!r}，sources={','.join(selected)}")
+    feed_items = profile_feeds(args.profile) if args.profile else None
+    results = fetch_all(
+        terms=[args.query],
+        days=args.days,
+        limit=args.limit,
+        sources=selected,
+        en_query=args.en,
+        feeds=feed_items,
+        per_source=args.limit,
+    )
+    print(f"\n{'信源':<20} {'状态':<8} {'条目':>4} {'耗时':>8}  说明")
+    print("-" * 88)
+    for result in results:
+        row = SOURCE_REGISTRY.get(result.source_id, {})
+        name = row.get("name", result.source_id)
+        if result.error:
+            status = "失败"
+        elif result.items:
+            status = "OK"
+        else:
+            status = "无命中"
+        note = result.error or "；".join(result.warnings[:2]) or ""
+        print(f"{name:<20} {status:<8} {len(result.items):>4} {result.elapsed_ms:>6}ms  {note[:48]}")
+    return 0 if any(result.items for result in results) else 1
+
+
+def cmd_story(args: argparse.Namespace) -> int:
+    url = f"https://aihot.news/api/v1/stories/{args.public_id}"
+    resp = fetch_cached(url, ttl_seconds=600)
+    if resp.status != 200:
+        print(f"错误：{resp.error or resp.status}", file=sys.stderr)
+        return 1
+    try:
+        payload = resp.json()
+    except ValueError:
+        print("错误：返回不是 JSON", file=sys.stderr)
+        return 1
+    story = (payload or {}).get("story") or {}
+    print(f"# {story.get('title', '')}\n")
+    print(f"- 状态：{story.get('status')}")
+    print(f"- 独立来源：{story.get('sourceCount')}；报道数：{story.get('reportCount')}")
+    print(f"- 首次报道：{story.get('firstReportAt')}；最新：{story.get('latestAt')}")
+    print(f"- 站内：{(story.get('links') or {}).get('aihot', '')}")
+    print(f"\n## 综述\n\n{story.get('digest', '')}\n")
+    print("## 报道时间线\n")
+    for report in story.get("reports", []):
+        source = (report.get("source") or {}).get("name", "")
+        print(f"- {report.get('publishedAt', '')} · {source} · {report.get('title', '')}")
+        if report.get("links", {}).get("original"):
+            print(f"  {report['links']['original']}")
+    return 0
+
+
+def cmd_show(args: argparse.Namespace) -> int:
+    run_dir = args.run or latest_run(args.runs)
+    if not run_dir:
+        print(f"错误：{args.runs} 下没有运行记录", file=sys.stderr)
+        return 1
+    data = load_run(run_dir)
+    if args.json:
+        print(json.dumps(data.get("manifest", {}), ensure_ascii=False, indent=2))
+        return 0
+    print(f"运行目录：{run_dir}\n")
+    lines = data.get("brief", "").splitlines()
+    print("\n".join(lines[: args.lines]))
+    return 0
+
+
+
+def cmd_feeds(args: argparse.Namespace) -> int:
+    data = describe_feeds()
+    if args.json:
+        print(json.dumps(data, ensure_ascii=False, indent=2))
+        return 0
+    print(f"RSSHub 实例：{data['rsshub_base']}")
+    print("  环境变量 RSSHUB_BASE 可覆盖；公共实例可能限流，建议自建。\n")
+    for feed in data.get("rsshub_routes", []):
+        status = feed.get("status") or "untested"
+        print(f"  [{status:<8}] {feed['name']:<24} {feed['url']}")
+    print(f"\n本地 feeds：{data.get('config_path') or '未配置'}")
+    for feed in data.get("local_feeds", []):
+        print(f"  [{feed.get('kind', 'local'):<8}] {feed['name']:<24} {feed['url']}")
+    print(f"\n{data.get('usage', '')}")
+    return 0
+
+
+def cmd_history(args: argparse.Namespace) -> int:
+    rows = store.history(db_path=args.db, query=args.query, days=args.days, limit=args.limit)
+    if args.json:
+        print(json.dumps(rows, ensure_ascii=False, indent=2))
+        return 0
+    print(f"{'运行时间':<24} {'查询':<18} {'条目':>4}  运行目录")
+    for row in rows:
+        print(f"{row.get('created_at', ''):<24} {row.get('query', ''):<18} {row.get('item_count', 0):>4}  {row.get('run_dir', '')}")
+    if not rows:
+        print("（没有记录）")
+    return 0
+
+
+def cmd_trend(args: argparse.Namespace) -> int:
+    rows = store.trend(query=args.query, db_path=args.db, days=args.days)
+    if args.json:
+        print(json.dumps(rows, ensure_ascii=False, indent=2))
+        return 0
+    print(f"{'日期':<12} {'看到':>4} {'新增':>4}")
+    for row in rows:
+        print(f"{row['day']:<12} {row['seen']:>4} {row['new']:>4}")
+    if not rows:
+        print("（没有记录；先跑几次 sweep，并确认使用同一个 --db）")
+    return 0
+
+
+def cmd_export(args: argparse.Namespace) -> int:
+    items = store.export_items(db_path=args.db, query=args.query, since=args.since)
+    out = Path(args.out).expanduser()
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with out.open("w", encoding="utf-8") as handle:
+        for item in items:
+            handle.write(json.dumps(item, ensure_ascii=False) + "\n")
+    print(f"已导出 {len(items)} 条到 {out}")
+    return 0
+
+
+def _print_questions(cards: List[Dict[str, Any]]) -> None:
+    if not cards:
+        print("没有待回答的问题；用 task-card / confirm-task 进入下一步。")
+        return
+    for index, card in enumerate(cards, start=1):
+        print(f"{index}. [{card.get('id')}] {card.get('question')}")
+        print(f"   为什么问：{card.get('why')}")
+        options = card.get("options") or []
+        if options:
+            labels = "；".join(f"{option.get('value')}={option.get('label')}" for option in options)
+            print(f"   选项：{labels}")
+        print(f"   默认：{card.get('default')}" + ("（可跳过）" if card.get("allow_skip") else ""))
+        print("")
+
+
+def _print_topics(topics: List[Dict[str, Any]]) -> None:
+    for topic in topics:
+        print(f"[{topic.get('id')}] {topic.get('title')}   score={topic.get('score')}")
+        print(f"  论点：{topic.get('thesis')}")
+        print(f"  角度：{topic.get('angle')}｜证据：{', '.join(topic.get('evidence_ids', []))}")
+        if topic.get("gaps"):
+            print(f"  缺口：{'；'.join(topic.get('gaps', []))}")
+        print("")
+
+
+def _print_outline(outline: Dict[str, Any]) -> None:
+    print(f"[{outline.get('id')}] {outline.get('title')}")
+    for index, section in enumerate(outline.get("sections", []), start=1):
+        print(f"  {index}. {section.get('heading')}（{section.get('word_target')} 字）")
+        print(f"     目的：{section.get('purpose')}")
+        print(f"     证据：{', '.join(section.get('evidence_ids', []))}")
+        for point in section.get("key_points", []):
+            print(f"     - {point}")
+    if outline.get("open_questions"):
+        print(f"  未决：{'；'.join(outline.get('open_questions', []))}")
+
+
+def cmd_start(args: argparse.Namespace) -> int:
+    source = args.url or args.input
+    seed_article = None
+    urls: List[str] = []
+    if args.file:
+        seed_article = ingest.read_file(args.file)
+        source = seed_article.get("text", "") or args.file
+        urls = [args.file]
+    elif source and re.match(r"^https?://", source, re.I):
+        seed_article = ingest.fetch_article(source)
+        source = seed_article.get("text", "") or source
+        urls = [args.url or args.input]
+    seed_type = ingest.detect_seed_type(source, urls, args.type)
+    title = (seed_article or {}).get("title") or ingest.seed_title(source, urls[0] if urls else None)
+    project = projects.create_project(
+        source,
+        seed_type=seed_type,
+        title=title,
+        project_id=args.project,
+        platform=args.platform,
+        audience=args.audience,
+        length=args.length,
+        urls=urls,
+        seed_article=seed_article,
+    )
+    if args.defaults:
+        project = intake.apply_defaults(project["id"])
+        intake.confirm_task(project["id"])
+        project = projects.load_project(project["id"])
+    cards = intake.next_questions(project)
+    card = intake.build_task_card(project)
+    if args.json:
+        print(json.dumps({"project": project, "questions": cards, "task_card": card}, ensure_ascii=False, indent=2))
+    else:
+        print(f"项目：{project['id']}")
+        print(f"标题：{project['title']}")
+        print(f"种子类型：{project['seed_type']}")
+        if cards:
+            print("\n先回答下面几个问题（一次最多 3 个）：\n")
+            _print_questions(cards)
+            print("回答：topicovo answer <project> <question_id> --value <value>")
+        elif (project.get("intake") or {}).get("status") == "confirmed" or project.get("status") == "researching":
+            print("\n任务卡已确认。下一步：topicovo research " + project["id"] + " --preview")
+        else:
+            print("\n任务卡已就绪：topicovo task-card <project>")
+    return 0
+
+
+def cmd_intake(args: argparse.Namespace) -> int:
+    project = projects.load_project(args.project)
+    cards = intake.next_questions(project)
+    card = intake.build_task_card(project)
+    if args.json:
+        print(json.dumps({"questions": cards, "task_card": card}, ensure_ascii=False, indent=2))
+    elif cards:
+        _print_questions(cards)
+    else:
+        _print_task_card(card)
+    return 0
+
+
+def cmd_answer(args: argparse.Namespace) -> int:
+    result = intake.record_answer(args.project, args.question_id, args.value, source="user")
+    if args.json:
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+    elif result["next_questions"]:
+        print("已记录。还有：\n")
+        _print_questions(result["next_questions"])
+    else:
+        _print_task_card(result["task_card"])
+    return 0
+
+
+def _print_task_card(card: Dict[str, Any]) -> None:
+    print("任务卡（确认后进入研究）：")
+    print(f"  项目：{card.get('project_id')}")
+    print(f"  种子：{card.get('seed_type')}｜{card.get('seed_summary')}")
+    print(f"  平台：{card.get('platform')}｜读者：{card.get('audience')}")
+    print(f"  长度：{card.get('length')} 字｜形态：{card.get('format')}")
+    if card.get("angle_hint"):
+        print(f"  角度：{card.get('angle_hint')}")
+    if card.get("assumptions"):
+        print("  假设：")
+        for item in card["assumptions"]:
+            print(f"    - {item}")
+    if card.get("missing"):
+        print(f"  还缺：{', '.join(card['missing'])}")
+    print("\n确认：topicovo confirm-task " + str(card.get("project_id")))
+
+
+def cmd_task_card(args: argparse.Namespace) -> int:
+    card = intake.task_card(args.project)
+    if args.json:
+        print(json.dumps(card, ensure_ascii=False, indent=2))
+    else:
+        _print_task_card(card)
+    return 0
+
+
+def cmd_confirm_task(args: argparse.Namespace) -> int:
+    card = intake.confirm_task(args.project)
+    if args.json:
+        print(json.dumps(card, ensure_ascii=False, indent=2))
+    else:
+        print("任务卡已确认。下一步：topicovo research " + args.project + " --preview")
+    return 0
+
+
+def cmd_research(args: argparse.Namespace) -> int:
+    result = research.run_research(
+        args.project,
+        preview=args.preview,
+        sources=args.sources,
+        days=args.days,
+        max_items=args.max_items,
+        add_urls=args.add_url,
+    )
+    if args.json:
+        print(json.dumps({"coverage": result["coverage"], "queries": result["queries"], "items": result["items"][:10]}, ensure_ascii=False, indent=2))
+        return 0
+    cov = result["coverage"]
+    print(f"研究完成：{cov.get('items', 0)} 条证据，{cov.get('facts', 0)} 条事实，{cov.get('independent_sources', 0)} 个独立来源")
+    print(f"查询：{'；'.join(result['queries'])}")
+    if cov.get("gaps"):
+        print("缺口：")
+        for gap in cov["gaps"]:
+            print(f"  - {gap}")
+    print("\nTop:")
+    for item in result["items"][:8]:
+        print(f"  [{item.get('evidence_id')}] {item.get('title')} — {(item.get('source') or {}).get('name')}")
+    return 0
+
+
+def cmd_search_plan(args: argparse.Namespace) -> int:
+    plan = research.search_plan(args.project, limit=args.limit)
+    if args.json:
+        print(json.dumps(plan, ensure_ascii=False, indent=2))
+    else:
+        print("宿主 Agent 搜索计划（用你自己的 WebSearch/WebFetch，不需要搜索 API）：")
+        for item in plan["queries"]:
+            print(f"- [{item['source_hint']}] {item['query']}  ← {item['purpose']}")
+        print("\n收集 3–8 个 URL 后：topicovo add-sources " + args.project + " --url <URL>")
+    return 0
+
+
+def cmd_add_source(args: argparse.Namespace) -> int:
+    result = research.add_source(args.project, args.url, kind=args.kind)
+    print(json.dumps({"added": result.get("added"), "failed": result.get("failed"), "coverage": result.get("coverage")}, ensure_ascii=False, indent=2))
+    return 0
+
+
+def cmd_add_sources(args: argparse.Namespace) -> int:
+    urls = list(args.url or [])
+    if args.file:
+        urls.extend([line.strip() for line in Path(args.file).expanduser().read_text(encoding="utf-8").splitlines() if line.strip() and not line.startswith("#")])
+    if not urls:
+        print("错误：至少提供一个 --url 或 --file", file=sys.stderr)
+        return 2
+    result = research.add_sources(args.project, urls, kind=args.kind)
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    return 0
+
+
+def cmd_coverage(args: argparse.Namespace) -> int:
+    cov = research.coverage(args.project)
+    print(json.dumps(cov, ensure_ascii=False, indent=2))
+    return 0
+
+
+def cmd_accept_gap(args: argparse.Namespace) -> int:
+    result = research.accept_gap(args.project, note=args.note or "")
+    if args.json:
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+    else:
+        print(result.get("message", ""))
+        for gap in result.get("gate", {}).get("accepted_gaps") or []:
+            print(f"  - {gap}")
+    return 0 if result.get("accepted") else 1
+
+
+def cmd_topics(args: argparse.Namespace) -> int:
+    topics = generate.generate_topics(args.project, count=args.count, use_model=not args.no_model)
+    if args.json:
+        print(json.dumps(topics, ensure_ascii=False, indent=2))
+    else:
+        _print_topics(topics)
+        print("选择：topicovo select-topic " + args.project + " <topic_id>")
+    return 0
+
+
+def cmd_select_topic(args: argparse.Namespace) -> int:
+    topic = generate.select_topic(args.project, args.topic_id)
+    print(f"已选择 {topic.get('id')}：{topic.get('title')}")
+    print("下一步：topicovo outline " + args.project)
+    return 0
+
+
+def cmd_outline(args: argparse.Namespace) -> int:
+    outline = generate.generate_outline(args.project, topic_id=args.topic, sections=args.sections, use_model=not args.no_model)
+    if args.json:
+        print(json.dumps(outline, ensure_ascii=False, indent=2))
+    else:
+        _print_outline(outline)
+        print("\n确认：topicovo confirm-outline " + args.project + " " + outline.get("id", "O1"))
+    return 0
+
+
+def cmd_confirm_outline(args: argparse.Namespace) -> int:
+    outline = generate.confirm_outline(args.project, args.outline_id)
+    print(f"大纲 {outline.get('id')} 已确认。下一步：topicovo draft {args.project}")
+    return 0
+
+
+def cmd_draft(args: argparse.Namespace) -> int:
+    platform_list: List[str] = []
+    for value in args.platform or []:
+        platform_list.extend([part.strip() for part in value.split(",") if part.strip()])
+    result = generate.generate_draft(args.project, outline_id=args.outline, platforms=platform_list or None, use_model=not args.no_model)
+    draft = result["draft"]
+    print(f"草稿：{draft.get('id')}｜{draft.get('word_count')} 字")
+    for variant in result["variants"]:
+        fit_info = variant.get("fit") or {}
+        print(f"  {variant.get('platform')}: {variant.get('id')}｜fit={fit_info.get('verdict')}｜{variant.get('status')}")
+    print("下一步：topicovo review " + args.project + " " + draft.get("id", "D1"))
+    return 0
+
+
+def cmd_review(args: argparse.Namespace) -> int:
+    result = review_mod.review_draft(args.project, args.draft_id)
+    if args.json:
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+    else:
+        print(f"质量门：{result.get('verdict')}")
+        for issue in result.get("issues", []):
+            print(f"  [{issue.get('level')}] {issue.get('message')}")
+    return 0 if result.get("verdict") != "FAIL" else 1
+
+
+def cmd_approve(args: argparse.Namespace) -> int:
+    result = review_mod.approve_draft(args.project, args.draft_id)
+    print(f"已批准 {args.draft_id}。下一步：topicovo export-draft {args.project} {args.draft_id} --platform <platform>")
+    return 0
+
+
+def cmd_export_r2p(args: argparse.Namespace) -> int:
+    result = exporting.export_r2p(
+        args.project, args.draft_id, platform=args.platform or "",
+        out=args.out or "", workspace=args.workspace or "", run=args.run,
+    )
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    return 0
+
+
+def cmd_export_draft(args: argparse.Namespace) -> int:
+    results = {}
+    if args.format in ("md", "both"):
+        results["markdown"] = review_mod.export_draft(args.project, args.draft_id, platform=args.platform or "", out=args.out or "")
+    if args.format in ("html", "both"):
+        results["html"] = exporting.export_html(args.project, args.draft_id, platform=args.platform or "", out=args.html_out or "")
+    print(json.dumps(results, ensure_ascii=False, indent=2))
+    return 0
+
+
+def cmd_platforms(_: argparse.Namespace) -> int:
+    profiles = platforms.load_profiles()
+    for key, profile in profiles.items():
+        print(f"{key:<12} {profile.get('name'):<12} {profile.get('min')}-{profile.get('max')} 字｜{profile.get('tone')}")
+    return 0
+
+
+def cmd_next(args: argparse.Namespace) -> int:
+    step = agent.next_step(args.project)
+    if args.json:
+        print(json.dumps(step, ensure_ascii=False, indent=2))
+    else:
+        print(step.get("message", ""))
+        if step.get("next_command"):
+            print("下一步：" + step["next_command"])
+        if step.get("escape_command"):
+            print("或（需用户明确同意）：" + step["escape_command"])
+        if step.get("question_cards"):
+            print("")
+            _print_questions(step["question_cards"])
+    return 0
+
+
+def cmd_status(args: argparse.Namespace) -> int:
+    project = projects.load_project(args.project)
+    context = generate.load_context(args.project)
+    print(f"项目：{project.get('id')}｜{project.get('title')}")
+    print(f"状态：{project.get('status')}｜种子：{project.get('seed_type')}｜平台：{project.get('primary_platform') or '未定'}")
+    print(f"证据：{len(context['items'])} 条｜事实：{len(context['facts'])} 条｜选题：{len(context['topics'])} 个")
+    if context["coverage"].get("gaps"):
+        print("缺口：" + "；".join(context["coverage"]["gaps"]))
+    if project.get("accepted_gaps"):
+        print("已接受缺口：" + "；".join(project["accepted_gaps"].get("gaps") or []))
+    cards = intake.next_questions(project)
+    if cards:
+        print("待回答：" + "；".join(card["id"] for card in cards))
+    step = agent.next_step(args.project)
+    if step.get("gaps"):
+        print("阻塞：" + "；".join(step["gaps"]))
+    if step.get("next_command"):
+        print("下一步建议：" + step["next_command"])
+    return 0
+
+
+def cmd_projects(_: argparse.Namespace) -> int:
+    for project in projects.list_projects():
+        print(f"{project.get('id'):<48} {project.get('status'):<18} {project.get('title')}")
+    return 0
+
+
+def cmd_prompt(args: argparse.Namespace) -> int:
+    pack = generate.prompt_pack(args.project, args.stage, platform=args.platform)
+    text = json.dumps(pack, ensure_ascii=False, indent=2)
+    if args.out:
+        Path(args.out).expanduser().write_text(text, encoding="utf-8")
+        print(f"已写入 {args.out}")
+    else:
+        print(text)
+    return 0
+
+
+def cmd_apply(args: argparse.Namespace) -> int:
+    response = json.loads(Path(args.file).expanduser().read_text(encoding="utf-8"))
+    result = generate.apply_response(args.project, args.stage, response)
+    print(json.dumps(result, ensure_ascii=False, indent=2)[:2000])
+    return 0
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="topicovo",
+        description="关键词驱动的多信源情报采集：归一化、去重、排序，输出简报和 JSONL。",
+    )
+    parser.add_argument("--version", action="version", version=f"topicovo {__version__}")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    sweep = sub.add_parser("sweep", aliases=["search"], help="按关键词执行一次采集")
+    sweep.add_argument("query", help="关键词；多个词用逗号、顿号或分号分隔")
+    sweep.add_argument("--days", type=int, default=7, help="回溯天数（默认 7）")
+    sweep.add_argument("--limit", type=int, default=60, help="返回条数上限（默认 60）")
+    sweep.add_argument(
+        "--sources",
+        default="auto",
+        help="auto/all/zh 或逗号分隔：aihot,reports,radar,rss,arxiv,hn",
+    )
+    sweep.add_argument("--en", default=None, help="arXiv / Hacker News 的英文别名")
+    sweep.add_argument("--feed", action="append", default=[], help="追加自定义 RSS/Atom feed，可重复")
+    sweep.add_argument("--half-life", type=float, default=7.0, help="新鲜度半衰期天数（默认 7）")
+    sweep.add_argument("--per-source", type=int, default=None, help="单源原始条数上限")
+    sweep.add_argument("--profile", action="append", default=[], help="feed profile：rsshub / wechat / local / all，可重复")
+    sweep.add_argument("--db", default=None, help="SQLite 路径（默认 ~/.topicovo/topicovo.db）")
+    sweep.add_argument("--no-db", action="store_true", help="不写入 SQLite")
+    sweep.add_argument("--out", default="./runs", help="运行目录（默认 ./runs）")
+    sweep.add_argument("--quiet", action="store_true", help="只打印路径和计数")
+    sweep.set_defaults(func=cmd_sweep)
+
+    doctor = sub.add_parser("doctor", help="逐源体检，检查网络和解析")
+    doctor.add_argument("--query", default="AI", help="体检用关键词")
+    doctor.add_argument("--days", type=int, default=7)
+    doctor.add_argument("--limit", type=int, default=3)
+    doctor.add_argument("--sources", default="auto")
+    doctor.add_argument("--en", default=None)
+    doctor.add_argument("--profile", action="append", default=[], help="同时体检 feed profile")
+    doctor.set_defaults(func=cmd_doctor)
+
+    sources = sub.add_parser("sources", help="列出信源和默认 RSS")
+    sources.set_defaults(func=cmd_sources)
+
+    story = sub.add_parser("story", help="读取 AIHOT 事件详情")
+    story.add_argument("public_id", help="AIHOT storyPublicId")
+    story.set_defaults(func=cmd_story)
+
+    feeds = sub.add_parser("feeds", help="查看 RSSHub / 公众号源清单")
+    feeds.add_argument("--json", action="store_true")
+    feeds.set_defaults(func=cmd_feeds)
+
+    history = sub.add_parser("history", help="查看 SQLite 中的历史运行")
+    history.add_argument("--query", default=None)
+    history.add_argument("--days", type=int, default=30)
+    history.add_argument("--limit", type=int, default=50)
+    history.add_argument("--db", default=None)
+    history.add_argument("--json", action="store_true")
+    history.set_defaults(func=cmd_history)
+
+    trend = sub.add_parser("trend", help="按天查看某个关键词的累积趋势")
+    trend.add_argument("query")
+    trend.add_argument("--days", type=int, default=30)
+    trend.add_argument("--db", default=None)
+    trend.add_argument("--json", action="store_true")
+    trend.set_defaults(func=cmd_trend)
+
+    export = sub.add_parser("export", help="从 SQLite 导出累积条目")
+    export.add_argument("--query", default=None)
+    export.add_argument("--since", default=None, help="ISO 时间，例如 2026-11-01T00:00:00Z")
+    export.add_argument("--out", default="./export.jsonl")
+    export.add_argument("--db", default=None)
+    export.set_defaults(func=cmd_export)
+
+    start = sub.add_parser("start", help="创建内容项目，接受文章/产品/公司/事件/随机文本")
+    start.add_argument("input", nargs="?", default="", help="输入文本、URL 或文件路径")
+    start.add_argument("--type", default="auto", help="auto/article/product/company/event/text/person/technology/policy/mixed")
+    start.add_argument("--project", default=None)
+    start.add_argument("--file", default=None, help="md/txt/pdf 文件")
+    start.add_argument("--url", default=None)
+    start.add_argument("--platform", default=None)
+    start.add_argument("--audience", default=None)
+    start.add_argument("--length", type=int, default=None)
+    start.add_argument("--defaults", action="store_true", help="用默认参数并直接生成任务卡")
+    start.add_argument("--json", action="store_true")
+    start.set_defaults(func=cmd_start)
+
+    intake_cmd = sub.add_parser("intake", help="返回下一组问题卡")
+    intake_cmd.add_argument("project")
+    intake_cmd.add_argument("--json", action="store_true")
+    intake_cmd.set_defaults(func=cmd_intake)
+
+    answer = sub.add_parser("answer", help="回答一个问题")
+    answer.add_argument("project")
+    answer.add_argument("question_id")
+    answer.add_argument("--value", required=True)
+    answer.add_argument("--json", action="store_true")
+    answer.set_defaults(func=cmd_answer)
+
+    task_card = sub.add_parser("task-card", help="展示任务卡")
+    task_card.add_argument("project")
+    task_card.add_argument("--json", action="store_true")
+    task_card.set_defaults(func=cmd_task_card)
+
+    confirm_task = sub.add_parser("confirm-task", help="确认任务卡")
+    confirm_task.add_argument("project")
+    confirm_task.add_argument("--json", action="store_true")
+    confirm_task.set_defaults(func=cmd_confirm_task)
+
+    research_cmd = sub.add_parser("research", help="扩展研究并建立证据账本")
+    research_cmd.add_argument("project")
+    research_cmd.add_argument("--preview", action="store_true")
+    research_cmd.add_argument("--sources", default="auto")
+    research_cmd.add_argument("--days", type=int, default=30)
+    research_cmd.add_argument("--max-items", type=int, default=60)
+    research_cmd.add_argument("--add-url", action="append", default=[])
+    research_cmd.add_argument("--json", action="store_true")
+    research_cmd.set_defaults(func=cmd_research)
+
+    search_plan = sub.add_parser("search-plan", help="生成宿主 Agent 的搜索计划（不需要搜索 API）")
+    search_plan.add_argument("project")
+    search_plan.add_argument("--limit", type=int, default=8)
+    search_plan.add_argument("--json", action="store_true")
+    search_plan.set_defaults(func=cmd_search_plan)
+
+    add_sources = sub.add_parser("add-sources", help="批量追加 URL 作为证据（host search 结果）")
+    add_sources.add_argument("project")
+    add_sources.add_argument("--url", action="append", default=[])
+    add_sources.add_argument("--file", default=None, help="每行一个 URL 的文本文件")
+    add_sources.add_argument("--kind", choices=["web_article", "official", "media", "community"], default="web_article",
+                             help="来源类型；公司/产品/事件题材的官网、公告页用 official")
+    add_sources.set_defaults(func=cmd_add_sources)
+
+    add_source = sub.add_parser("add-source", help="追加一个 URL 作为证据")
+    add_source.add_argument("project")
+    add_source.add_argument("url")
+    add_source.add_argument("--kind", choices=["web_article", "official", "media", "community"], default="web_article")
+    add_source.set_defaults(func=cmd_add_source)
+
+    coverage_cmd = sub.add_parser("coverage", help="查看证据覆盖与缺口")
+    coverage_cmd.add_argument("project")
+    coverage_cmd.set_defaults(func=cmd_coverage)
+
+    accept_gap = sub.add_parser("accept-gap", help="明确接受证据缺口，记录原因后继续选题")
+    accept_gap.add_argument("project")
+    accept_gap.add_argument("--note", default="", help="为什么可以接受这些缺口")
+    accept_gap.add_argument("--json", action="store_true")
+    accept_gap.set_defaults(func=cmd_accept_gap)
+
+    topics = sub.add_parser("topics", help="生成选题候选")
+    topics.add_argument("project")
+    topics.add_argument("--count", type=int, default=5)
+    topics.add_argument("--no-model", action="store_true")
+    topics.add_argument("--json", action="store_true")
+    topics.set_defaults(func=cmd_topics)
+
+    select_topic = sub.add_parser("select-topic", help="选择选题")
+    select_topic.add_argument("project")
+    select_topic.add_argument("topic_id")
+    select_topic.set_defaults(func=cmd_select_topic)
+
+    outline = sub.add_parser("outline", help="生成大纲")
+    outline.add_argument("project")
+    outline.add_argument("--topic", default=None)
+    outline.add_argument("--sections", type=int, default=5)
+    outline.add_argument("--no-model", action="store_true")
+    outline.add_argument("--json", action="store_true")
+    outline.set_defaults(func=cmd_outline)
+
+    confirm_outline = sub.add_parser("confirm-outline", help="确认大纲")
+    confirm_outline.add_argument("project")
+    confirm_outline.add_argument("outline_id", nargs="?", default="O1")
+    confirm_outline.set_defaults(func=cmd_confirm_outline)
+
+    draft = sub.add_parser("draft", help="按平台生成草稿")
+    draft.add_argument("project")
+    draft.add_argument("--outline", default="O1")
+    draft.add_argument("--platform", action="append", default=[])
+    draft.add_argument("--no-model", action="store_true")
+    draft.set_defaults(func=cmd_draft)
+
+    review_cmd = sub.add_parser("review", help="质量门")
+    review_cmd.add_argument("project")
+    review_cmd.add_argument("draft_id", nargs="?", default="D1")
+    review_cmd.add_argument("--json", action="store_true")
+    review_cmd.set_defaults(func=cmd_review)
+
+    approve = sub.add_parser("approve", help="批准草稿")
+    approve.add_argument("project")
+    approve.add_argument("draft_id", nargs="?", default="D1")
+    approve.set_defaults(func=cmd_approve)
+
+    export_draft = sub.add_parser("export-draft", help="导出草稿与证据附录")
+    export_draft.add_argument("project")
+    export_draft.add_argument("draft_id", nargs="?", default="D1")
+    export_draft.add_argument("--platform", default=None)
+    export_draft.add_argument("--format", choices=["md", "html", "both"], default="md")
+    export_draft.add_argument("--out", default=None, help="Markdown 输出路径")
+    export_draft.add_argument("--html-out", default=None, help="HTML 输出路径")
+    export_draft.set_defaults(func=cmd_export_draft)
+
+    export_r2p = sub.add_parser("export-r2p", help="导出 research-to-publish 交付包；可选直接建 r2p source/topic/brief")
+    export_r2p.add_argument("project")
+    export_r2p.add_argument("draft_id", nargs="?", default="D1")
+    export_r2p.add_argument("--platform", default=None)
+    export_r2p.add_argument("--out", default=None, help="交付包目录")
+    export_r2p.add_argument("--workspace", default=None, help="r2p workspace 目录")
+    export_r2p.add_argument("--run", action="store_true", help="调用 r2p 建 source/topic/brief")
+    export_r2p.set_defaults(func=cmd_export_r2p)
+
+    platforms_cmd = sub.add_parser("platforms", help="列出平台 profile")
+    platforms_cmd.set_defaults(func=cmd_platforms)
+
+    next_cmd = sub.add_parser("next", help="Agent-native：返回下一步唯一动作")
+    next_cmd.add_argument("project")
+    next_cmd.add_argument("--json", action="store_true")
+    next_cmd.set_defaults(func=cmd_next)
+
+    status = sub.add_parser("status", help="查看内容项目状态")
+    status.add_argument("project")
+    status.set_defaults(func=cmd_status)
+
+    projects_cmd = sub.add_parser("projects", help="列出内容项目")
+    projects_cmd.set_defaults(func=cmd_projects)
+
+    prompt = sub.add_parser("prompt", help="输出某个阶段的 prompt pack（host 模式）")
+    prompt.add_argument("project")
+    prompt.add_argument("stage", choices=["seed_analyze", "topics", "outline", "draft", "platform_adapt"])
+    prompt.add_argument("--platform", default=None)
+    prompt.add_argument("--out", default=None)
+    prompt.set_defaults(func=cmd_prompt)
+
+    apply_cmd = sub.add_parser("apply", help="写入模型返回的 JSON（host 模式）")
+    apply_cmd.add_argument("project")
+    apply_cmd.add_argument("stage", choices=["seed_analyze", "topics", "outline", "draft", "platform_adapt"])
+    apply_cmd.add_argument("--file", required=True)
+    apply_cmd.set_defaults(func=cmd_apply)
+
+    show = sub.add_parser("show", help="查看最近一次运行")
+    show.add_argument("--run", default=None, help="指定运行目录")
+    show.add_argument("--runs", default="./runs", help="运行目录根路径")
+    show.add_argument("--lines", type=int, default=80, help="打印简报行数")
+    show.add_argument("--json", action="store_true", help="只打印 manifest")
+    show.set_defaults(func=cmd_show)
+    return parser
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    try:
+        return int(args.func(args))
+    except Exception as exc:  # noqa: BLE001 - CLI boundary
+        print(f"错误：{type(exc).__name__}: {exc}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

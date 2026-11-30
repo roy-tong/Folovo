@@ -1,0 +1,73 @@
+# AGENTS.md — Topicovo
+
+Instructions for coding agents working inside this repository. If you arrived as a research/content agent, the capability entry is [`skills/topicovo/SKILL.md`](skills/topicovo/SKILL.md) — read that instead of editing code first.
+
+## What this repository is
+
+Topicovo is the fourth product in the ovo family, serving **content production**. It is **agent-native**: the user runs it inside their own agent. Skill/MCP are the primary surfaces; the CLI is for debugging and headless runs. Product name: **Topicovo**. Internal engine: **Signal** (multi-source collection, normalization, deduplication, ranking, local time series).
+
+It ships three surfaces over one behavior:
+
+- CLI: `topicovo` (`sweep`, `show`, `doctor`, `story`, `feeds`, `history`, `trend`, `export`, `sources`)
+- MCP: `topicovo-mcp` (stdio JSON-RPC, zero dependencies)
+- Skill: `skills/topicovo/SKILL.md`
+
+Do not fork behavior between the three. `pipeline.run_sweep` is the single sweep entry; the CLI, MCP server and Skill call the same function. Do not add a scheduler, daemon or web UI.
+
+## Layout
+
+- `topicovo/` — Python package. `sources.py` adapters, `feeds.py` feed profiles, `pipeline.py` sweep orchestration, `normalize.py` data contract, `dedup.py` clustering, `rank.py` ranking, `store.py` SQLite persistence, `render.py` Markdown brief, `cli.py`, `mcp.py`.
+- Content workflow: `projects.py` workspace/state, `ingest.py` input/article extraction, `intake.py` question/task cards, `research.py` queries/evidence/facts/coverage, `generate.py` topics/outline/draft, `platforms.py` profiles/variants/fit, `review.py` quality gates, `models.py` host/API/none provider, `agent.py` next-step control.
+- `skills/topicovo/` — the shippable skill: `SKILL.md`, `references/schema.md`, `scripts/topicovo`, `scripts/topicovo-mcp`.
+- `docs/` — product plan, architecture, data contracts and workflow design. Read `docs/00-产品方案-v1-20261130.md` before changing the content-production workflow.
+- `config/feeds.example.json` — copy to `~/.topicovo/feeds.json` for account-level WeChat/wechat2rss feeds. Never commit account-level URLs.
+- `.gitignore` — runtime runs, caches, local feeds, `__pycache__`.
+
+## Command vocabulary (do not mix)
+
+- `sweep` / `search` — one keyword-driven collection run. `--days`, `--limit`, `--sources`, `--profile`, `--feed`, `--en`, `--db`, `--no-db`, `--out`.
+- `doctor` — per-source network/parse check. No DB write.
+- `feeds` — show RSSHub routes and local feed config.
+- `history` / `trend` / `export` — read the local SQLite time series.
+- `story` — read one AIHOT event by `storyPublicId`.
+- `show` — read the latest local run.
+
+Content workflow commands: `next`, `start`, `intake`, `answer`, `task-card`, `confirm-task`, `research`, `search-plan`, `add-sources`, `add-source`, `coverage`, `accept-gap`, `topics`, `select-topic`, `outline`, `confirm-outline`, `draft`, `review`, `approve`, `export-draft`, `export-r2p`, `platforms`, `status`, `projects`, `prompt`, `apply`.
+
+Source ids: `aihot`, `reports`, `radar`, `rss`, `arxiv`, `hn`. Profiles: `rsshub`, `wechat`, `local`, `all`.
+Evidence gate: `next` stops at `research` when external evidence (`items - seed_sources`) < 4, independent sources < 3, or a company/product/event seed lacks an official source. `accept-gap --note` records an explicit user decision; gaps stay visible in `coverage` and `review`.
+
+## Working rules
+
+- **Python standard library only** for core code; keep Python 3.9 compatibility. No `match` statements; use `from __future__ import annotations`.
+- **One behavior, three surfaces.** New capability goes into the package and is exposed by CLI, MCP and Skill together; do not duplicate logic in the Skill.
+- **Task-driven only.** No cron, no launchd, no background watch. A sweep is one explicit task with a keyword.
+- **Data contract is fixed.** All sources map to `topicovo/1` fields in `normalize.py`; source-specific signals go into `native`. Update `skills/topicovo/references/schema.md` when the contract changes.
+- **Source adapters must fail soft.** One source error is recorded in `run.json` warnings; it must not kill the sweep.
+- **Respect source terms.** AIHOT terms: personal research and internal use are free; external commercial products, client delivery, research reports, databases, plugins and RAG services require written authorization (`agent@virxact.com`). Do not remove attribution or canonical links. Do not fetch full text behind paywalls.
+- **No secrets in the repo.** Account-level feed URLs, API keys and tokens stay in local config or environment variables.
+- **No fabricated data.** An empty result is a valid result. Report source gaps rather than filling them from memory.
+- **Agent-native control.** After every user action, call `next` (CLI) or `topicovo_next` (MCP) and follow its `next_tool`/`next_command`; never hardcode the workflow. Skill/MCP are primary; CLI is debug/headless.
+- **Discovery is host-first.** Use `search-plan` + the host agent's WebSearch/WebFetch + `add-sources`; mark official pages with `--kind official` for company/product/event seeds. A paid search API is only a headless fallback and is not required.
+- **HTML export uses report-html.** `export-draft --format html|both` calls the local report-html generator; keep the Markdown source and evidence appendix.
+- **Human gates are mandatory.** Task card, topic, outline and draft need explicit user confirmation. Do not auto-advance. Platform variants may change structure, length, tone and CTA, but never facts, numbers, quotes or key counterevidence.
+- **Intake is guided, not a form.** At most 3 questions per turn; every question explains why, offers a default/example, and can be skipped. Record assumptions; never re-ask answered questions.
+- **Keep the `ovo` family boundary.** Topicovo is in local incubation; do not claim it is a delegated service or add it to family BP/GTM without a real task and L2/L3 acceptance.
+
+## Verification
+
+Run before claiming a change is done:
+
+```bash
+python3 -m py_compile topicovo/*.py
+python3 -m topicovo.cli --version
+python3 -m topicovo.cli feeds
+python3 -m topicovo.cli sweep "机器人" --limit 3 --sources radar --db /tmp/topicovo-check.db --out /tmp/topicovo-check
+python3 -m topicovo.cli history --query "机器人" --db /tmp/topicovo-check.db --days 7
+python3 -m topicovo.cli trend "机器人" --db /tmp/topicovo-check.db --days 7
+python3 -m topicovo.cli next <project> --json
+python3 -m unittest discover -s tests -v
+printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | python3 -m topicovo.mcp
+```
+
+Do not commit generated runs, local feeds, caches or `__pycache__`.
