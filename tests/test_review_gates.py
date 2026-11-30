@@ -1,0 +1,248 @@
+"""质量门回归：批准绑定审查记录，变体独立核查，来源归并，缺口豁免有期限。
+
+这些用例对应 2026-11-30 复审的 T-01..T-05。每条都从"会发生什么错误"出发，
+而不是只断言函数返回值。
+"""
+from __future__ import annotations
+
+import os
+import re
+import tempfile
+import unittest
+
+from topicovo import projects, research, review
+from topicovo.normalize import iso, now_utc
+
+FILLER = "这一段是补充背景说明，用来满足平台的最小长度限制，不包含新的事实主张。"
+
+
+def pad(markdown: str, minimum: int = 260) -> str:
+    while len(re.sub(r"\s", "", markdown)) < minimum:
+        markdown += "\n\n" + FILLER
+    return markdown
+
+
+def item(index: int, title: str, summary: str, url: str, kind: str = "web_article", excerpt: str = "") -> dict:
+    return {
+        "id": f"it{index}",
+        "evidence_id": f"E{index:02d}",
+        "source": {"id": "official" if kind == "official" else f"src{index}", "name": "来源", "kind": kind},
+        "title": title,
+        "summary": summary,
+        "content_excerpt": excerpt,
+        "url": url,
+        "url_page": url,
+        "content_hash": f"sha1:{index}",
+        "published_at": iso(now_utc()),
+        "fetched_at": iso(now_utc()),
+        "lang": "zh",
+        "category": "industry",
+        "native": {},
+        "query": {},
+        "rank_score": 90,
+        "cluster_id": "",
+        "duplicate_of": None,
+        "also_seen_in": [],
+        "duplicate_count": 1,
+    }
+
+
+class ReviewGateTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.old_home = os.environ.get("TOPICOVO_HOME")
+        os.environ["TOPICOVO_HOME"] = self.tmp.name
+        self.pid = "gate-project"
+        projects.create_project("某公司发布 Product X", seed_type="event", project_id=self.pid, title="某公司发布 Product X")
+        items = [
+            item(1, "官方发布页", "公司于 2025 年发布 Product X。", "https://example.com/official", "official", "公司于 2025 年 11 月发布 Product X，定价 99 美元/月，支持 3 个并发任务。"),
+            item(2, "媒体报道 A", "行业增长 30%。", "https://media-a.example.com/report", excerpt="行业今年增长 30%，主要来自中小团队。"),
+            item(3, "媒体报道 B", "另一家媒体补充。", "https://media-b.example.com/report"),
+        ]
+        projects.write_jsonl(self.pid, "items.jsonl", items)
+        projects.write_jsonl(self.pid, "facts.jsonl", [])
+        projects.write_json(
+            self.pid,
+            "coverage.json",
+            {
+                "project_id": self.pid,
+                "items": 3,
+                "facts": 0,
+                "independent_sources": 3,
+                "official_sources": 1,
+                "seed_sources": 0,
+                "gaps": [],
+            },
+        )
+        self.canonical = pad(
+            "# 某公司发布 Product X\n\n"
+            "公司于 2025 年发布 Product X，定价 99 美元/月[E01]。\n\n"
+            "行业今年增长 30%，主要来自中小团队[E02]。"
+        )
+
+    def tearDown(self) -> None:
+        if self.old_home is None:
+            os.environ.pop("TOPICOVO_HOME", None)
+        else:
+            os.environ["TOPICOVO_HOME"] = self.old_home
+        self.tmp.cleanup()
+
+    def write_draft(self, draft: dict) -> None:
+        projects.write_json(self.pid, f"drafts/{draft['id']}.json", draft)
+
+    def canonical_draft(self, markdown: str = "", variants=None) -> dict:
+        return {
+            "id": "D1",
+            "project_id": self.pid,
+            "outline_id": "O1",
+            "platform": "x",
+            "canonical": True,
+            "markdown": markdown or self.canonical,
+            "citations": {},
+            "claim_ledger": [],
+            "word_count": 200,
+            "status": "draft_ready",
+            "variants": variants or [],
+        }
+
+    def write_variant(self, markdown: str) -> dict:
+        variant = {
+            "id": "D1-xiaohongshu",
+            "platform": "xiaohongshu",
+            "markdown": markdown,
+            "status": "generated",
+        }
+        self.write_draft(variant)
+        return variant
+
+    def test_approve_requires_review_record(self) -> None:
+        self.write_draft(self.canonical_draft())
+        with self.assertRaises(ValueError) as caught:
+            review.approve_draft(self.pid, "D1")
+        self.assertIn("审查记录", str(caught.exception))
+
+    def test_approve_rejects_content_changed_after_review(self) -> None:
+        self.write_draft(self.canonical_draft())
+        quality = review.review_draft(self.pid, "D1")
+        self.assertNotEqual(quality["verdict"], "FAIL")
+        review.approve_draft(self.pid, "D1")
+        changed = dict(
+            self.canonical_draft(self.canonical.replace("[E01]。", "[E01]。补充了一句未复核的话。")),
+            status="approved",
+        )
+        self.write_draft(changed)
+        with self.assertRaises(ValueError) as caught:
+            review.approve_draft(self.pid, "D1")
+        self.assertIn("修改", str(caught.exception))
+
+    def test_approve_rejects_review_of_another_draft(self) -> None:
+        self.write_draft(self.canonical_draft())
+        review.review_draft(self.pid, "D1")
+        second = dict(self.canonical_draft(), id="D2", status="draft_ready")
+        projects.write_json(self.pid, "drafts/D2.json", second)
+        with self.assertRaises(ValueError) as caught:
+            review.approve_draft(self.pid, "D2")
+        self.assertIn("不匹配", str(caught.exception))
+
+    def test_variant_with_wrong_number_fails_review_and_export(self) -> None:
+        variant = pad(
+            "# Product X 值不值\n\n"
+            "公司发布 Product X，定价 999 美元/月[E01]。\n\n"
+            "#AI #科技 #产品"
+        )
+        self.write_variant(variant)
+        self.write_draft(self.canonical_draft(variants=[{"platform": "xiaohongshu", "draft_id": "D1-xiaohongshu", "status": "generated"}]))
+        quality = review.review_draft(self.pid, "D1")
+        self.assertEqual(quality["verdict"], "FAIL")
+        self.assertEqual(quality["checks"]["variants"][0]["verdict"], "FAIL")
+        with self.assertRaises(ValueError):
+            review.approve_draft(self.pid, "D1")
+        with self.assertRaises(ValueError):
+            review.export_draft(self.pid, "D1", platform="xiaohongshu")
+
+    def test_variant_tamper_after_approval_blocks_export(self) -> None:
+        clean = pad(
+            "# Product X 体验说明\n\n"
+            "这篇只讨论产品体验与团队协作方式，不引入新的数字主张。\n\n"
+            "整体感受是流程更顺，适合小团队先跑一轮再看。\n\n"
+            "#AI #科技 #产品"
+        )
+        self.write_variant(clean)
+        self.write_draft(self.canonical_draft(variants=[{"platform": "xiaohongshu", "draft_id": "D1-xiaohongshu", "status": "generated"}]))
+        quality = review.review_draft(self.pid, "D1")
+        self.assertEqual(quality["verdict"], "PASS")
+        approved = review.approve_draft(self.pid, "D1")
+        self.assertIn("D1-xiaohongshu", approved["approved_variants"])
+        exported = review.export_draft(self.pid, "D1", platform="xiaohongshu")
+        self.assertTrue(exported["path"])
+        tampered = dict(self.write_variant(clean + "\n\n后来有人补了一段没有送审的内容。"), status="approved")
+        self.write_draft(tampered)
+        with self.assertRaises(ValueError) as caught:
+            review.export_draft(self.pid, "D1", platform="xiaohongshu")
+        self.assertIn("修改", str(caught.exception))
+
+    def test_reprints_count_as_one_independent_source(self) -> None:
+        items = [
+            item(1, "同一篇报道", "同一篇报道的正文。", "https://a.example.com/story"),
+            item(2, "同一篇报道", "同一篇报道的正文。", "https://b.example.com/story"),
+            item(3, "同一篇报道", "同一篇报道的正文。", "https://c.example.com/story"),
+        ]
+        projects.write_jsonl(self.pid, "items.jsonl", items)
+        markdown = pad(
+            "# 转载测试\n\n"
+            "同一篇报道被三家媒体转载[E01][E02][E03]。\n\n"
+            "这说明来源数量不等于独立来源数量。"
+        )
+        self.write_draft(self.canonical_draft(markdown))
+        quality = review.review_draft(self.pid, "D1")
+        self.assertEqual(quality["checks"]["source_diversity"], 1)
+        self.assertEqual(quality["verdict"], "FAIL")
+        self.assertIn("转载已合并", " ".join(issue["message"] for issue in quality["issues"]))
+
+    def test_number_matching_is_not_substring(self) -> None:
+        projects.write_jsonl(
+            self.pid,
+            "items.jsonl",
+            [item(1, "出货量报告", "摘要不含数字。", "https://example.com/report", excerpt="2025 年出货量 1,000 台。")],
+        )
+        self.write_draft(self.canonical_draft(pad("# 出货量\n\n出货量 100 台[E01]。")))
+        quality = review.review_draft(self.pid, "D1")
+        self.assertEqual(quality["checks"]["number_issues"], 1)
+
+        self.write_draft(self.canonical_draft(pad("# 出货量\n\n出货量 1,000 台[E01]。")))
+        quality = review.review_draft(self.pid, "D1")
+        self.assertEqual(quality["checks"]["number_issues"], 0)
+
+        self.write_draft(self.canonical_draft(pad("# 出货量\n\n出货量 1,000 美元[E01]。")))
+        quality = review.review_draft(self.pid, "D1")
+        self.assertEqual(quality["checks"]["number_issues"], 1)
+
+    def test_gap_acceptance_expires_when_evidence_changes(self) -> None:
+        pid = "stale-gap"
+        projects.create_project("某公司新品发布", seed_type="company", project_id=pid)
+        project = projects.load_project(pid)
+        project["intake"] = {"status": "confirmed"}
+        projects.save_project(project)
+        rows = [item(index, f"报道 {index}", f"背景 {index}", f"https://{index}.example.com/story") for index in range(1, 5)]
+        projects.write_jsonl(pid, "items.jsonl", rows)
+        projects.write_jsonl(pid, "facts.jsonl", [])
+        projects.write_json(pid, "coverage.json", research.coverage(pid))
+        first = research.gate(pid)
+        self.assertTrue(first["blocked"])
+        self.assertIn("官方", " ".join(first["blockers"]))
+        research.accept_gap(pid, note="内部快速验证")
+        accepted = research.gate(pid)
+        self.assertFalse(accepted["blocked"])
+        self.assertTrue(accepted["accepted"])
+
+        projects.append_jsonl(pid, "items.jsonl", item(5, "补充报道", "新增一条证据", "https://5.example.com/story"))
+        projects.write_json(pid, "coverage.json", research.coverage(pid))
+        stale = research.gate(pid)
+        self.assertTrue(stale["blocked"])
+        self.assertFalse(stale["accepted"])
+        self.assertTrue(stale["accepted_stale"])
+        self.assertIn("证据已变化", stale["stale_reason"])
+
+
+if __name__ == "__main__":
+    unittest.main()

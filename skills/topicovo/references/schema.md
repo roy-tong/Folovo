@@ -180,3 +180,20 @@ topicovo export --query "机器人" --out ./export.jsonl
 ├── reviews/<id>.json
 └── exports/<id>-<platform>.md
 ```
+
+## 质量门记录（0.7.x）
+
+`reviews/R1.json` 是 canonical 草稿的审查记录，`reviews/<draft_id>.json` 是每个平台变体的独立审查记录。批准与导出都读这份记录，不认“曾经跑过一次 review”：
+
+| 字段 | 作用 |
+| --- | --- |
+| `draft_id` | 这份记录审查的是哪份草稿；与草稿 ID 不一致时不能批准 |
+| `content_sha256` | 草稿 Markdown 的内容哈希；草稿一改，原审查和原批准自动失效 |
+| `verdict` | `PASS` / `PASS_WITH_GAP` / `FAIL`；`FAIL` 不能批准或导出 |
+| `checks.source_diversity` | 按“同一原始报道”归并后的独立来源数；转载/镜像合并为一组 |
+| `checks.number_issues` | 数值 + 单位匹配失败的数字；`1,000` 不会再命中 `100` |
+| `checks.variants` | 每个平台变体的事实核查结果；任一 `FAIL` 会拉低 canonical 判决 |
+
+平台变体导出前必须有自己的审查记录，且哈希与当前内容一致；`approve` 会把通过审查的变体一并标记为 `approved`，未通过或未审查的变体留在包外（`export-r2p` 的 `skipped_variants` 会记录原因）。
+
+证据缺口豁免（`accept-gap`）写入 `accepted_gaps.fingerprint`：缺口清单或 `items.jsonl` / `facts.jsonl` 变化后，旧豁免返回 `accepted_stale`，项目重新被阻塞，需要用户再次确认。

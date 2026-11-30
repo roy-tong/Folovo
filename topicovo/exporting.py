@@ -144,8 +144,16 @@ def export_r2p(
             handle.write(json.dumps(fact, ensure_ascii=False) + "\n")
     variants_dir = package / "platforms"
     variants_dir.mkdir(exist_ok=True)
-    for path in project_dir(project_id).glob(f"drafts/{draft_id}-*.md"):
+    exported_variants = []
+    skipped_variants = []
+    for path in sorted(project_dir(project_id).glob(f"drafts/{draft_id}-*.md")):
+        variant_doc = read_json(project_id, f"drafts/{path.stem}.json", {})
+        status = review.check_exportable(project_id, variant_doc)
+        if not status["ok"]:
+            skipped_variants.append({"draft_id": path.stem, "reason": status["reason"]})
+            continue
         (variants_dir / path.name).write_text(path.read_text(encoding="utf-8"), encoding="utf-8")
+        exported_variants.append(path.stem)
     manifest = {
         "project_id": project_id,
         "draft_id": draft_id,
@@ -154,6 +162,8 @@ def export_r2p(
         "review": read_json(project_id, "reviews/R1.json", {}).get("verdict"),
         "evidence_count": len(evidence),
         "fact_count": len(facts),
+        "variants": exported_variants,
+        "skipped_variants": skipped_variants,
         "generated_at": iso(now_utc()),
     }
     write = package / "manifest.json"

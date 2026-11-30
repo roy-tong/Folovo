@@ -1,32 +1,87 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import re
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from . import store
-from .normalize import clean_text
+from .dedup import cluster_items
+from .normalize import clean_text, iso, now_utc
 from .platforms import fit
 from .projects import load_project, project_dir, read_json, read_jsonl, save_project, write_json
 
 CITATION_RE = re.compile(r"\[(E\d+)\]")
 NUMBER_RE = re.compile(r"\d+(?:\.\d+)?%?")
 YEAR_RE = re.compile(r"^(?:19|20)\d{2}$")
+YEAR_IN_TEXT_RE = re.compile(r"(?<!\d)((?:19|20)\d{2})(?!\d)")
 LIST_MARKER_RE = re.compile(r"^\s*\d{1,2}[.、)）]\s*")
 RISK_WORDS = ("涉嫌", "内幕", "据传", "据说", "未经证实", "骗子", "垃圾", "必然", "一定")
 
+#: 数字 + 可选单位后缀。逗号千分位先归一，再比较数值。
+NUMBER_TOKEN_RE = re.compile(
+    r"(?<![\d.,])(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)\s*(%|％|千|万|亿)?"
+)
+UNIT_RE = re.compile(r"(亿元|万元|美元|元|台|人|个|家|次|秒|分钟|小时|天|倍|条|篇|款|项)")
+MULTIPLIERS = {"千": 1000, "万": 10_000, "亿": 100_000_000}
+QUOTE_PUNCT_RE = re.compile(r"[^\w\u3400-\u4dbf\u4e00-\u9fff]+", re.U)
+
+
+def content_sha256(markdown: str) -> str:
+    return "sha256:" + hashlib.sha256((markdown or "").encode("utf-8")).hexdigest()
+
+
+def _decimal_key(value: Decimal) -> str:
+    normalized = value.normalize()
+    if normalized == normalized.to_integral():
+        return str(normalized.quantize(Decimal(1)))
+    return format(normalized, "f").rstrip("0").rstrip(".")
+
+
+def _number_tokens(text: str) -> List[Dict[str, str]]:
+    """Numbers as (value, unit) pairs; years written as 2025年 are checked separately."""
+    tokens: List[Dict[str, str]] = []
+    raw_text = text or ""
+    for match in NUMBER_TOKEN_RE.finditer(raw_text):
+        raw = match.group(1)
+        suffix = match.group(2) or ""
+        rest = raw_text[match.end():].lstrip()
+        if not suffix and YEAR_RE.match(raw) and rest.startswith("年"):
+            continue
+        try:
+            value = Decimal(raw.replace(",", "")) * MULTIPLIERS.get(suffix, 1)
+        except InvalidOperation:
+            continue
+        percent = suffix in ("%", "％")
+        unit_match = UNIT_RE.match(rest[:4])
+        tokens.append(
+            {
+                "value": _decimal_key(value),
+                "unit": "%" if percent else (unit_match.group(1) if unit_match else ""),
+                "display": match.group(0).strip(),
+            }
+        )
+    return tokens
+
+
+def _number_matches(claim: Dict[str, str], tokens: List[Dict[str, str]]) -> bool:
+    for token in tokens:
+        if token["value"] != claim["value"]:
+            continue
+        if claim["unit"] == "%" or token["unit"] == "%":
+            if claim["unit"] == token["unit"]:
+                return True
+            continue
+        if not claim["unit"] or not token["unit"] or claim["unit"] == token["unit"]:
+            return True
+    return False
+
 
 def _numbers(text: str) -> List[str]:
-    """Numbers worth verifying: skip years and bare single digits (list markers, generic counts)."""
-    result: List[str] = []
-    for number in NUMBER_RE.findall(text):
-        if YEAR_RE.match(number):
-            continue
-        if number.isdigit() and len(number) < 2:
-            continue
-        result.append(number)
-    return result
+    """Kept for callers that only need raw number strings."""
+    return [token["display"] for token in _number_tokens(text)]
 
 
 def _evidence_map(project_id: str) -> Dict[str, Dict[str, Any]]:
@@ -35,20 +90,45 @@ def _evidence_map(project_id: str) -> Dict[str, Dict[str, Any]]:
     mapping: Dict[str, Dict[str, Any]] = {}
     for item in items:
         eid = item.get("evidence_id")
-        if eid:
-            mapping[eid] = {
-                "text": " ".join(
-                    part for part in (item.get("title"), item.get("summary"), item.get("content_excerpt")) if part
-                ),
-                "has_excerpt": bool(item.get("content_excerpt")),
-                "url": item.get("url") or item.get("url_page") or "",
-                "source": (item.get("source") or {}).get("id", ""),
-                "title": item.get("title", ""),
-            }
+        if not eid:
+            continue
+        raw_text = " ".join(
+            part for part in (item.get("title"), item.get("summary"), item.get("content_excerpt")) if part
+        )
+        source = item.get("source") or {}
+        mapping[eid] = {
+            "text": raw_text,
+            "raw_text": raw_text,
+            "has_excerpt": bool(item.get("content_excerpt")),
+            "url": item.get("url") or item.get("url_page") or "",
+            "source": source.get("id", ""),
+            "source_kind": source.get("kind", ""),
+            "title": item.get("title", ""),
+            "content_hash": item.get("content_hash") or "",
+            "cluster_id": item.get("cluster_id") or "",
+            "duplicate_of": item.get("duplicate_of") or "",
+            "evidence_id": eid,
+        }
     for fact in facts:
+        quote = fact.get("quote") or fact.get("statement") or ""
         for eid in fact.get("evidence_ids", []):
-            mapping.setdefault(eid, {"text": "", "has_excerpt": False, "url": fact.get("source_url", ""), "source": "", "title": fact.get("source_title", "")})
-            mapping[eid]["text"] += " " + (fact.get("quote") or fact.get("statement") or "")
+            row = mapping.setdefault(
+                eid,
+                {
+                    "text": "",
+                    "raw_text": "",
+                    "has_excerpt": False,
+                    "url": fact.get("source_url", ""),
+                    "source": "",
+                    "source_kind": "",
+                    "title": fact.get("source_title", ""),
+                    "content_hash": "",
+                    "cluster_id": "",
+                    "duplicate_of": "",
+                    "evidence_id": eid,
+                },
+            )
+            row["text"] = (row.get("text") or "") + " " + quote
     return mapping
 
 
@@ -58,107 +138,303 @@ def _sentences(markdown: str) -> List[str]:
     return [s.strip() for s in re.split(r"(?<=[。！？!?])\s*", text) if s.strip()]
 
 
-def review_draft(project_id: str, draft_id: str = "D1") -> Dict[str, Any]:
-    context = {"project": load_project(project_id)}
-    draft = read_json(project_id, f"drafts/{draft_id}.json")
-    if not draft:
-        raise FileNotFoundError(f"draft not found: {draft_id}")
-    evidence = _evidence_map(project_id)
-    markdown = draft.get("markdown", "")
+def _check_markdown(markdown: str, evidence: Dict[str, Dict[str, Any]]) -> Dict[str, Any]:
     cited = CITATION_RE.findall(markdown)
     missing = sorted({eid for eid in cited if eid not in evidence})
-    sentences = _sentences(markdown)
-    unsupported = []
-    number_issues = []
+    unsupported: List[str] = []
+    number_issues: List[str] = []
+    year_issues: List[str] = []
+    risk_flags: List[str] = []
     number_checked = 0
-    risk_flags = []
-    for sentence in sentences:
+    for sentence in _sentences(markdown):
         ids = CITATION_RE.findall(sentence)
         if not ids and (NUMBER_RE.search(sentence) or any(word in sentence for word in ("发布", "宣布", "收购", "融资", "增长", "下降", "超过", "达到"))):
             unsupported.append(sentence[:180])
         clean_sentence = LIST_MARKER_RE.sub("", CITATION_RE.sub("", sentence))
-        for eid in ids:
-            row = evidence.get(eid, {})
-            text = row.get("text", "")
-            scope = "全文" if row.get("has_excerpt") else "摘要"
-            for number in _numbers(clean_sentence):
+        if ids:
+            source_text = " ".join((evidence.get(eid) or {}).get("text", "") for eid in ids)
+            source_tokens = _number_tokens(source_text)
+            scope = "全文" if any((evidence.get(eid) or {}).get("has_excerpt") for eid in ids) else "摘要"
+            for token in _number_tokens(clean_sentence):
                 number_checked += 1
-                if number and number not in text:
-                    number_issues.append(f"{eid}（{scope}）中未找到数字 {number}：{sentence[:80]}")
+                if not _number_matches(token, source_tokens):
+                    number_issues.append(
+                        f"{'、'.join(sorted(set(ids)))}（{scope}）中未找到数字 {token['display']}：{sentence[:80]}"
+                    )
+            source_years = set(YEAR_IN_TEXT_RE.findall(source_text))
+            for year in YEAR_IN_TEXT_RE.findall(clean_sentence):
+                if year not in source_years:
+                    year_issues.append(f"{'、'.join(sorted(set(ids)))} 中未找到年份 {year}：{sentence[:80]}")
         if any(word in sentence for word in RISK_WORDS):
             risk_flags.append(sentence[:160])
+    return {
+        "cited": cited,
+        "missing": missing,
+        "unsupported": unsupported,
+        "number_issues": number_issues,
+        "number_checked": number_checked,
+        "year_issues": year_issues,
+        "risk_flags": risk_flags,
+    }
 
-    domains = set()
-    sources = set()
-    for eid in cited:
-        row = evidence.get(eid) or {}
-        url = row.get("url") or ""
-        if "://" in url:
-            domains.add(url.split("://", 1)[1].split("/", 1)[0].lower())
-        if row.get("source"):
-            sources.add(row["source"])
-    source_diversity = len(domains) or len(sources)
 
-    platform_results = []
+def _domain_key(url: str) -> str:
+    raw = url or ""
+    if "://" not in raw:
+        return ""
+    host = raw.split("://", 1)[1].split("/", 1)[0].lower()
+    host = host.split("@")[-1].split(":")[0]
+    return host[4:] if host.startswith("www.") else host
+
+
+def _source_groups(evidence: Dict[str, Dict[str, Any]], cited: List[str]) -> List[Dict[str, Any]]:
+    rows = []
+    for eid in sorted(set(cited), key=lambda value: int(value[1:])):
+        row = evidence.get(eid)
+        if not row:
+            continue
+        rows.append(
+            {
+                "evidence_id": eid,
+                "url": row.get("url") or "",
+                "title": row.get("title") or "",
+                "content_hash": row.get("content_hash") or "",
+                "cluster_id": row.get("cluster_id") or "",
+                "duplicate_of": row.get("duplicate_of") or "",
+            }
+        )
+    groups = []
+    for group in cluster_items(rows):
+        groups.append(
+            {
+                "evidence_ids": [item["evidence_id"] for item in group],
+                "title": group[0].get("title") or "",
+                "size": len(group),
+            }
+        )
+    return groups
+
+
+def _quote_key(text: str) -> str:
+    return QUOTE_PUNCT_RE.sub("", (text or "").lower())
+
+
+def _official_support_mismatches(
+    project_id: str, evidence: Dict[str, Dict[str, Any]], cited: List[str]
+) -> List[str]:
+    """An official citation must contain the claim it is cited for, when we hold its excerpt."""
+    mismatches: List[str] = []
+    cited_set = set(cited)
+    for fact in read_jsonl(project_id, "facts.jsonl"):
+        quote = clean_text(fact.get("quote") or fact.get("statement") or "", 400)
+        if not quote:
+            continue
+        for eid in set(fact.get("evidence_ids") or []) & cited_set:
+            row = evidence.get(eid) or {}
+            if row.get("source_kind") != "official" or not row.get("has_excerpt"):
+                continue
+            if _quote_key(quote) not in _quote_key(row.get("raw_text") or ""):
+                mismatches.append(f"{eid} 标记为官方来源，但摘录中找不到该主张：{quote[:60]}")
+                break
+    return mismatches
+
+
+def _review_variant(
+    project_id: str,
+    variant: Dict[str, Any],
+    evidence: Dict[str, Dict[str, Any]],
+    skeleton: bool,
+) -> Dict[str, Any]:
+    draft_id = variant.get("id") or ""
+    markdown = variant.get("markdown") or ""
+    platform = variant.get("platform") or ""
+    checks = _check_markdown(markdown, evidence)
+    fit_result = dict(fit(markdown, platform))
+    if skeleton:
+        fit_result["warnings"] = list(fit_result.get("warnings", [])) + list(fit_result.get("issues", []))
+        fit_result["issues"] = []
+        fit_result["verdict"] = "PASS_WITH_GAP" if fit_result["warnings"] else "PASS"
+    fact_errors = list(checks["missing"]) + list(checks["number_issues"])
+    fact_warnings = (
+        list(checks["unsupported"])
+        + list(checks["year_issues"])
+        + list(checks["risk_flags"])
+    )
+    verdict = "PASS"
+    if fact_errors or fit_result["verdict"] == "FAIL":
+        verdict = "FAIL"
+    elif fact_warnings or fit_result["verdict"] == "PASS_WITH_GAP":
+        verdict = "PASS_WITH_GAP"
+    if skeleton and verdict == "FAIL":
+        verdict = "PASS_WITH_GAP"
+    issues: List[Dict[str, str]] = []
+    if checks["missing"]:
+        issues.append({"level": "fail", "message": f"悬空引用：{', '.join(checks['missing'])}"})
+    if checks["number_issues"]:
+        issues.append({"level": "fail", "message": f"{len(checks['number_issues'])} 个数字未在证据中找到"})
+    for issue in fit_result.get("issues", []):
+        issues.append({"level": "fail", "message": issue})
+    for warning in list(checks["unsupported"])[:1]:
+        issues.append({"level": "warn", "message": f"未引用的事实句：{warning}"})
+    for warning in fit_result.get("warnings", []):
+        issues.append({"level": "warn", "message": warning})
+    result = {
+        "id": f"R-{draft_id}",
+        "project_id": project_id,
+        "draft_id": draft_id,
+        "platform": platform,
+        "content_sha256": content_sha256(markdown),
+        "reviewed_at": iso(now_utc()),
+        "checks": {
+            "citation_integrity": "fail" if checks["missing"] else "pass",
+            "cited_evidence": len(set(checks["cited"])),
+            "unsupported_claims": len(checks["unsupported"]),
+            "number_checked": checks["number_checked"],
+            "number_issues": len(checks["number_issues"]),
+            "year_issues": len(checks["year_issues"]),
+            "risk_flags": checks["risk_flags"],
+            "platform_fit": fit_result,
+        },
+        "issues": issues,
+        "unsupported_examples": checks["unsupported"][:5],
+        "number_examples": checks["number_issues"][:5],
+        "verdict": verdict,
+    }
+    write_json(project_id, f"reviews/{draft_id}.json", result)
+    variant["review"] = {
+        "review_id": result["id"],
+        "verdict": verdict,
+        "content_sha256": result["content_sha256"],
+        "reviewed_at": result["reviewed_at"],
+    }
+    variant["status"] = "review_passed" if verdict != "FAIL" else "needs_revision"
+    write_json(project_id, f"drafts/{draft_id}.json", variant)
+    return result
+
+
+def _review_canonical(
+    project_id: str,
+    draft: Dict[str, Any],
+    evidence: Dict[str, Dict[str, Any]],
+    draft_id: str,
+) -> Dict[str, Any]:
+    markdown = draft.get("markdown", "")
+    checks = _check_markdown(markdown, evidence)
+    groups = _source_groups(evidence, checks["cited"])
+    source_diversity = len(groups)
+    domains = {_domain_key((evidence.get(eid) or {}).get("url") or "") for eid in checks["cited"]}
+    domains.discard("")
+    official_mismatches = _official_support_mismatches(project_id, evidence, checks["cited"])
+
+    platform_results: List[Dict[str, Any]] = []
     platform_ok = True
     skeleton = draft.get("mode") == "skeleton"
     variant_platforms = {variant.get("platform") for variant in (draft.get("variants") or [])}
     if (draft.get("platform") or "wechat") not in variant_platforms:
         canonical_fit = fit(markdown, draft.get("platform") or "wechat")
+        canonical_fit["draft_id"] = draft_id
         platform_results.append(canonical_fit)
         if canonical_fit["verdict"] == "FAIL":
             platform_ok = False
-    for variant in draft.get("variants") or []:
-        platform = variant.get("platform")
-        variant_doc = read_json(project_id, f"drafts/{variant.get('draft_id')}.json", {})
-        if variant_doc.get("markdown"):
-            result = fit(variant_doc["markdown"], platform)
-            if skeleton:
-                result = dict(result)
-                result["warnings"] = list(result.get("warnings", [])) + list(result.get("issues", []))
-                result["issues"] = []
-                result["verdict"] = "PASS_WITH_GAP" if result["warnings"] else "PASS"
-            platform_results.append(result)
-            if result["verdict"] == "FAIL":
-                platform_ok = False
 
-    issues = []
-    if missing:
-        issues.append({"level": "fail", "message": f"悬空引用：{', '.join(missing)}"})
-    if unsupported:
-        issues.append({"level": "warn", "message": f"{len(unsupported)} 句事实/数字缺少引用"})
-    if number_issues:
-        issues.append({"level": "warn", "message": f"{len(number_issues)} 个数字未在证据中找到"})
+    variant_reviews: List[Dict[str, Any]] = []
+    for variant in draft.get("variants") or []:
+        variant_id = variant.get("draft_id")
+        variant_doc = read_json(project_id, f"drafts/{variant_id}.json", {})
+        if not variant_doc.get("markdown"):
+            continue
+        result = _review_variant(project_id, variant_doc, evidence, skeleton)
+        variant_reviews.append(
+            {
+                "draft_id": variant_id,
+                "platform": result.get("platform"),
+                "verdict": result["verdict"],
+                "content_sha256": result["content_sha256"],
+            }
+        )
+        fit_result = result["checks"]["platform_fit"]
+        platform_results.append(
+            {
+                "platform": result.get("platform"),
+                "draft_id": variant_id,
+                "verdict": result["verdict"],
+                "fit_verdict": fit_result["verdict"],
+                "issues": fit_result.get("issues", []),
+                "warnings": fit_result.get("warnings", []),
+            }
+        )
+        if result["verdict"] == "FAIL":
+            platform_ok = False
+
+    issues: List[Dict[str, str]] = []
+    if checks["missing"]:
+        issues.append({"level": "fail", "message": f"悬空引用：{', '.join(checks['missing'])}"})
+    if checks["unsupported"]:
+        issues.append({"level": "warn", "message": f"{len(checks['unsupported'])} 句事实/数字缺少引用"})
+    if checks["number_issues"]:
+        issues.append({"level": "warn", "message": f"{len(checks['number_issues'])} 个数字未在证据中找到"})
     if source_diversity < 2:
-        issues.append({"level": "fail", "message": f"独立来源只有 {source_diversity} 个，至少需要 2 个"})
-    if risk_flags:
-        issues.append({"level": "warn", "message": f"{len(risk_flags)} 句含风险表述"})
+        issues.append(
+            {
+                "level": "fail",
+                "message": f"独立来源只有 {source_diversity} 个，至少需要 2 个（同一报道的转载已合并）",
+            }
+        )
+    if checks["year_issues"]:
+        issues.append({"level": "warn", "message": f"{len(checks['year_issues'])} 个年份未在引用证据中找到"})
+    if official_mismatches:
+        issues.append({"level": "warn", "message": f"{len(official_mismatches)} 条主张无法在标记为官方来源的摘录中复核"})
+    if checks["risk_flags"]:
+        issues.append({"level": "warn", "message": f"{len(checks['risk_flags'])} 句含风险表述"})
     for result in platform_results:
         for issue in result.get("issues", []):
             issues.append({"level": "fail", "message": f"{result.get('platform')}: {issue}"})
         for warning in result.get("warnings", []):
             issues.append({"level": "warn", "message": f"{result.get('platform')}: {warning}"})
+    for variant in variant_reviews:
+        if variant["verdict"] == "FAIL":
+            issues.append(
+                {
+                    "level": "fail",
+                    "message": f"{variant['platform']} 变体事实核查未通过（{variant['draft_id']}）；先修变体再批准",
+                }
+            )
 
-    fail = bool(missing) or source_diversity < 2 or not platform_ok
-    warn = bool(unsupported or number_issues or risk_flags)
+    fail = bool(checks["missing"]) or source_diversity < 2 or not platform_ok
+    warn = bool(
+        checks["unsupported"]
+        or checks["number_issues"]
+        or checks["year_issues"]
+        or official_mismatches
+        or checks["risk_flags"]
+    )
     verdict = "FAIL" if fail else ("PASS_WITH_GAP" if warn else "PASS")
     review = {
         "id": "R1",
         "project_id": project_id,
         "draft_id": draft_id,
+        "content_sha256": content_sha256(markdown),
+        "reviewed_at": iso(now_utc()),
         "checks": {
-            "citation_integrity": "fail" if missing else "pass",
-            "cited_evidence": len(set(cited)),
-            "unsupported_claims": len(unsupported),
-            "number_checked": number_checked,
-            "number_issues": len(number_issues),
+            "citation_integrity": "fail" if checks["missing"] else "pass",
+            "cited_evidence": len(set(checks["cited"])),
+            "unsupported_claims": len(checks["unsupported"]),
+            "number_checked": checks["number_checked"],
+            "number_issues": len(checks["number_issues"]),
+            "year_issues": len(checks["year_issues"]),
             "source_diversity": source_diversity,
-            "risk_flags": risk_flags,
+            "source_domains": len(domains),
+            "source_groups": groups,
+            "official_support_mismatches": len(official_mismatches),
+            "risk_flags": checks["risk_flags"],
             "platforms": platform_results,
+            "variants": variant_reviews,
         },
         "issues": issues,
-        "unsupported_examples": unsupported[:5],
-        "number_examples": number_issues[:5],
+        "unsupported_examples": checks["unsupported"][:5],
+        "number_examples": checks["number_issues"][:5],
+        "year_examples": checks["year_issues"][:5],
+        "official_support_examples": official_mismatches[:5],
         "verdict": verdict,
     }
     write_json(project_id, f"reviews/{review['id']}.json", review)
@@ -179,45 +455,111 @@ def review_draft(project_id: str, draft_id: str = "D1") -> Dict[str, Any]:
     return review
 
 
-def approve_draft(project_id: str, draft_id: str = "D1") -> Dict[str, Any]:
-    review = read_json(project_id, "reviews/R1.json", {})
-    if review.get("verdict") == "FAIL":
-        raise ValueError("质量门未通过，不能批准；先修复引用/来源/平台问题")
+def review_draft(project_id: str, draft_id: str = "D1") -> Dict[str, Any]:
     draft = read_json(project_id, f"drafts/{draft_id}.json")
     if not draft:
         raise FileNotFoundError(f"draft not found: {draft_id}")
+    evidence = _evidence_map(project_id)
+    if draft.get("canonical") or draft_id == "D1":
+        return _review_canonical(project_id, draft, evidence, draft_id)
+    return _review_variant(project_id, draft, evidence, draft.get("mode") == "skeleton")
+
+
+def _review_for_draft(project_id: str, draft: Dict[str, Any]) -> Dict[str, Any]:
+    if draft.get("canonical") or draft.get("id") == "D1":
+        return read_json(project_id, "reviews/R1.json", {})
+    stored = read_json(project_id, f"reviews/{draft.get('id')}.json", {})
+    if stored:
+        return stored
+    return draft.get("review") or {}
+
+
+def check_exportable(project_id: str, draft: Dict[str, Any]) -> Dict[str, Any]:
+    draft_id = draft.get("id") or ""
+    review = _review_for_draft(project_id, draft)
+    if not review:
+        return {"ok": False, "reason": f"{draft_id} 缺少审查记录；先运行 review，不能跳过质量门"}
+    if review.get("verdict") == "FAIL":
+        return {"ok": False, "reason": f"{draft_id} 质量门未通过，不能导出"}
+    if review.get("content_sha256") != content_sha256(draft.get("markdown") or ""):
+        return {"ok": False, "reason": f"{draft_id} 在审查/批准后被修改，原审查已失效；请重新 review 和 approve"}
+    if draft.get("status") != "approved":
+        return {"ok": False, "reason": f"{draft_id} 尚未批准；先 approve"}
+    return {"ok": True, "review": review}
+
+
+def approve_draft(project_id: str, draft_id: str = "D1") -> Dict[str, Any]:
+    draft = read_json(project_id, f"drafts/{draft_id}.json")
+    if not draft:
+        raise FileNotFoundError(f"draft not found: {draft_id}")
+    review = _review_for_draft(project_id, draft)
+    if not review:
+        raise ValueError("没有找到该草稿的审查记录；先运行 review，不能跳过质量门")
+    if review.get("draft_id") != draft_id:
+        raise ValueError(f"审查记录属于 {review.get('draft_id')}，与 {draft_id} 不匹配；请重新 review")
+    expected = review.get("content_sha256")
+    if not expected:
+        raise ValueError("审查记录缺少内容哈希（旧版本记录）；请重新 review")
+    if expected != content_sha256(draft.get("markdown") or ""):
+        raise ValueError("草稿在审查后被修改，原审查已失效；请重新 review")
+    if review.get("verdict") == "FAIL":
+        raise ValueError("质量门未通过，不能批准；先修复引用/来源/数字/平台问题")
+
     draft["status"] = "approved"
+    draft["approved_review"] = {
+        "review_id": review.get("id"),
+        "content_sha256": expected,
+        "at": iso(now_utc()),
+    }
     write_json(project_id, f"drafts/{draft_id}.json", draft)
-    project = load_project(project_id)
-    project["status"] = "approved"
-    save_project(project)
-    return {"draft": draft, "review": review}
+
+    approved_variants: List[str] = []
+    if draft.get("canonical") or draft_id == "D1":
+        for variant in draft.get("variants") or []:
+            variant_id = variant.get("draft_id")
+            variant_doc = read_json(project_id, f"drafts/{variant_id}.json", {})
+            if not variant_doc.get("markdown"):
+                continue
+            variant_review = _review_for_draft(project_id, variant_doc)
+            if variant_review.get("verdict") == "FAIL":
+                continue
+            if variant_review.get("content_sha256") != content_sha256(variant_doc.get("markdown") or ""):
+                continue
+            variant_doc["status"] = "approved"
+            variant_doc["approved_via"] = draft_id
+            write_json(project_id, f"drafts/{variant_id}.json", variant_doc)
+            approved_variants.append(variant_id)
+        project = load_project(project_id)
+        project["status"] = "approved"
+        save_project(project)
+    return {"draft": draft, "review": review, "approved_variants": approved_variants}
 
 
 def export_draft(project_id: str, draft_id: str = "D1", platform: str = "", out: str = "") -> Dict[str, Any]:
     draft = read_json(project_id, f"drafts/{draft_id}.json")
     if not draft:
         raise FileNotFoundError(f"draft not found: {draft_id}")
-    if draft.get("status") != "approved":
-        raise ValueError("草稿尚未批准；先 approve")
     platform = (platform or draft.get("platform") or "wechat").strip()
-    if platform and platform != draft.get("platform"):
+    target = draft
+    if platform != draft.get("platform"):
         variant = read_json(project_id, f"drafts/{draft_id}-{platform}.json", {})
-        if variant.get("markdown"):
-            markdown = variant["markdown"]
-        else:
-            markdown = draft.get("markdown", "")
-    else:
-        markdown = draft.get("markdown", "")
+        if not variant.get("markdown"):
+            raise ValueError(f"没有 {platform} 平台变体；先运行 topicovo draft --platform {platform}，不做静默降级")
+        target = variant
+    status = check_exportable(project_id, target)
+    if not status["ok"]:
+        raise ValueError(status["reason"])
+    markdown = target.get("markdown", "")
     evidence = _evidence_map(project_id)
     lines = [markdown.rstrip(), "", "---", "", "## 证据附录", ""]
     for eid, row in sorted(evidence.items(), key=lambda pair: int(pair[0][1:])):
         lines.append(f"- {eid} {row.get('title') or ''}：{row.get('url') or ''}")
     text = "\n".join(lines).strip() + "\n"
-    target = Path(out).expanduser() if out else project_dir(project_id) / "exports" / f"{draft_id}-{platform}.md"
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(text, encoding="utf-8")
+    target_path = Path(out).expanduser() if out else project_dir(project_id) / "exports" / f"{draft_id}-{platform}.md"
+    target_path.parent.mkdir(parents=True, exist_ok=True)
+    target_path.write_text(text, encoding="utf-8")
     project = load_project(project_id)
-    project["status"] = "exported"
-    save_project(project)
-    return {"path": str(target), "chars": len(text), "platform": platform}
+    if draft.get("canonical") or draft_id == "D1":
+        project["status"] = "exported"
+        save_project(project)
+    return {"path": str(target_path), "chars": len(text), "platform": platform, "draft_id": target.get("id")}
