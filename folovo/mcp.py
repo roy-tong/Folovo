@@ -5,7 +5,7 @@ import re
 import sys
 from typing import Any, Dict, List, Optional
 
-from . import __version__, agent, exporting, generate, ingest, intake, platforms, projects, research, review as review_mod, store
+from . import __version__, agent, deck, exporting, generate, ingest, intake, platforms, projects, research, review as review_mod, store
 from .feeds import describe as describe_feeds
 from .pipeline import load_run, run_sweep
 from .sources import FEEDS, SOURCE_REGISTRY
@@ -23,7 +23,7 @@ SERVER_INSTRUCTIONS = (
     "relevance and freshness, and writes a Markdown brief plus items.jsonl. "
     "Agent-native control: after every user action call folovo_next and follow its next_tool/next_command; do not hardcode the workflow. Content workflow: folovo_start -> folovo_intake/folovo_answer -> folovo_task_card -> "
     "folovo_research -> folovo_topics -> folovo_select_topic -> folovo_outline -> "
-    "folovo_confirm_outline -> folovo_draft -> folovo_review -> folovo_approve -> folovo_export. "
+    "folovo_confirm_outline -> folovo_draft -> folovo_review -> folovo_approve -> folovo_export -> folovo_deck (optional; requires My Voice). "
     "Human gates are mandatory: never auto-select a topic, auto-confirm an outline, or auto-approve a draft. "
     "Ask at most 3 questions per turn, explain why, offer defaults/examples, and record assumptions. For discovery, prefer host-agent search: call folovo_search_plan, use the host's WebSearch/WebFetch, then folovo_add_sources; a paid search API is only a headless fallback. "
     "Platform variants may change structure/length/tone but never facts, numbers or quotes. "
@@ -278,6 +278,22 @@ TOOLS: List[Dict[str, Any]] = [
         },
     },
     {
+        "name": "folovo_deck",
+        "description": "Export an approved draft as a static My Voice presentation (HTML + deck brief + speaker notes). Requires my-voice; no PPTX yet. This is an optional output after export, not a human gate.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "project": {"type": "string"},
+                "draft_id": {"type": "string", "default": "D1"},
+                "platform": {"type": "string"},
+                "out": {"type": "string"},
+                "theme": {"type": "string"},
+                "render": {"type": "boolean", "default": True}
+            },
+            "required": ["project"],
+        },
+    },
+    {
         "name": "folovo_status",
         "description": "Show project status, evidence coverage and next step.",
         "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]},
@@ -497,6 +513,17 @@ def _call_tool(name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
                 platform=str(arguments.get("platform", "") or ""), out=str(arguments.get("html_out", "") or ""),
             )
         return _tool_result(json.dumps(results, ensure_ascii=False, indent=2))
+
+    if name == "folovo_deck":
+        result = deck.export_deck(
+            str(arguments["project"]),
+            str(arguments.get("draft_id", "D1") or "D1"),
+            platform=str(arguments.get("platform", "") or ""),
+            out=str(arguments.get("out", "") or ""),
+            theme=str(arguments.get("theme", "") or ""),
+            render=bool(arguments.get("render", True)),
+        )
+        return _tool_result(json.dumps(result, ensure_ascii=False, indent=2)[:18000], is_error=not result.get("ok"))
 
     if name == "folovo_status":
         project = projects.load_project(str(arguments["project"]))

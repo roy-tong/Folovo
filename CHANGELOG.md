@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.0 — 2026-11-30
+
+- Added an optional deck output for approved drafts: `folovo deck <project> [draft_id]` builds a five-page deck brief from the project title, selected topic, confirmed outline, evidence ledger, coverage gaps and review verdict, then calls My Voice's `registry/render_deck.py` to produce a self-contained static HTML deck and speaker notes.
+- The deck keeps evidence IDs, source names and coverage gaps visible. It is explicitly a structural draft (`creative.mode = structural-draft`), not a finished brand deck; external BP/launch material still needs My Voice Creative Direction. It refuses an unapproved draft, a draft edited after review, or a project with no usable facts; it never invents a chart or fills a gap.
+- If My Voice is not installed, the command still writes `deck-brief.json` and `deck.md`, returns `renderer: missing`, and reports the gap instead of pretending to render. Set `FOLOVO_MYVOICE_HOME` to the My Voice skill directory; no vendored design system.
+- Added `folovo_deck` MCP tool, `deck` CLI command, `--no-render` / `--theme` options, `last_deck` project state, and an optional `next` hint after export.
+- Added 5 deck tests (26 total): brief mapping, unapproved draft rejection, missing renderer, fake renderer, and `next` hints.
+
 ## 0.8.0 — 2026-11-30
 
 - Renamed the product from Topicovo to Folovo: package, CLI (`folovo`), MCP server (`folovo-mcp`), Skill directory, schema (`folovo/1`), environment variables (`FOLOVO_*`) and data directory (`~/.folovo`).

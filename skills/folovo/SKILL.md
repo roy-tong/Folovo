@@ -1,6 +1,6 @@
 ---
 name: folovo
-description: Folovo 内容生产工作流：从一篇文章、产品、公司、事件、人物、技术、政策或随机文本出发，先由 Agent 引导补齐平台/读者/目标，再扩展研究、建立证据账本、生成选题和大纲；用户确认后按公众号/小红书/知乎/X 等平台写成有引用的成稿。也保留关键词多信源 sweep、SQLite 时间序列、MCP/CLI。触发词：Folovo、内容生产、选题、大纲、成稿、事件复盘、产品评测、公司观察、平台改写、公众号、小红书、知乎、多信源采集、研究素材、AIHOT 数据。
+description: Folovo 内容生产工作流：从一篇文章、产品、公司、事件、人物、技术、政策或随机文本出发，先由 Agent 引导补齐平台/读者/目标，再扩展研究、建立证据账本、生成选题和大纲；用户确认后按公众号/小红书/知乎/X 等平台写成有引用的成稿。也保留关键词多信源 sweep、SQLite 时间序列、MCP/CLI，以及可选的静态 deck 输出（需 My Voice）。触发词：Folovo、内容生产、选题、大纲、成稿、事件复盘、产品评测、公司观察、平台改写、公众号、小红书、知乎、多信源采集、研究素材、AIHOT 数据。
 ---
 
 # Folovo
@@ -78,9 +78,14 @@ Folovo 是 OVO Lab 产品线的内容生产产品，**用户在自己的 Agent �
 ./scripts/folovo export-draft embodied D1 --platform wechat
 ./scripts/folovo export-draft embodied D1 --platform wechat --format both --html-out ./wechat.html
 ./scripts/folovo export-r2p embodied D1 --platform wechat --out ./r2p-package
+
+# 10. 可选：已批准稿 → 静态演示稿（需要 My Voice）
+./scripts/folovo deck embodied D1 --theme executive-editorial
 ```
 
 离线/无模型时加 `--no-model`，会生成**骨架稿**并在草稿里标注；接入宿主模型或 API 后才生成完整长稿。
+
+`deck` 是导出后的可选动作，不是第五道门。它读已批准稿、已确认大纲、证据账本、coverage 和 review，生成五页 brief；找到 My Voice 的 `registry/render_deck.py` 才输出 `deck.html`，否则只写 `deck-brief.json` / `deck.md` 并明确报告 `renderer: missing`。自动 deck 是**结构草稿**，不是最终视觉；对外 BP、发布会或品牌材料，继续用 My Voice 的 Creative Direction、视觉参考和 4 页原型重做。不承诺 PPTX，不把静态 HTML 说成可编辑演示文件。
 
 ## Agent 引导协议（必须遵守）
 

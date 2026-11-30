@@ -16,7 +16,7 @@ Do not fork behavior between the three. `pipeline.run_sweep` is the single sweep
 
 ## Layout
 
-- `folovo/` — Python package. `sources.py` adapters, `feeds.py` feed profiles, `pipeline.py` sweep orchestration, `normalize.py` data contract, `dedup.py` clustering, `rank.py` ranking, `store.py` SQLite persistence, `render.py` Markdown brief, `cli.py`, `mcp.py`.
+- `folovo/` — Python package. `sources.py` adapters, `feeds.py` feed profiles, `pipeline.py` sweep orchestration, `normalize.py` data contract, `dedup.py` clustering, `rank.py` ranking, `store.py` SQLite persistence, `render.py` Markdown brief, `cli.py`, `mcp.py`, `deck.py` (approved draft → My Voice deck brief + static HTML).
 - Content workflow: `projects.py` workspace/state, `ingest.py` input/article extraction, `intake.py` question/task cards, `research.py` queries/evidence/facts/coverage, `generate.py` topics/outline/draft, `platforms.py` profiles/variants/fit, `review.py` quality gates, `models.py` host/API/none provider, `agent.py` next-step control.
 - `skills/folovo/` — the shippable skill: `SKILL.md`, `references/schema.md`, `scripts/folovo`, `scripts/folovo-mcp`.
 - `docs/` — product plan, architecture, data contracts and workflow design. Read `docs/00-产品方案-v1-20261130.md` before changing the content and document production workflow.
@@ -32,7 +32,7 @@ Do not fork behavior between the three. `pipeline.run_sweep` is the single sweep
 - `story` — read one AIHOT event by `storyPublicId`.
 - `show` — read the latest local run.
 
-Content workflow commands: `next`, `start`, `intake`, `answer`, `task-card`, `confirm-task`, `research`, `search-plan`, `add-sources`, `add-source`, `coverage`, `accept-gap`, `topics`, `select-topic`, `outline`, `confirm-outline`, `draft`, `review`, `approve`, `export-draft`, `export-r2p`, `platforms`, `status`, `projects`, `prompt`, `apply`.
+Content workflow commands: `next`, `start`, `intake`, `answer`, `task-card`, `confirm-task`, `research`, `search-plan`, `add-sources`, `add-source`, `coverage`, `accept-gap`, `topics`, `select-topic`, `outline`, `confirm-outline`, `draft`, `review`, `approve`, `export-draft`, `export-r2p`, `deck`, `platforms`, `status`, `projects`, `prompt`, `apply`.
 
 Source ids: `aihot`, `reports`, `radar`, `rss`, `arxiv`, `hn`. Profiles: `rsshub`, `wechat`, `local`, `all`.
 Evidence gate: `next` stops at `research` when external evidence (`items - seed_sources`) < 4, independent sources < 3, or a company/product/event seed lacks an official source. Independent sources are counted by original report: reprints and mirrors collapse into one group. `accept-gap --note` records an explicit user decision; gaps stay visible in `coverage` and `review`, and the acceptance expires when the gap list or the evidence snapshot changes (`accepted_stale`).
@@ -50,6 +50,7 @@ Evidence gate: `next` stops at `research` when external evidence (`items - seed_
 - **Agent-native control.** After every user action, call `next` (CLI) or `folovo_next` (MCP) and follow its `next_tool`/`next_command`; never hardcode the workflow. Skill/MCP are primary; CLI is debug/headless.
 - **Discovery is host-first.** Use `search-plan` + the host agent's WebSearch/WebFetch + `add-sources`; mark official pages with `--kind official` for company/product/event seeds. A paid search API is only a headless fallback and is not required.
 - **HTML export uses report-html.** `export-draft --format html|both` calls the local report-html generator; keep the Markdown source and evidence appendix.
+- **Deck export is an optional adapter, not a new gate.** `deck` reads an approved draft and calls My Voice (`FOLOVO_MYVOICE_HOME` or a known local path). It writes `deck-brief.json`, `deck.md` and, when the renderer exists, `deck.html`. No PPTX yet; do not vendor My Voice assets into this repo. A missing renderer must return `renderer: missing`, never a fake deck.
 - **Human gates are mandatory.** Task card, topic, outline and draft need explicit user confirmation. Do not auto-advance. Platform variants may change structure, length, tone and CTA, but never facts, numbers, quotes or key counterevidence. Approval requires a review record for that exact draft whose content hash still matches; every platform variant is fact-checked and approved independently before export.
 - **Intake is guided, not a form.** At most 3 questions per turn; every question explains why, offers a default/example, and can be skipped. Record assumptions; never re-ask answered questions.
 - **Keep the OVO Lab boundary.** Folovo is in local incubation; do not claim it is a delegated service or add it to family BP/GTM without a real task and L2/L3 acceptance.
@@ -66,6 +67,7 @@ python3 -m folovo.cli sweep "机器人" --limit 3 --sources radar --db /tmp/folo
 python3 -m folovo.cli history --query "机器人" --db /tmp/folovo-check.db --days 7
 python3 -m folovo.cli trend "机器人" --db /tmp/folovo-check.db --days 7
 python3 -m folovo.cli next <project> --json
+python3 -m folovo.cli deck --help
 python3 -m unittest discover -s tests -v
 printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | python3 -m folovo.mcp
 ```

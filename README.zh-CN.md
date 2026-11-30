@@ -4,7 +4,7 @@
 
 **把信号变成可交付的作品。**
 
-Folovo 是 agent 原生的内容与文档生产产品。你可以给一篇文章、一个产品、一家公司、一个事件，或者一段还没想清楚的想法。你的 agent 用 Folovo 找证据、提选题、搭大纲，再按你真正要发布的平台成稿。同一套证据账本，下一步会承接 deck 和报告。
+Folovo 是 agent 原生的内容与文档生产产品。你可以给一篇文章、一个产品、一家公司、一个事件，或者一段还没想清楚的想法。你的 agent 用 Folovo 找证据、提选题、搭大纲，再按你真正要发布的平台成稿。同一套证据账本，可以继续生成静态 deck；报告和 PPTX 是下一步。
 
 它不是一个让你写得更快的 prompt 外壳。它保留证据账本，在证据不够时停下来，并让你确认任务、选题、大纲和成稿。
 
@@ -31,6 +31,7 @@ Folovo 把证据和人的判断放进生产线，而不是留到成稿之后再�
 3. **提选题，再搭大纲。** 给出 3–5 个有证据支撑的角度，附判断、缺口和风险。你选一个，再确认大纲。
 4. **按平台成稿。** 公众号、小红书、知乎、X、博客、Newsletter、LinkedIn 或视频脚本。每个平台有自己的长度、结构和段落上限；不合规的稿子会被质量门拦下。
 5. **发布前过质量门。** 引用完整性、无依据陈述、全文数字核对、来源多样性、平台适配。你批准后才导出。
+6. **把已批准稿变成演示稿（可选）。** Folovo 用同一份证据账本生成五页 deck brief；装了 My Voice 时再渲染成静态 HTML：封面、事实网格、论证结构、交付物和结论。brief 保留证据编号和缺口；PPTX 尚未实现。自动 deck 是**结构草稿**：证据和页序已就位，但对外 BP、发布会或品牌材料仍需 My Voice 的 Creative Direction 重做视觉。
 
 ## 门是怎么卡的
 
@@ -88,6 +89,9 @@ python3 -m folovo.cli draft humanoid --platform wechat
 python3 -m folovo.cli review humanoid D1
 python3 -m folovo.cli approve humanoid D1
 python3 -m folovo.cli export-draft humanoid D1 --platform wechat --format both
+
+# 可选：从已批准稿生成静态演示稿（需要 My Voice）
+python3 -m folovo.cli deck humanoid D1 --theme executive-editorial
 ```
 
 本地安装 CLI 和 MCP：
@@ -124,7 +128,8 @@ folovo-mcp
 Folovo 是 **early preview**，也是 OVO Lab 产品线的第四款产品，仍在本地孵化。
 
 - v0.8.0 把产品从 Topicovo 更名为 Folovo。内部真实任务和多源 research-to-publish 交付是在 v0.6–v0.7 上验证的；改名不改变行为。
-- 当前输出是文章与平台稿；deck 和报告是下一类输出，尚未发布。
+- v0.9.0 增加可选的 deck 输出：已批准稿变成五页 deck brief，再由 My Voice 渲染成静态 HTML。保留证据编号和缺口，并明确标为结构草稿；暂不产出 PPTX 或报告。My Voice 未安装时，Folovo 只写 brief 并明确报告缺渲染器，不假装生成了演示稿。
+- 当前输出是文章、平台稿，以及可选的静态 HTML 演示稿。报告和 PPTX 尚未发布。
 - 三个真实选题是在 v0.6.0 上跑的；v0.7.0–v0.7.1 增加了证据门和质量修复。
 - **v0.8.0 起由 Topicovo 更名而来。** 已有 `~/.topicovo` 请迁移到 `~/.folovo`，`TOPICOVO_*` 环境变量改为 `FOLOVO_*`。
 - Skill 和 MCP 两个表面较新，CLI 走得最久。

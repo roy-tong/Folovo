@@ -4,7 +4,7 @@
 
 **From signal to folio.**
 
-Folovo is agent-native content and document production. Bring an article, a product, a company, an event, or a half-formed thought. Your agent uses Folovo to find the evidence, propose topics, build an outline, and draft for the platform you actually publish on. The same evidence ledger is designed to become a deck or a report next.
+Folovo is agent-native content and document production. Bring an article, a product, a company, an event, or a half-formed thought. Your agent uses Folovo to find the evidence, propose topics, build an outline, and draft for the platform you actually publish on. The same evidence ledger can become a static HTML deck; reports and PPTX are next.
 
 It is not a prompt wrapper that writes faster. It keeps an evidence ledger, stops when the evidence is thin, and asks you to confirm the task, the topic, the outline and the final draft.
 
@@ -31,6 +31,7 @@ Folovo closes that gap by making evidence and human judgement part of the produc
 3. **Propose topics, then an outline.** You get 3–5 evidence-grounded angles with the thesis, the gap and the risk. You pick one. You confirm the outline.
 4. **Draft for the platform.** WeChat, Xiaohongshu, Zhihu, X, blog, newsletter, LinkedIn or video script. Each platform has its own length, structure and paragraph limits; a draft that breaks them fails review instead of shipping.
 5. **Review before publish.** Citation integrity, unsupported claims, number checks against the full source excerpt, source diversity and platform fit. You approve the final draft.
+6. **Turn the approved draft into a deck (optional).** Folovo builds a five-page deck brief from the same evidence ledger and, when My Voice is installed, renders a static HTML deck with a title, fact grid, argument structure, deliverables and takeaway. The brief keeps evidence IDs and gaps; PowerPoint export is not implemented yet. The automatic deck is a **structural draft**: evidence and page order are ready, but visual direction still needs My Voice Creative Direction for external BP, launch or brand material.
 
 ## How the gates work
 
@@ -88,6 +89,9 @@ python3 -m folovo.cli draft humanoid --platform wechat
 python3 -m folovo.cli review humanoid D1
 python3 -m folovo.cli approve humanoid D1
 python3 -m folovo.cli export-draft humanoid D1 --platform wechat --format both
+
+# Optional: a static deck from the approved draft (requires My Voice)
+python3 -m folovo.cli deck humanoid D1 --theme executive-editorial
 ```
 
 Install the CLI and MCP server locally:
@@ -124,7 +128,8 @@ The same run exposed real defects — a missing evidence gate, sentence-length s
 Folovo is an **early preview** and the fourth product in the OVO Lab product line, still in local incubation.
 
 - v0.8.0 renames the product from Topicovo to Folovo. The internal real-task runs and the multi-source research-to-publish handoff were verified on v0.6–v0.7; the rename does not change behavior.
-- Current outputs are articles and platform drafts. Decks and reports are the next output family, not shipped yet.
+- v0.9.0 adds an optional deck output: an approved draft becomes a five-page deck brief plus a static HTML deck rendered by My Voice. It keeps evidence IDs and gaps, labels the output as a structural draft, and does not produce PPTX or a report yet. If My Voice is not installed, Folovo writes the brief and reports the missing renderer instead of faking a deck.
+- Current outputs are articles, platform drafts, and the optional static HTML deck. Reports and PPTX are not shipped yet.
 - The three real topics were produced on v0.6.0; v0.7.0–v0.7.1 added the evidence gate and quality fixes.
 - **Renamed from Topicovo in v0.8.0.** Move an existing `~/.topicovo` to `~/.folovo`, and rename `TOPICOVO_*` environment variables to `FOLOVO_*`.
 - The Skill and MCP surfaces are new; the CLI has the most mileage.

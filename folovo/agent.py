@@ -18,14 +18,22 @@ def next_step(project_id: str) -> Dict[str, Any]:
     intake_state = (project.get("intake") or {}).get("status", "open")
 
     if status == "exported":
-        return {
+        last_deck = project.get("last_deck") or {}
+        step = {
             "stage": "done",
             "project_id": project_id,
             "next_tool": None,
             "requires_user_confirmation": False,
-            "message": "项目已导出，没有下一步。",
+            "message": "项目已导出；如需演示稿，可运行 folovo deck（可选，不影响成稿）。",
             "next_command": None,
         }
+        if last_deck.get("html"):
+            step["deck_html"] = last_deck["html"]
+            step["deck_renderer"] = last_deck.get("renderer")
+        else:
+            step["optional_next_tool"] = "folovo_deck"
+            step["optional_next_command"] = f"folovo deck {project_id} D1"
+        return step
 
     if intake_state != "confirmed":
         questions = intake.next_questions(project)
