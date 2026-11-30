@@ -18,7 +18,7 @@ from .projects import load_project, project_dir, read_json
 
 
 def report_html_path() -> Optional[Path]:
-    env = os.environ.get("TOPICOVO_REPORT_HTML")
+    env = os.environ.get("FOLOVO_REPORT_HTML")
     if env:
         path = Path(env).expanduser()
         return path if path.exists() else None
@@ -71,7 +71,7 @@ def export_html(project_id: str, draft_id: str = "D1", platform: str = "", out: 
             completed = subprocess.run(
                 [
                     sys.executable, str(script), "-i", str(md_path), "-o", str(target),
-                    "--title", title, "--subtitle", f"Topicovo · 证据稿 · {iso(now_utc())[:10]}",
+                    "--title", title, "--subtitle", f"Folovo · 证据稿 · {iso(now_utc())[:10]}",
                 ],
                 capture_output=True,
                 text=True,
@@ -87,7 +87,7 @@ def export_html(project_id: str, draft_id: str = "D1", platform: str = "", out: 
 
 
 def r2p_repo_path() -> Optional[Path]:
-    env = os.environ.get("TOPICOVO_R2P_REPO")
+    env = os.environ.get("FOLOVO_R2P_REPO")
     if env:
         path = Path(env).expanduser()
         return path if path.exists() else None
@@ -97,7 +97,7 @@ def r2p_repo_path() -> Optional[Path]:
 
 def _slug(value: str) -> str:
     text = re.sub(r"[^a-z0-9-]+", "-", value.lower()).strip("-")
-    return (text[:60] or "topicovo")
+    return (text[:60] or "folovo")
 
 
 def _run_r2p(repo: Path, workspace: Path, args: list[str]) -> dict:
@@ -169,7 +169,7 @@ def export_r2p(
     write = package / "manifest.json"
     write.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
     (package / "README.md").write_text(
-        "# Topicovo → research-to-publish 交付包\n\n"
+        "# Folovo → research-to-publish 交付包\n\n"
         "- `draft.md`：已批准的 canonical 稿（含证据附录）\n"
         "- `evidence.jsonl`：E01… 证据映射\n"
         "- `claims.jsonl`：事实/主张台账\n"
@@ -178,8 +178,8 @@ def export_r2p(
         "r2p 导入示例：\n\n"
         "```bash\n"
         "r2p --workspace <r2p-workspace> init\n"
-        "r2p --workspace <r2p-workspace> ingest topicovo-evidence --file evidence-bundle.md --label 'Topicovo evidence'\n"
-        "r2p --workspace <r2p-workspace> topic <topic-id> --title '<title>' --question '<question>' --sources topicovo-evidence --channels site wechat xiaohongshu\n"
+        "r2p --workspace <r2p-workspace> ingest folovo-evidence --file evidence-bundle.md --label 'Folovo evidence'\n"
+        "r2p --workspace <r2p-workspace> topic <topic-id> --title '<title>' --question '<question>' --sources folovo-evidence --channels site wechat xiaohongshu\n"
         "```\n",
         encoding="utf-8",
     )
@@ -188,11 +188,11 @@ def export_r2p(
         return result
     repo = r2p_repo_path()
     if not repo:
-        result["run"] = {"error": "research-to-publish repo not found；设置 TOPICOVO_R2P_REPO"}
+        result["run"] = {"error": "research-to-publish repo not found；设置 FOLOVO_R2P_REPO"}
         return result
     workspace_path = Path(workspace).expanduser() if workspace else package / "r2p-workspace"
     workspace_path.mkdir(parents=True, exist_ok=True)
-    bundle_lines = ["# Topicovo evidence bundle", ""]
+    bundle_lines = ["# Folovo evidence bundle", ""]
     for fact in facts:
         quote = clean_text(fact.get("quote") or fact.get("statement") or "", 500)
         if not quote:
@@ -212,8 +212,8 @@ def export_r2p(
     topic_id = f"tv-{suffix}"
     logs = []
     logs.append(_run_r2p(repo, workspace_path, ["init"]))
-    logs.append(_run_r2p(repo, workspace_path, ["ingest", case_id, "--file", str(bundle), "--label", "Topicovo evidence"]))
-    logs.append(_run_r2p(repo, workspace_path, ["topic", topic_id, "--title", manifest["title"] or topic_id, "--question", manifest["title"] or "Topicovo content task", "--sources", case_id, "--channels", "site", "wechat", "xiaohongshu"]))
+    logs.append(_run_r2p(repo, workspace_path, ["ingest", case_id, "--file", str(bundle), "--label", "Folovo evidence"]))
+    logs.append(_run_r2p(repo, workspace_path, ["topic", topic_id, "--title", manifest["title"] or topic_id, "--question", manifest["title"] or "Folovo content task", "--sources", case_id, "--channels", "site", "wechat", "xiaohongshu"]))
     topic_path = workspace_path / "topics" / topic_id / "topic.json"
     if topic_path.exists():
         topic = json.loads(topic_path.read_text(encoding="utf-8"))
@@ -225,7 +225,7 @@ def export_r2p(
             claims.append({
                 "id": f"c{index:02d}",
                 "text": quote,
-                "boundary": "Topicovo 自动抽取；请人工复核",
+                "boundary": "Folovo 自动抽取；请人工复核",
                 "kind": "fact",
                 "evidence": [{"source": case_id, "quote": quote}],
             })

@@ -1,26 +1,26 @@
-# AGENTS.md — Topicovo
+# AGENTS.md — Folovo
 
-Instructions for coding agents working inside this repository. If you arrived as a research/content agent, the capability entry is [`skills/topicovo/SKILL.md`](skills/topicovo/SKILL.md) — read that instead of editing code first.
+Instructions for coding agents working inside this repository. If you arrived as a research/content agent, the capability entry is [`skills/folovo/SKILL.md`](skills/folovo/SKILL.md) — read that instead of editing code first.
 
 ## What this repository is
 
-Topicovo is the fourth product in the ovo family, serving **content production**. It is **agent-native**: the user runs it inside their own agent. Skill/MCP are the primary surfaces; the CLI is for debugging and headless runs. Product name: **Topicovo**. Internal engine: **Signal** (multi-source collection, normalization, deduplication, ranking, local time series).
+Folovo is the fourth product in the ovo family, serving **content and document production**. It is **agent-native**: the user runs it inside their own agent. Skill/MCP are the primary surfaces; the CLI is for debugging and headless runs. Product name: **Folovo**. Internal engine: **Signal** (multi-source collection, normalization, deduplication, ranking, local time series).
 
 It ships three surfaces over one behavior:
 
-- CLI: `topicovo` (`sweep`, `show`, `doctor`, `story`, `feeds`, `history`, `trend`, `export`, `sources`)
-- MCP: `topicovo-mcp` (stdio JSON-RPC, zero dependencies)
-- Skill: `skills/topicovo/SKILL.md`
+- CLI: `folovo` (`sweep`, `show`, `doctor`, `story`, `feeds`, `history`, `trend`, `export`, `sources`)
+- MCP: `folovo-mcp` (stdio JSON-RPC, zero dependencies)
+- Skill: `skills/folovo/SKILL.md`
 
 Do not fork behavior between the three. `pipeline.run_sweep` is the single sweep entry; the CLI, MCP server and Skill call the same function. Do not add a scheduler, daemon or web UI.
 
 ## Layout
 
-- `topicovo/` — Python package. `sources.py` adapters, `feeds.py` feed profiles, `pipeline.py` sweep orchestration, `normalize.py` data contract, `dedup.py` clustering, `rank.py` ranking, `store.py` SQLite persistence, `render.py` Markdown brief, `cli.py`, `mcp.py`.
+- `folovo/` — Python package. `sources.py` adapters, `feeds.py` feed profiles, `pipeline.py` sweep orchestration, `normalize.py` data contract, `dedup.py` clustering, `rank.py` ranking, `store.py` SQLite persistence, `render.py` Markdown brief, `cli.py`, `mcp.py`.
 - Content workflow: `projects.py` workspace/state, `ingest.py` input/article extraction, `intake.py` question/task cards, `research.py` queries/evidence/facts/coverage, `generate.py` topics/outline/draft, `platforms.py` profiles/variants/fit, `review.py` quality gates, `models.py` host/API/none provider, `agent.py` next-step control.
-- `skills/topicovo/` — the shippable skill: `SKILL.md`, `references/schema.md`, `scripts/topicovo`, `scripts/topicovo-mcp`.
-- `docs/` — product plan, architecture, data contracts and workflow design. Read `docs/00-产品方案-v1-20261130.md` before changing the content-production workflow.
-- `config/feeds.example.json` — copy to `~/.topicovo/feeds.json` for account-level WeChat/wechat2rss feeds. Never commit account-level URLs.
+- `skills/folovo/` — the shippable skill: `SKILL.md`, `references/schema.md`, `scripts/folovo`, `scripts/folovo-mcp`.
+- `docs/` — product plan, architecture, data contracts and workflow design. Read `docs/00-产品方案-v1-20261130.md` before changing the content and document production workflow.
+- `config/feeds.example.json` — copy to `~/.folovo/feeds.json` for account-level WeChat/wechat2rss feeds. Never commit account-level URLs.
 - `.gitignore` — runtime runs, caches, local feeds, `__pycache__`.
 
 ## Command vocabulary (do not mix)
@@ -42,32 +42,32 @@ Evidence gate: `next` stops at `research` when external evidence (`items - seed_
 - **Python standard library only** for core code; keep Python 3.9 compatibility. No `match` statements; use `from __future__ import annotations`.
 - **One behavior, three surfaces.** New capability goes into the package and is exposed by CLI, MCP and Skill together; do not duplicate logic in the Skill.
 - **Task-driven only.** No cron, no launchd, no background watch. A sweep is one explicit task with a keyword.
-- **Data contract is fixed.** All sources map to `topicovo/1` fields in `normalize.py`; source-specific signals go into `native`. Update `skills/topicovo/references/schema.md` when the contract changes.
+- **Data contract is fixed.** All sources map to `folovo/1` fields in `normalize.py`; source-specific signals go into `native`. Update `skills/folovo/references/schema.md` when the contract changes.
 - **Source adapters must fail soft.** One source error is recorded in `run.json` warnings; it must not kill the sweep.
 - **Respect source terms.** AIHOT terms: personal research and internal use are free; external commercial products, client delivery, research reports, databases, plugins and RAG services require written authorization (`agent@virxact.com`). Do not remove attribution or canonical links. Do not fetch full text behind paywalls.
 - **No secrets in the repo.** Account-level feed URLs, API keys and tokens stay in local config or environment variables.
 - **No fabricated data.** An empty result is a valid result. Report source gaps rather than filling them from memory.
-- **Agent-native control.** After every user action, call `next` (CLI) or `topicovo_next` (MCP) and follow its `next_tool`/`next_command`; never hardcode the workflow. Skill/MCP are primary; CLI is debug/headless.
+- **Agent-native control.** After every user action, call `next` (CLI) or `folovo_next` (MCP) and follow its `next_tool`/`next_command`; never hardcode the workflow. Skill/MCP are primary; CLI is debug/headless.
 - **Discovery is host-first.** Use `search-plan` + the host agent's WebSearch/WebFetch + `add-sources`; mark official pages with `--kind official` for company/product/event seeds. A paid search API is only a headless fallback and is not required.
 - **HTML export uses report-html.** `export-draft --format html|both` calls the local report-html generator; keep the Markdown source and evidence appendix.
 - **Human gates are mandatory.** Task card, topic, outline and draft need explicit user confirmation. Do not auto-advance. Platform variants may change structure, length, tone and CTA, but never facts, numbers, quotes or key counterevidence. Approval requires a review record for that exact draft whose content hash still matches; every platform variant is fact-checked and approved independently before export.
 - **Intake is guided, not a form.** At most 3 questions per turn; every question explains why, offers a default/example, and can be skipped. Record assumptions; never re-ask answered questions.
-- **Keep the `ovo` family boundary.** Topicovo is in local incubation; do not claim it is a delegated service or add it to family BP/GTM without a real task and L2/L3 acceptance.
+- **Keep the `ovo` family boundary.** Folovo is in local incubation; do not claim it is a delegated service or add it to family BP/GTM without a real task and L2/L3 acceptance.
 
 ## Verification
 
 Run before claiming a change is done:
 
 ```bash
-python3 -m py_compile topicovo/*.py
-python3 -m topicovo.cli --version
-python3 -m topicovo.cli feeds
-python3 -m topicovo.cli sweep "机器人" --limit 3 --sources radar --db /tmp/topicovo-check.db --out /tmp/topicovo-check
-python3 -m topicovo.cli history --query "机器人" --db /tmp/topicovo-check.db --days 7
-python3 -m topicovo.cli trend "机器人" --db /tmp/topicovo-check.db --days 7
-python3 -m topicovo.cli next <project> --json
+python3 -m py_compile folovo/*.py
+python3 -m folovo.cli --version
+python3 -m folovo.cli feeds
+python3 -m folovo.cli sweep "机器人" --limit 3 --sources radar --db /tmp/folovo-check.db --out /tmp/folovo-check
+python3 -m folovo.cli history --query "机器人" --db /tmp/folovo-check.db --days 7
+python3 -m folovo.cli trend "机器人" --db /tmp/folovo-check.db --days 7
+python3 -m folovo.cli next <project> --json
 python3 -m unittest discover -s tests -v
-printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | python3 -m topicovo.mcp
+printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | python3 -m folovo.mcp
 ```
 
 Do not commit generated runs, local feeds, caches or `__pycache__`.

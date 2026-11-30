@@ -3,22 +3,22 @@ requires = ["setuptools>=61"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "topicovo"
-version = "0.7.1"
-description = "Topicovo: from signal to story. Keyword-driven multi-source content intelligence with local time series."
+name = "folovo"
+version = "0.8.0"
+description = "Folovo: from signal to folio. Keyword-driven multi-source content and document intelligence with local time series."
 readme = "README.md"
 requires-python = ">=3.9"
 license = { text = "MIT" }
 authors = [{ name = "Roy.Tong" }]
-keywords = ["content-production", "research", "intelligence", "rss", "aihot", "mcp", "agent-skill"]
+keywords = ["content-production", "document-production", "reports", "presentations", "research", "intelligence", "rss", "aihot", "mcp", "agent-skill"]
 dependencies = []
 
 [project.urls]
-Homepage = "https://roy-tong.github.io/ovo/topicovo/"
-Repository = "https://github.com/roy-tong/Topicovo"
-Issues = "https://github.com/roy-tong/Topicovo/issues"
-Documentation = "https://github.com/roy-tong/Topicovo/tree/main/docs"
-Changelog = "https://github.com/roy-tong/Topicovo/blob/main/CHANGELOG.md"
+Homepage = "https://roy-tong.github.io/ovo/folovo/"
+Repository = "https://github.com/roy-tong/Folovo"
+Issues = "https://github.com/roy-tong/Folovo/issues"
+Documentation = "https://github.com/roy-tong/Folovo/tree/main/docs"
+Changelog = "https://github.com/roy-tong/Folovo/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
 extract = ["trafilatura", "feedparser", "beautifulsoup4", "lxml", "lxml_html_clean", "pypdf", "python-docx"]
@@ -27,8 +27,8 @@ zh = ["jieba"]
 render = ["markdown-it-py"]
 
 [project.scripts]
-topicovo = "topicovo.cli:main"
-topicovo-mcp = "topicovo.mcp:main"
+folovo = "folovo.cli:main"
+folovo-mcp = "folovo.mcp:main"
 
 [tool.setuptools.packages.find]
-include = ["topicovo*"]
+include = ["folovo*"]

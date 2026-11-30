@@ -1,11 +1,11 @@
 ---
-name: topicovo
-description: Topicovo 内容生产工作流：从一篇文章、产品、公司、事件、人物、技术、政策或随机文本出发，先由 Agent 引导补齐平台/读者/目标，再扩展研究、建立证据账本、生成选题和大纲；用户确认后按公众号/小红书/知乎/X 等平台写成有引用的成稿。也保留关键词多信源 sweep、SQLite 时间序列、MCP/CLI。触发词：Topicovo、内容生产、选题、大纲、成稿、事件复盘、产品评测、公司观察、平台改写、公众号、小红书、知乎、多信源采集、研究素材、AIHOT 数据。
+name: folovo
+description: Folovo 内容生产工作流：从一篇文章、产品、公司、事件、人物、技术、政策或随机文本出发，先由 Agent 引导补齐平台/读者/目标，再扩展研究、建立证据账本、生成选题和大纲；用户确认后按公众号/小红书/知乎/X 等平台写成有引用的成稿。也保留关键词多信源 sweep、SQLite 时间序列、MCP/CLI。触发词：Folovo、内容生产、选题、大纲、成稿、事件复盘、产品评测、公司观察、平台改写、公众号、小红书、知乎、多信源采集、研究素材、AIHOT 数据。
 ---
 
-# Topicovo
+# Folovo
 
-Topicovo 是 ovo 家族的内容生产产品，**用户在自己的 Agent 里使用**；Skill/MCP 是主入口，CLI 是调试/headless。，内部引擎叫 **Signal**。它有两种用法：
+Folovo 是 ovo 家族的内容生产产品，**用户在自己的 Agent 里使用**；Skill/MCP 是主入口，CLI 是调试/headless。，内部引擎叫 **Signal**。它有两种用法：
 
 1. **内容工作流**（主）：开放输入 → Agent 引导 → 研究 → 证据 → 选题 → 大纲 → 用户确认 → 平台成稿。
 2. **关键词 sweep**（辅）：给关键词，跑一次多源采集，输出简报和 JSONL，写入 SQLite 时间序列。
@@ -14,7 +14,7 @@ Topicovo 是 ovo 家族的内容生产产品，**用户在自己的 Agent 里使
 
 ## 先调用 next
 
-每完成一步，先调用 `./scripts/topicovo next <project> --json`（MCP `topicovo_next`），按返回的 `next_tool` / `next_command` 继续。**不要硬编码流程。**
+每完成一步，先调用 `./scripts/folovo next <project> --json`（MCP `folovo_next`），按返回的 `next_tool` / `next_command` 继续。**不要硬编码流程。**
 
 ## 什么时候用
 
@@ -30,54 +30,54 @@ Topicovo 是 ovo 家族的内容生产产品，**用户在自己的 Agent 里使
 
 ```bash
 # 1. 创建项目（开放式输入）
-./scripts/topicovo start "具身智能最近很火，想写一篇行业分析" --project embodied
+./scripts/folovo start "具身智能最近很火，想写一篇行业分析" --project embodied
 
 # 2. 查下一步（推荐）
-./scripts/topicovo next embodied --json
+./scripts/folovo next embodied --json
 
 # 或直接看下一组问题（最多 3 个）
-./scripts/topicovo intake embodied
+./scripts/folovo intake embodied
 
 # 3. 回答问题（一次一个）
-./scripts/topicovo answer embodied q_platform --value wechat
-./scripts/topicovo answer embodied q_goal --value analysis
-./scripts/topicovo answer embodied q_audience --value "AI 从业者与科技读者"
+./scripts/folovo answer embodied q_platform --value wechat
+./scripts/folovo answer embodied q_goal --value analysis
+./scripts/folovo answer embodied q_audience --value "AI 从业者与科技读者"
 
 # 4. 看任务卡，确认后才研究
-./scripts/topicovo task-card embodied
-./scripts/topicovo confirm-task embodied
+./scripts/folovo task-card embodied
+./scripts/folovo confirm-task embodied
 
 # 5. 先快速侦察 → host search → 完整研究
-./scripts/topicovo research embodied --preview --sources radar,aihot
-./scripts/topicovo search-plan embodied
+./scripts/folovo research embodied --preview --sources radar,aihot
+./scripts/folovo search-plan embodied
 # Agent 用自己的 WebSearch/WebFetch 按计划搜索，收集 URL 后：
-./scripts/topicovo add-sources embodied --url "https://..." --url "https://..."
+./scripts/folovo add-sources embodied --url "https://..." --url "https://..."
 # 公司/产品/事件题材：官网、公告、财报页加 --kind official（否则证据门会判缺一手来源）
-./scripts/topicovo add-sources embodied --kind official --url "https://company.example.com/press"
-./scripts/topicovo research embodied --sources radar,aihot --days 30
-./scripts/topicovo coverage embodied
+./scripts/folovo add-sources embodied --kind official --url "https://company.example.com/press"
+./scripts/folovo research embodied --sources radar,aihot --days 30
+./scripts/folovo coverage embodied
 
 # 证据不够时 next 会停在 research 并给出 gaps：
 #   要么继续补 URL 后 add-sources，要么让用户明确接受缺口：
-./scripts/topicovo accept-gap embodied --note "用户确认：先做内部判断，缺口在成稿里标注"
+./scripts/folovo accept-gap embodied --note "用户确认：先做内部判断，缺口在成稿里标注"
 
 # 6. 选题 → 用户确认
-./scripts/topicovo topics embodied --count 5
-./scripts/topicovo select-topic embodied T1
+./scripts/folovo topics embodied --count 5
+./scripts/folovo select-topic embodied T1
 
 # 7. 大纲 → 用户确认
-./scripts/topicovo outline embodied --sections 5
-./scripts/topicovo confirm-outline embodied O1
+./scripts/folovo outline embodied --sections 5
+./scripts/folovo confirm-outline embodied O1
 
 # 8. 按平台成稿
-./scripts/topicovo draft embodied --platform wechat,xiaohongshu
-./scripts/topicovo review embodied D1
+./scripts/folovo draft embodied --platform wechat,xiaohongshu
+./scripts/folovo review embodied D1
 
 # 9. 用户批准后导出
-./scripts/topicovo approve embodied D1
-./scripts/topicovo export-draft embodied D1 --platform wechat
-./scripts/topicovo export-draft embodied D1 --platform wechat --format both --html-out ./wechat.html
-./scripts/topicovo export-r2p embodied D1 --platform wechat --out ./r2p-package
+./scripts/folovo approve embodied D1
+./scripts/folovo export-draft embodied D1 --platform wechat
+./scripts/folovo export-draft embodied D1 --platform wechat --format both --html-out ./wechat.html
+./scripts/folovo export-r2p embodied D1 --platform wechat --out ./r2p-package
 ```
 
 离线/无模型时加 `--no-model`，会生成**骨架稿**并在草稿里标注；接入宿主模型或 API 后才生成完整长稿。
@@ -137,12 +137,12 @@ Topicovo 是 ovo 家族的内容生产产品，**用户在自己的 Agent 里使
 
 ## Host search（默认，不需要 API）
 
-Topicovo 是 agent 产品，优先用宿主 Agent 的搜索：
+Folovo 是 agent 产品，优先用宿主 Agent 的搜索：
 
-1. `./scripts/topicovo search-plan embodied` → 得到查询和目的。
+1. `./scripts/folovo search-plan embodied` → 得到查询和目的。
 2. 用宿主 WebSearch/WebFetch/浏览器搜索这些查询；优先官方/一手，其次媒体，最后社区。
 3. 收集 3–8 个 URL，跳过登录/付费墙。
-4. `./scripts/topicovo add-sources embodied --url URL1 --url URL2`。
+4. `./scripts/folovo add-sources embodied --url URL1 --url URL2`。
 5. 再跑 `coverage`，报告缺口。
 
 搜索 API 只在没有宿主搜索的 headless 场景做兜底，不是默认路径。
@@ -178,11 +178,11 @@ verdict：`PASS` / `PASS_WITH_GAP` / `FAIL`。FAIL 不能 `approve`。
 ## 关键词 sweep（保留）
 
 ```bash
-./scripts/topicovo sweep "具身智能" --days 7 --limit 60
-./scripts/topicovo sweep "机器人" --profile rsshub
-./scripts/topicovo history --query "机器人" --days 30
-./scripts/topicovo trend "机器人" --days 30
-./scripts/topicovo feeds
+./scripts/folovo sweep "具身智能" --days 7 --limit 60
+./scripts/folovo sweep "机器人" --profile rsshub
+./scripts/folovo history --query "机器人" --days 30
+./scripts/folovo trend "机器人" --days 30
+./scripts/folovo feeds
 ```
 
 ## 输出
@@ -190,7 +190,7 @@ verdict：`PASS` / `PASS_WITH_GAP` / `FAIL`。FAIL 不能 `approve`。
 内容项目：
 
 ```text
-~/.topicovo/projects/<project_id>/
+~/.folovo/projects/<project_id>/
 ├── project.json
 ├── conversation.jsonl
 ├── sources.jsonl / items.jsonl / facts.jsonl / entities.json / coverage.json
@@ -211,4 +211,4 @@ sweep 输出仍在 `runs/<时间>-<关键词>-<短id>/`。
 - 不做定时任务、不做自动发布。
 - 搜索优先用宿主 Agent 能力；不要把搜索 API 当默认依赖。
 - 公众号账号级 URL 只放本地配置，不提交仓库。
-- Topicovo 仍在孵化/验证中，不对外宣称“可委托服务”。
+- Folovo 仍在孵化/验证中，不对外宣称“可委托服务”。

@@ -423,7 +423,7 @@ def run_research(
 ) -> Dict[str, Any]:
     project = load_project(project_id)
     if (project.get("intake") or {}).get("status") != "confirmed":
-        raise ValueError("任务卡尚未确认；先运行 topicovo confirm-task " + project_id)
+        raise ValueError("任务卡尚未确认；先运行 folovo confirm-task " + project_id)
     queries = plan_queries(project)
     if preview:
         queries = queries[:3]
@@ -523,7 +523,7 @@ def search_plan(project_id: str, limit: int = 8) -> Dict[str, Any]:
         "instructions": (
             "Use the host agent's own WebSearch/WebFetch or browser search. "
             "Do not require a paid search API. Prefer official/first-party pages, then reputable media, then community. "
-            "Collect 3-8 URLs; skip login/paywall pages; pass the URLs to topicovo add-sources."
+            "Collect 3-8 URLs; skip login/paywall pages; pass the URLs to folovo add-sources."
         ),
         "existing_urls": [item.get("url") for item in read_jsonl(project_id, "items.jsonl") if item.get("url")],
     }
@@ -532,7 +532,7 @@ def search_plan(project_id: str, limit: int = 8) -> Dict[str, Any]:
 def add_sources(project_id: str, urls: Iterable[str], kind: str = "web_article") -> Dict[str, Any]:
     project = load_project(project_id)
     if (project.get("intake") or {}).get("status") != "confirmed":
-        raise ValueError("任务卡尚未确认；先运行 topicovo confirm-task " + project_id)
+        raise ValueError("任务卡尚未确认；先运行 folovo confirm-task " + project_id)
     existing_items = read_jsonl(project_id, "items.jsonl")
     existing_urls = {canonical_url(item.get("url") or item.get("url_page") or "") for item in existing_items}
     added: List[Dict[str, Any]] = []

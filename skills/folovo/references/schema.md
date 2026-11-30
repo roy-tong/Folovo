@@ -1,12 +1,12 @@
-# Topicovo 归一化字段
+# Folovo 归一化字段
 
-每条记录是一个 `topicovo/1` item。所有源都映射到同一组字段，源特有的信息放在 `native`。
+每条记录是一个 `folovo/1` item。所有源都映射到同一组字段，源特有的信息放在 `native`。
 
 ## 顶层字段
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
-| `schema_version` | string | 固定 `topicovo/1` |
+| `schema_version` | string | 固定 `folovo/1` |
 | `id` | string | 16 位稳定哈希，源 id + canonical URL + 标题 |
 | `source` | object | 来源元信息，见下 |
 | `title` | string | 清洗后的标题（中文优先） |
@@ -78,14 +78,14 @@ rank_score = 100 × (0.55 × relevance + 0.30 × freshness + 0.15 × source_weig
 - **URL**：小写 scheme/host，去掉 `www.`，去掉 utm/spm/from/ref 等跟踪参数，去 fragment，去尾斜杠。
 - **文本**：去 HTML 标签、script/style、零宽字符，合并空白，HTML 实体反转义。
 - **语言**：中文字符占比 ≥15% 判为 `zh`；拉丁字母占比 ≥50% 判为 `en`；否则 `other`。
-- **分类**：先看源站分类/标签映射，再看关键词规则；映射表见 `topicovo/normalize.py`。
+- **分类**：先看源站分类/标签映射，再看关键词规则；映射表见 `folovo/normalize.py`。
 - **去重**：先按 canonical URL 精确合并；再按标题相似度合并（中文按字符二元组 Jaccard，英文按词集合 Jaccard，阈值 0.82）。合并时保留质量更高的一条，其他来源写入 `also_seen_in`。
 
 ## 示例
 
 ```json
 {
-  "schema_version": "topicovo/1",
+  "schema_version": "folovo/1",
   "id": "82c131330fdd4c01",
   "source": {
     "id": "aihot",
@@ -128,7 +128,7 @@ rank_score = 100 × (0.55 × relevance + 0.30 × freshness + 0.15 × source_weig
 
 ## SQLite 存储
 
-默认路径 `~/.topicovo/topicovo.db`；`--db PATH` 指定，`--no-db` 关闭。
+默认路径 `~/.folovo/folovo.db`；`--db PATH` 指定，`--no-db` 关闭。
 
 | 表 | 作用 | 关键字段 |
 | --- | --- | --- |
@@ -141,9 +141,9 @@ rank_score = 100 × (0.55 × relevance + 0.30 × freshness + 0.15 × source_weig
 常用查询：
 
 ```bash
-topicovo history --query "机器人" --days 30
-topicovo trend "机器人" --days 30
-topicovo export --query "机器人" --out ./export.jsonl
+folovo history --query "机器人" --days 30
+folovo trend "机器人" --days 30
+folovo export --query "机器人" --out ./export.jsonl
 ```
 
 ### 内容项目表
@@ -170,7 +170,7 @@ topicovo export --query "机器人" --out ./export.jsonl
 项目目录：
 
 ```text
-~/.topicovo/projects/<project_id>/
+~/.folovo/projects/<project_id>/
 ├── project.json
 ├── conversation.jsonl
 ├── sources.jsonl / items.jsonl / facts.jsonl / entities.json / coverage.json

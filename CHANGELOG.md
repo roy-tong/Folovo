@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.0 — 2026-11-30
+
+- Renamed the product from Topicovo to Folovo: package, CLI (`folovo`), MCP server (`folovo-mcp`), Skill directory, schema (`folovo/1`), environment variables (`FOLOVO_*`) and data directory (`~/.folovo`).
+- No behavior change beyond the rename; includes the v0.7.1 approval binding and platform-variant fact-check fixes.
+- Migration: move `~/.topicovo` to `~/.folovo`; replace `TOPICOVO_*` with `FOLOVO_*`; old `topicovo` commands are no longer installed.
+
 ## 0.7.1 — 2026-11-30
 
 - Approval is bound to a review record: `approve` requires a review for the same draft ID whose `content_sha256` matches the current Markdown. A missing review, a review of another draft, or any edit after review/inspection blocks approval instead of silently passing.
