@@ -8,9 +8,9 @@ Folovo is agent-native content and document production. Bring an article, a prod
 
 It is not a prompt wrapper that writes faster. It keeps an evidence ledger, stops when the evidence is thin, and asks you to confirm the task, the topic, the outline and the final draft.
 
-[OVO unified website](https://roy-tong.github.io/ovo/) · [Folovo product page](https://roy-tong.github.io/ovo/folovo/) · [Quickstart](docs/quickstart.md) · [Feature status](docs/feature-status.md)
+[OVO Lab unified website](https://roy-tong.github.io/ovo/) · [Folovo product page](https://roy-tong.github.io/ovo/folovo/) · [Quickstart](docs/quickstart.md) · [Feature status](docs/feature-status.md)
 
-**Follow the build:** [X @elliwoodtong](https://x.com/elliwoodtong) · [Join the OVO Discord](https://discord.gg/UqrM8MCXb)
+**Follow the build:** [X @elliwoodtong](https://x.com/elliwoodtong) · [Join the OVO Lab Discord](https://discord.gg/UqrM8MCXb)
 
 [![CI](https://github.com/roy-tong/Folovo/actions/workflows/tests.yml/badge.svg)](https://github.com/roy-tong/Folovo/actions/workflows/tests.yml)
 [![License](https://img.shields.io/badge/License-MIT-blue)](LICENSE)
@@ -121,7 +121,7 @@ The same run exposed real defects — a missing evidence gate, sentence-length s
 
 ## Status and boundaries
 
-Folovo is an **early preview** and the fourth product in the OVO family, still in local incubation.
+Folovo is an **early preview** and the fourth product in the OVO Lab product line, still in local incubation.
 
 - v0.8.0 renames the product from Topicovo to Folovo. The internal real-task runs and the multi-source research-to-publish handoff were verified on v0.6–v0.7; the rename does not change behavior.
 - Current outputs are articles and platform drafts. Decks and reports are the next output family, not shipped yet.

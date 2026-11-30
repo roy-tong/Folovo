@@ -8,9 +8,9 @@ Folovo 是 agent 原生的内容与文档生产产品。你可以给一篇文章
 
 它不是一个让你写得更快的 prompt 外壳。它保留证据账本，在证据不够时停下来，并让你确认任务、选题、大纲和成稿。
 
-[OVO 统一官网](https://roy-tong.github.io/ovo/) · [Folovo 产品页](https://roy-tong.github.io/ovo/folovo/) · [快速开始](docs/quickstart.md) · [能力状态](docs/feature-status.md)
+[OVO Lab 统一官网](https://roy-tong.github.io/ovo/) · [Folovo 产品页](https://roy-tong.github.io/ovo/folovo/) · [快速开始](docs/quickstart.md) · [能力状态](docs/feature-status.md)
 
-**关注进展：** [X @elliwoodtong](https://x.com/elliwoodtong) · [加入 OVO Discord](https://discord.gg/UqrM8MCXb)
+**关注进展：** [X @elliwoodtong](https://x.com/elliwoodtong) · [加入 OVO Lab Discord](https://discord.gg/UqrM8MCXb)
 
 [![CI](https://github.com/roy-tong/Folovo/actions/workflows/tests.yml/badge.svg)](https://github.com/roy-tong/Folovo/actions/workflows/tests.yml)
 [![License](https://img.shields.io/badge/License-MIT-blue)](LICENSE)
@@ -121,7 +121,7 @@ folovo-mcp
 
 ## 状态与边界
 
-Folovo 是 **early preview**，也是 OVO 家族的第四款产品，仍在本地孵化。
+Folovo 是 **early preview**，也是 OVO Lab 产品线的第四款产品，仍在本地孵化。
 
 - v0.8.0 把产品从 Topicovo 更名为 Folovo。内部真实任务和多源 research-to-publish 交付是在 v0.6–v0.7 上验证的；改名不改变行为。
 - 当前输出是文章与平台稿；deck 和报告是下一类输出，尚未发布。
