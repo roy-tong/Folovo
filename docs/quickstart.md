@@ -88,9 +88,12 @@ Export:
 ```bash
 folovo export-draft humanoid D1 --platform wechat --format both
 folovo export-r2p humanoid D1 --platform wechat --out ./r2p-package
+
+# Optional static deck; requires My Voice
+folovo deck humanoid D1 --theme executive-editorial
 ```
 
-`export-draft --format html` uses the local report-html generator when it is available.
+`export-draft --format html` uses the local report-html generator when it is available. `deck` writes `deck-brief.json` and `deck.md` even when My Voice is missing; `deck.html` is produced only when `registry/render_deck.py` is found. No PPTX.
 
 ## 6. MCP
 

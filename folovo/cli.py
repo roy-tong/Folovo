@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from . import __version__, agent, exporting, generate, ingest, intake, models, platforms, projects, research, review as review_mod, store
+from . import __version__, agent, deck, exporting, generate, ingest, intake, models, platforms, projects, research, review as review_mod, store
 from .cache import fetch_cached
 from .feeds import describe as describe_feeds, profile_feeds
 from .pipeline import latest_run, load_run, run_sweep
@@ -474,6 +474,7 @@ def cmd_review(args: argparse.Namespace) -> int:
 def cmd_approve(args: argparse.Namespace) -> int:
     result = review_mod.approve_draft(args.project, args.draft_id)
     print(f"已批准 {args.draft_id}。下一步：folovo export-draft {args.project} {args.draft_id} --platform <platform>")
+    print(f"可选：folovo deck {args.project} {args.draft_id}（生成静态演示稿）")
     return 0
 
 
@@ -494,6 +495,29 @@ def cmd_export_draft(args: argparse.Namespace) -> int:
         results["html"] = exporting.export_html(args.project, args.draft_id, platform=args.platform or "", out=args.html_out or "")
     print(json.dumps(results, ensure_ascii=False, indent=2))
     return 0
+
+
+def cmd_deck(args: argparse.Namespace) -> int:
+    result = deck.export_deck(
+        args.project,
+        args.draft_id,
+        platform=args.platform or "",
+        out=args.out or "",
+        theme=args.theme or "",
+        render=not args.no_render,
+    )
+    if args.json:
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+    else:
+        print(f"deck brief：{result['brief']}")
+        print(f"讲者备注：{result['notes']}")
+        if result.get("html"):
+            print(f"演示稿：{result['html']}（{result['slides']} 页，theme={result['theme']}）")
+        if result.get("renderer") == "missing":
+            print(result.get("hint", "未找到 My Voice 渲染器。"))
+        if result.get("error"):
+            print(f"渲染失败：{result['error']}", file=sys.stderr)
+    return 0 if result.get("ok") else 1
 
 
 def cmd_platforms(_: argparse.Namespace) -> int:
@@ -768,6 +792,16 @@ def build_parser() -> argparse.ArgumentParser:
     export_r2p.add_argument("--workspace", default=None, help="r2p workspace 目录")
     export_r2p.add_argument("--run", action="store_true", help="调用 r2p 建 source/topic/brief")
     export_r2p.set_defaults(func=cmd_export_r2p)
+
+    deck_cmd = sub.add_parser("deck", help="把已批准稿导出为 My Voice 静态演示稿（可选）")
+    deck_cmd.add_argument("project")
+    deck_cmd.add_argument("draft_id", nargs="?", default="D1")
+    deck_cmd.add_argument("--platform", default=None)
+    deck_cmd.add_argument("--out", default=None, help="输出目录（默认项目 exports/deck-<draft_id>）")
+    deck_cmd.add_argument("--theme", default=None, help="executive-editorial / venture-narrative / ...")
+    deck_cmd.add_argument("--no-render", action="store_true", help="只生成 deck brief 和讲者备注，不调用 My Voice")
+    deck_cmd.add_argument("--json", action="store_true")
+    deck_cmd.set_defaults(func=cmd_deck)
 
     platforms_cmd = sub.add_parser("platforms", help="列出平台 profile")
     platforms_cmd.set_defaults(func=cmd_platforms)

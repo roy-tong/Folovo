@@ -1,6 +1,6 @@
 # Feature status
 
-Last updated: 2026-11-30 · Version: 0.8.0
+Last updated: 2026-11-30 · Version: 0.9.0
 
 States: **Available** means exercised end to end and covered by tests. **Preview** means it works but has less mileage or a known gap. **Not yet** means it is designed but not shipped.
 
@@ -23,6 +23,7 @@ States: **Available** means exercised end to end and covered by tests. **Preview
 | Quality gate (citations, unsupported claims, numbers, diversity, platform) | Preview | Approval binds to the reviewed content hash; every platform variant gets its own fact check; numbers compare value and unit; 21 unit tests |
 | Markdown and HTML export | Preview | HTML uses the local report-html generator when installed |
 | research-to-publish handoff | Preview | Evidence bundle, claims, topic and brief; multi-source case passed |
+| Static HTML deck from an approved draft | Preview | `deck.py` builds a five-page brief from the evidence ledger; My Voice renders it. Keeps evidence IDs and gaps; labels the result a structural draft; designed decks need My Voice Creative Direction; requires My Voice; no PPTX. |
 | Host-mode generation (`prompt` / `apply`) | Available | No API key required; used in three real runs |
 | OpenAI-compatible API mode | Preview | Optional; not required for the product |
 
@@ -31,7 +32,7 @@ States: **Available** means exercised end to end and covered by tests. **Preview
 | Surface | State | Notes |
 | --- | --- | --- |
 | CLI | Available | Most mileage; `next` is the control surface |
-| MCP (stdio, zero dependencies) | Preview | 26 tools; schema and gate parity checked |
+| MCP (stdio, zero dependencies) | Preview | 27 tools; schema and gate parity checked |
 | Skill | Preview | `skills/folovo/SKILL.md`; same package behavior |
 
 ## Sources
@@ -52,6 +53,6 @@ States: **Available** means exercised end to end and covered by tests. **Preview
 - The three real end-to-end topics were produced on v0.6.0. v0.7.0 and v0.7.1 verified the gate and quality fixes separately, not a new full content chain.
 - Evidence items created before v0.7.0 have no `content_excerpt`; number checks fall back to the 300-character summary until the project is researched again.
 - Newsletter fallback variants can fall below the 800-character minimum. This is a known pre-existing issue.
-- Deck and report outputs are not shipped yet. v0.8.0 is a rename release; it does not add those formats.
+- Deck output is a static HTML adapter that requires My Voice; PPTX and report outputs are not shipped. v0.8.0 is a rename release and does not add formats; v0.9.0 adds the optional deck adapter.
 - MCP and Skill surfaces have less mileage than the CLI.
 - AIHOT and other sources keep their own terms; Folovo does not grant rights to third-party content.
