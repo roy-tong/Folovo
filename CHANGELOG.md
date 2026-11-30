@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.7.1 — 2026-11-30
 
 - Approval is bound to a review record: `approve` requires a review for the same draft ID whose `content_sha256` matches the current Markdown. A missing review, a review of another draft, or any edit after review/inspection blocks approval instead of silently passing.
 - Platform variants get their own review (`reviews/<draft_id>.json`): dangling citations and number drift in a variant now fail the canonical review, the variant cannot be approved, and it is excluded from `export-draft` / `export-r2p` (recorded under `skipped_variants`). Exporting a platform with no variant raises instead of silently falling back to the canonical draft.
