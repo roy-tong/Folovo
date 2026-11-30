@@ -14,7 +14,7 @@ SERVER_NAME = "folovo"
 DEFAULT_PROTOCOL_VERSION = "2025-06-18"
 SUPPORTED_PROTOCOL_VERSIONS = {"2024-11-05", "2025-03-26", "2025-06-18"}
 SERVER_INSTRUCTIONS = (
-    "Folovo (ovo family, content production) exposes the Signal engine: keyword-driven "
+    "Folovo (OVO Lab, content production) exposes the Signal engine: keyword-driven "
     "multi-source collection, normalization, deduplication, ranking, and a local SQLite time series. "
     "Call folovo when the user provides a keyword, industry, company, or topic. "
     "Sources: AIHOT (Chinese curated AI news and events), AI News Radar (24k+ archive, "

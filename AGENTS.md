@@ -4,7 +4,7 @@ Instructions for coding agents working inside this repository. If you arrived as
 
 ## What this repository is
 
-Folovo is the fourth product in the ovo family, serving **content and document production**. It is **agent-native**: the user runs it inside their own agent. Skill/MCP are the primary surfaces; the CLI is for debugging and headless runs. Product name: **Folovo**. Internal engine: **Signal** (multi-source collection, normalization, deduplication, ranking, local time series).
+Folovo is the fourth product in the OVO Lab product line, serving **content and document production**. It is **agent-native**: the user runs it inside their own agent. Skill/MCP are the primary surfaces; the CLI is for debugging and headless runs. Product name: **Folovo**. Internal engine: **Signal** (multi-source collection, normalization, deduplication, ranking, local time series).
 
 It ships three surfaces over one behavior:
 
@@ -52,7 +52,7 @@ Evidence gate: `next` stops at `research` when external evidence (`items - seed_
 - **HTML export uses report-html.** `export-draft --format html|both` calls the local report-html generator; keep the Markdown source and evidence appendix.
 - **Human gates are mandatory.** Task card, topic, outline and draft need explicit user confirmation. Do not auto-advance. Platform variants may change structure, length, tone and CTA, but never facts, numbers, quotes or key counterevidence. Approval requires a review record for that exact draft whose content hash still matches; every platform variant is fact-checked and approved independently before export.
 - **Intake is guided, not a form.** At most 3 questions per turn; every question explains why, offers a default/example, and can be skipped. Record assumptions; never re-ask answered questions.
-- **Keep the `ovo` family boundary.** Folovo is in local incubation; do not claim it is a delegated service or add it to family BP/GTM without a real task and L2/L3 acceptance.
+- **Keep the OVO Lab boundary.** Folovo is in local incubation; do not claim it is a delegated service or add it to family BP/GTM without a real task and L2/L3 acceptance.
 
 ## Verification
 
