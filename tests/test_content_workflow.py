@@ -5,15 +5,15 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from topicovo import agent, exporting, generate, ingest, intake, platforms, projects, research, review
-from topicovo.normalize import iso, now_utc
+from folovo import agent, exporting, generate, ingest, intake, platforms, projects, research, review
+from folovo.normalize import iso, now_utc
 
 
 class ContentWorkflowTest(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
-        self.old_home = os.environ.get("TOPICOVO_HOME")
-        os.environ["TOPICOVO_HOME"] = self.tmp.name
+        self.old_home = os.environ.get("FOLOVO_HOME")
+        os.environ["FOLOVO_HOME"] = self.tmp.name
         self.project = projects.create_project(
             "某公司发布会翻车，用户想写事件复盘",
             seed_type="event",
@@ -62,9 +62,9 @@ class ContentWorkflowTest(unittest.TestCase):
 
     def tearDown(self) -> None:
         if self.old_home is None:
-            os.environ.pop("TOPICOVO_HOME", None)
+            os.environ.pop("FOLOVO_HOME", None)
         else:
-            os.environ["TOPICOVO_HOME"] = self.old_home
+            os.environ["FOLOVO_HOME"] = self.old_home
         self.tmp.cleanup()
 
     def test_seed_detection_and_title(self) -> None:
@@ -136,12 +136,12 @@ class ContentWorkflowTest(unittest.TestCase):
         server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
-        keys = ["TOPICOVO_MODEL_BASE_URL", "TOPICOVO_MODEL_API_KEY", "TOPICOVO_MODEL_NAME"]
+        keys = ["FOLOVO_MODEL_BASE_URL", "FOLOVO_MODEL_API_KEY", "FOLOVO_MODEL_NAME"]
         old = {key: os.environ.get(key) for key in keys}
         try:
-            os.environ["TOPICOVO_MODEL_BASE_URL"] = f"http://127.0.0.1:{server.server_port}/v1"
-            os.environ["TOPICOVO_MODEL_API_KEY"] = "test"
-            os.environ["TOPICOVO_MODEL_NAME"] = "test"
+            os.environ["FOLOVO_MODEL_BASE_URL"] = f"http://127.0.0.1:{server.server_port}/v1"
+            os.environ["FOLOVO_MODEL_API_KEY"] = "test"
+            os.environ["FOLOVO_MODEL_NAME"] = "test"
             topics = generate.generate_topics(self.pid, count=3, use_model=True)
             self.assertEqual(topics[0]["title"], "Model topic 1")
         finally:
@@ -156,7 +156,7 @@ class ContentWorkflowTest(unittest.TestCase):
     def test_next_state_machine(self) -> None:
         step = agent.next_step(self.pid)
         self.assertEqual(step["stage"], "intake")
-        self.assertEqual(step["next_tool"], "topicovo_answer")
+        self.assertEqual(step["next_tool"], "folovo_answer")
         intake.apply_defaults(self.pid)
         intake.confirm_task(self.pid)
         self.assertEqual(agent.next_step(self.pid)["stage"], "topics")
@@ -196,7 +196,7 @@ class ContentWorkflowTest(unittest.TestCase):
             "fetched_at": iso(now_utc()),
         }
         from unittest.mock import patch
-        with patch("topicovo.research.fetch_article", return_value=article):
+        with patch("folovo.research.fetch_article", return_value=article):
             result = research.add_sources(self.pid, ["https://host-search.example.com/a"])
         self.assertEqual(result["added"], 1)
         self.assertGreater(result["coverage"]["items"], 5)
@@ -236,7 +236,7 @@ class ContentWorkflowTest(unittest.TestCase):
         })
         step = agent.next_step(pid)
         self.assertEqual(step["stage"], "research")
-        self.assertEqual(step["next_tool"], "topicovo_search_plan")
+        self.assertEqual(step["next_tool"], "folovo_search_plan")
         self.assertTrue(step["gaps"])
         self.assertIn("accept-gap", step["escape_command"])
         with self.assertRaises(ValueError):
@@ -275,7 +275,7 @@ class ContentWorkflowTest(unittest.TestCase):
             "text": "公司于 2026 年发布新品，定价 999 美元。", "author": None, "published_at": None,
             "content_hash": "sha1:official-press", "fetched_at": iso(now_utc()),
         }
-        with patch("topicovo.research.fetch_article", return_value=article):
+        with patch("folovo.research.fetch_article", return_value=article):
             result = research.add_sources(pid, ["https://corp.example.com/press"], kind="official")
         self.assertEqual(result["added"], 1)
         gate = research.gate(pid)

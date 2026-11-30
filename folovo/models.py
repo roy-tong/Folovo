@@ -12,9 +12,9 @@ DEFAULT_BASE_URL = "https://api.openai.com/v1"
 
 def config() -> Dict[str, str]:
     return {
-        "base_url": os.environ.get("TOPICOVO_MODEL_BASE_URL", DEFAULT_BASE_URL).rstrip("/"),
-        "api_key": os.environ.get("TOPICOVO_MODEL_API_KEY", ""),
-        "model": os.environ.get("TOPICOVO_MODEL_NAME", "gpt-4o-mini"),
+        "base_url": os.environ.get("FOLOVO_MODEL_BASE_URL", DEFAULT_BASE_URL).rstrip("/"),
+        "api_key": os.environ.get("FOLOVO_MODEL_API_KEY", ""),
+        "model": os.environ.get("FOLOVO_MODEL_NAME", "gpt-4o-mini"),
     }
 
 

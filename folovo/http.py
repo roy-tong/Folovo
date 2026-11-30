@@ -8,7 +8,7 @@ import urllib.request
 from dataclasses import dataclass, field
 from typing import Any, Dict, Optional
 
-DEFAULT_UA = "topicovo/0.2 (personal research)"
+DEFAULT_UA = "folovo/0.2 (personal research)"
 
 
 @dataclass

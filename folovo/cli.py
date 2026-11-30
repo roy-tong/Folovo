@@ -66,7 +66,7 @@ def cmd_sources(_: argparse.Namespace) -> int:
     for feed in FEEDS:
         print(f"  {feed['id']:<14} {feed['name']:<14} {feed['url']}")
     print("\n自定义：sweep ... --feed https://example.com/feed.xml")
-    print("Feed profile：sweep ... --profile rsshub,wechat（详情见 topicovo feeds）")
+    print("Feed profile：sweep ... --profile rsshub,wechat（详情见 folovo feeds）")
     return 0
 
 
@@ -273,11 +273,11 @@ def cmd_start(args: argparse.Namespace) -> int:
         if cards:
             print("\n先回答下面几个问题（一次最多 3 个）：\n")
             _print_questions(cards)
-            print("回答：topicovo answer <project> <question_id> --value <value>")
+            print("回答：folovo answer <project> <question_id> --value <value>")
         elif (project.get("intake") or {}).get("status") == "confirmed" or project.get("status") == "researching":
-            print("\n任务卡已确认。下一步：topicovo research " + project["id"] + " --preview")
+            print("\n任务卡已确认。下一步：folovo research " + project["id"] + " --preview")
         else:
-            print("\n任务卡已就绪：topicovo task-card <project>")
+            print("\n任务卡已就绪：folovo task-card <project>")
     return 0
 
 
@@ -320,7 +320,7 @@ def _print_task_card(card: Dict[str, Any]) -> None:
             print(f"    - {item}")
     if card.get("missing"):
         print(f"  还缺：{', '.join(card['missing'])}")
-    print("\n确认：topicovo confirm-task " + str(card.get("project_id")))
+    print("\n确认：folovo confirm-task " + str(card.get("project_id")))
 
 
 def cmd_task_card(args: argparse.Namespace) -> int:
@@ -337,7 +337,7 @@ def cmd_confirm_task(args: argparse.Namespace) -> int:
     if args.json:
         print(json.dumps(card, ensure_ascii=False, indent=2))
     else:
-        print("任务卡已确认。下一步：topicovo research " + args.project + " --preview")
+        print("任务卡已确认。下一步：folovo research " + args.project + " --preview")
     return 0
 
 
@@ -374,7 +374,7 @@ def cmd_search_plan(args: argparse.Namespace) -> int:
         print("宿主 Agent 搜索计划（用你自己的 WebSearch/WebFetch，不需要搜索 API）：")
         for item in plan["queries"]:
             print(f"- [{item['source_hint']}] {item['query']}  ← {item['purpose']}")
-        print("\n收集 3–8 个 URL 后：topicovo add-sources " + args.project + " --url <URL>")
+        print("\n收集 3–8 个 URL 后：folovo add-sources " + args.project + " --url <URL>")
     return 0
 
 
@@ -419,14 +419,14 @@ def cmd_topics(args: argparse.Namespace) -> int:
         print(json.dumps(topics, ensure_ascii=False, indent=2))
     else:
         _print_topics(topics)
-        print("选择：topicovo select-topic " + args.project + " <topic_id>")
+        print("选择：folovo select-topic " + args.project + " <topic_id>")
     return 0
 
 
 def cmd_select_topic(args: argparse.Namespace) -> int:
     topic = generate.select_topic(args.project, args.topic_id)
     print(f"已选择 {topic.get('id')}：{topic.get('title')}")
-    print("下一步：topicovo outline " + args.project)
+    print("下一步：folovo outline " + args.project)
     return 0
 
 
@@ -436,13 +436,13 @@ def cmd_outline(args: argparse.Namespace) -> int:
         print(json.dumps(outline, ensure_ascii=False, indent=2))
     else:
         _print_outline(outline)
-        print("\n确认：topicovo confirm-outline " + args.project + " " + outline.get("id", "O1"))
+        print("\n确认：folovo confirm-outline " + args.project + " " + outline.get("id", "O1"))
     return 0
 
 
 def cmd_confirm_outline(args: argparse.Namespace) -> int:
     outline = generate.confirm_outline(args.project, args.outline_id)
-    print(f"大纲 {outline.get('id')} 已确认。下一步：topicovo draft {args.project}")
+    print(f"大纲 {outline.get('id')} 已确认。下一步：folovo draft {args.project}")
     return 0
 
 
@@ -456,7 +456,7 @@ def cmd_draft(args: argparse.Namespace) -> int:
     for variant in result["variants"]:
         fit_info = variant.get("fit") or {}
         print(f"  {variant.get('platform')}: {variant.get('id')}｜fit={fit_info.get('verdict')}｜{variant.get('status')}")
-    print("下一步：topicovo review " + args.project + " " + draft.get("id", "D1"))
+    print("下一步：folovo review " + args.project + " " + draft.get("id", "D1"))
     return 0
 
 
@@ -473,7 +473,7 @@ def cmd_review(args: argparse.Namespace) -> int:
 
 def cmd_approve(args: argparse.Namespace) -> int:
     result = review_mod.approve_draft(args.project, args.draft_id)
-    print(f"已批准 {args.draft_id}。下一步：topicovo export-draft {args.project} {args.draft_id} --platform <platform>")
+    print(f"已批准 {args.draft_id}。下一步：folovo export-draft {args.project} {args.draft_id} --platform <platform>")
     return 0
 
 
@@ -565,10 +565,10 @@ def cmd_apply(args: argparse.Namespace) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="topicovo",
+        prog="folovo",
         description="关键词驱动的多信源情报采集：归一化、去重、排序，输出简报和 JSONL。",
     )
-    parser.add_argument("--version", action="version", version=f"topicovo {__version__}")
+    parser.add_argument("--version", action="version", version=f"folovo {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
 
     sweep = sub.add_parser("sweep", aliases=["search"], help="按关键词执行一次采集")
@@ -585,7 +585,7 @@ def build_parser() -> argparse.ArgumentParser:
     sweep.add_argument("--half-life", type=float, default=7.0, help="新鲜度半衰期天数（默认 7）")
     sweep.add_argument("--per-source", type=int, default=None, help="单源原始条数上限")
     sweep.add_argument("--profile", action="append", default=[], help="feed profile：rsshub / wechat / local / all，可重复")
-    sweep.add_argument("--db", default=None, help="SQLite 路径（默认 ~/.topicovo/topicovo.db）")
+    sweep.add_argument("--db", default=None, help="SQLite 路径（默认 ~/.folovo/folovo.db）")
     sweep.add_argument("--no-db", action="store_true", help="不写入 SQLite")
     sweep.add_argument("--out", default="./runs", help="运行目录（默认 ./runs）")
     sweep.add_argument("--quiet", action="store_true", help="只打印路径和计数")

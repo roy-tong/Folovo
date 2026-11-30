@@ -65,10 +65,10 @@ WECHAT_EXAMPLE = {
 
 def _config_candidates() -> List[Path]:
     candidates: List[Path] = []
-    env_path = os.environ.get("TOPICOVO_FEEDS")
+    env_path = os.environ.get("FOLOVO_FEEDS")
     if env_path:
         candidates.append(Path(env_path).expanduser())
-    candidates.append(Path.home() / ".topicovo" / "feeds.json")
+    candidates.append(Path.home() / ".folovo" / "feeds.json")
     candidates.append(Path(__file__).resolve().parent.parent / "config" / "feeds.local.json")
     return candidates
 
@@ -184,5 +184,5 @@ def describe() -> Dict[str, Any]:
         "rsshub_routes": build_rsshub_feeds(rsshub_base(config)),
         "config_path": config.get("path"),
         "local_feeds": local_feeds(config),
-        "usage": "sweep ... --profile rsshub,wechat；本地 feeds 放 ~/.topicovo/feeds.json 或 config/feeds.local.json",
+        "usage": "sweep ... --profile rsshub,wechat；本地 feeds 放 ~/.folovo/feeds.json 或 config/feeds.local.json",
     }
