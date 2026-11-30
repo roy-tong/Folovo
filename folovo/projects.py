@@ -165,8 +165,8 @@ CREATE TABLE IF NOT EXISTS content_receipts (
 
 
 def home() -> Path:
-    root = os.environ.get("TOPICOVO_HOME")
-    path = Path(root).expanduser() if root else Path.home() / ".topicovo"
+    root = os.environ.get("FOLOVO_HOME")
+    path = Path(root).expanduser() if root else Path.home() / ".folovo"
     path.mkdir(parents=True, exist_ok=True)
     return path
 

@@ -143,7 +143,7 @@ def _model_topics(context: Dict[str, Any], count: int) -> Optional[List[Dict[str
     if not models.available():
         return None
     system = (
-        "你是 Topicovo 的选题编辑。只根据给定证据提出选题，不要引入外部事实。"
+        "你是 Folovo 的选题编辑。只根据给定证据提出选题，不要引入外部事实。"
         "返回 JSON：{\"topics\":[{\"title\",\"thesis\",\"angle\",\"why_now\",\"evidence_ids\",\"gaps\",\"risk\",\"score\"}]}。"
         "每个选题至少引用 2 个 evidence_ids；没有证据的角度不要提。"
     )
@@ -187,13 +187,13 @@ def _model_topics(context: Dict[str, Any], count: int) -> Optional[List[Dict[str
 def generate_topics(project_id: str, count: int = 5, use_model: bool = True) -> List[Dict[str, Any]]:
     context = load_context(project_id)
     if not context["items"]:
-        raise ValueError("没有证据；先运行 topicovo research " + project_id)
+        raise ValueError("没有证据；先运行 folovo research " + project_id)
     gate_info = research.gate(project_id)
     if gate_info["blocked"]:
         raise ValueError(
             "证据不足，不能生成选题："
             + "；".join(gate_info["blockers"])
-            + f"。先补证据，或运行 topicovo accept-gap {project_id} --note '<原因>'"
+            + f"。先补证据，或运行 folovo accept-gap {project_id} --note '<原因>'"
         )
     topics = _model_topics(context, count) if use_model else None
     if not topics:
@@ -294,7 +294,7 @@ def _model_outline(context: Dict[str, Any], topic: Dict[str, Any], sections: int
     if not models.available():
         return None
     system = (
-        "你是 Topicovo 的大纲编辑。只使用给定证据，输出 JSON："
+        "你是 Folovo 的大纲编辑。只使用给定证据，输出 JSON："
         "{\"sections\":[{\"heading\",\"purpose\",\"key_points\",\"evidence_ids\",\"word_target\"}],\"open_questions\":[]}。"
         "必须有反方/未知一节；每节至少 1 个 evidence_id。"
     )
@@ -319,7 +319,7 @@ def generate_outline(project_id: str, topic_id: Optional[str] = None, sections: 
     topic_id = topic_id or context["project"].get("selected_topic_id")
     topic = next((item for item in context["topics"] if item.get("id") == topic_id), None)
     if not topic:
-        raise ValueError("请先选择选题：topicovo select-topic <project> <topic_id>")
+        raise ValueError("请先选择选题：folovo select-topic <project> <topic_id>")
     outline = _model_outline(context, topic, sections) if use_model else None
     if not outline:
         outline = _fallback_outline(context, topic, sections)
@@ -422,7 +422,7 @@ def _model_draft(context: Dict[str, Any], outline: Dict[str, Any], topic: Dict[s
     if not models.available():
         return None
     system = (
-        "你是 Topicovo 的成稿编辑。只使用给定证据，逐节写；每个事实句必须带 [E01] 形式的引用。"
+        "你是 Folovo 的成稿编辑。只使用给定证据，逐节写；每个事实句必须带 [E01] 形式的引用。"
         "返回 JSON：{\"markdown\":\"...\",\"claim_ledger\":[{\"sentence_id\",\"claim\",\"evidence_ids\",\"status\"}]}。"
         "不要写证据里没有的数字、引语或公司。"
     )
@@ -451,7 +451,7 @@ def _model_platform(context: Dict[str, Any], markdown: str, platform: str) -> Op
         return None
     profile = load_profiles().get(platform) or {}
     system = (
-        "You are Topicovo's platform editor. Adapt the canonical article to the target platform profile. "
+        "You are Folovo's platform editor. Adapt the canonical article to the target platform profile. "
         "Never change facts, numbers, quotes or key counterevidence. "
         "Return JSON: {\"markdown\": \"...\"}."
     )
@@ -474,7 +474,7 @@ def generate_draft(project_id: str, outline_id: str = "O1", platforms: Optional[
     if not outline:
         raise FileNotFoundError(f"outline not found: {outline_id}")
     if outline.get("status") != "confirmed":
-        raise ValueError("大纲尚未确认：topicovo confirm-outline <project> <outline_id>")
+        raise ValueError("大纲尚未确认：folovo confirm-outline <project> <outline_id>")
     topic = next((item for item in context["topics"] if item.get("id") == outline.get("topic_id")), None) or {}
     draft = _model_draft(context, outline, topic) if use_model else None
     if not draft:
@@ -570,7 +570,7 @@ def apply_response(project_id: str, stage: str, response: Dict[str, Any]) -> Dic
             raise ValueError(
                 "证据不足，不能写入选题："
                 + "；".join(gate_info["blockers"])
-                + f"。先补证据，或运行 topicovo accept-gap {project_id} --note '<原因>'"
+                + f"。先补证据，或运行 folovo accept-gap {project_id} --note '<原因>'"
             )
         topics = response.get("topics") or []
         if len(topics) < 3:

@@ -1,6 +1,6 @@
 # Feature status
 
-Last updated: 2026-11-30 · Version: 0.7.1
+Last updated: 2026-11-30 · Version: 0.8.0
 
 States: **Available** means exercised end to end and covered by tests. **Preview** means it works but has less mileage or a known gap. **Not yet** means it is designed but not shipped.
 
@@ -32,7 +32,7 @@ States: **Available** means exercised end to end and covered by tests. **Preview
 | --- | --- | --- |
 | CLI | Available | Most mileage; `next` is the control surface |
 | MCP (stdio, zero dependencies) | Preview | 26 tools; schema and gate parity checked |
-| Skill | Preview | `skills/topicovo/SKILL.md`; same package behavior |
+| Skill | Preview | `skills/folovo/SKILL.md`; same package behavior |
 
 ## Sources
 
@@ -52,5 +52,6 @@ States: **Available** means exercised end to end and covered by tests. **Preview
 - The three real end-to-end topics were produced on v0.6.0. v0.7.0 and v0.7.1 verified the gate and quality fixes separately, not a new full content chain.
 - Evidence items created before v0.7.0 have no `content_excerpt`; number checks fall back to the 300-character summary until the project is researched again.
 - Newsletter fallback variants can fall below the 800-character minimum. This is a known pre-existing issue.
+- Deck and report outputs are not shipped yet. v0.8.0 is a rename release; it does not add those formats.
 - MCP and Skill surfaces have less mileage than the CLI.
-- AIHOT and other sources keep their own terms; Topicovo does not grant rights to third-party content.
+- AIHOT and other sources keep their own terms; Folovo does not grant rights to third-party content.

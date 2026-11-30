@@ -544,7 +544,7 @@ def export_draft(project_id: str, draft_id: str = "D1", platform: str = "", out:
     if platform != draft.get("platform"):
         variant = read_json(project_id, f"drafts/{draft_id}-{platform}.json", {})
         if not variant.get("markdown"):
-            raise ValueError(f"没有 {platform} 平台变体；先运行 topicovo draft --platform {platform}，不做静默降级")
+            raise ValueError(f"没有 {platform} 平台变体；先运行 folovo draft --platform {platform}，不做静默降级")
         target = variant
     status = check_exportable(project_id, target)
     if not status["ok"]:

@@ -11,8 +11,8 @@ from .http import Response, fetch
 
 
 def cache_root() -> Path:
-    root = os.environ.get("TOPICOVO_HOME")
-    base = Path(root).expanduser() if root else Path.home() / ".topicovo"
+    root = os.environ.get("FOLOVO_HOME")
+    base = Path(root).expanduser() if root else Path.home() / ".folovo"
     path = base / "cache"
     path.mkdir(parents=True, exist_ok=True)
     return path
@@ -87,7 +87,7 @@ def fetch_cached(
         try:
             cached = body_path.read_bytes()
             cached_headers = dict(meta.get("headers", {}))
-            cached_headers["x-topicovo-stale"] = "1"
+            cached_headers["x-folovo-stale"] = "1"
             return Response(
                 status=200,
                 headers=cached_headers,

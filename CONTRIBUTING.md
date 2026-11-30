@@ -1,17 +1,17 @@
-# Contributing to Topicovo
+# Contributing to Folovo
 
-Thanks for improving Topicovo. The project is maintained by a small team. We welcome focused fixes, tests and docs. New capabilities should fit the existing product shape, not add a parallel CLI, Skill or MCP behavior.
+Thanks for improving Folovo. The project is maintained by a small team. We welcome focused fixes, tests and docs. New capabilities should fit the existing product shape, not add a parallel CLI, Skill or MCP behavior.
 
 ## 5-minute local check
 
 Python 3.9–3.12. The core runtime uses the standard library only.
 
 ```bash
-git clone https://github.com/roy-tong/Topicovo.git
-cd Topicovo
-python3 -m py_compile topicovo/*.py
+git clone https://github.com/roy-tong/Folovo.git
+cd Folovo
+python3 -m py_compile folovo/*.py
 python3 -m unittest discover -s tests -v
-printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | python3 -m topicovo.mcp
+printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | python3 -m folovo.mcp
 ```
 
 Optional editable install:
@@ -19,20 +19,20 @@ Optional editable install:
 ```bash
 python3 -m venv .venv
 .venv/bin/pip install -e ".[extract,dedupe,zh]"
-.venv/bin/topicovo --version
+.venv/bin/folovo --version
 ```
 
 ## What to change where
 
-- **One behavior, three surfaces.** A new capability goes into `topicovo/`, then is exposed by CLI, MCP and Skill together. Do not duplicate logic in the Skill.
-- **Data contract is fixed.** All sources map to the `topicovo/1` fields in `topicovo/normalize.py`. Source-specific signals go into `native`. Update `skills/topicovo/references/schema.md` when the contract changes.
+- **One behavior, three surfaces.** A new capability goes into `folovo/`, then is exposed by CLI, MCP and Skill together. Do not duplicate logic in the Skill.
+- **Data contract is fixed.** All sources map to the `folovo/1` fields in `folovo/normalize.py`. Source-specific signals go into `native`. Update `skills/folovo/references/schema.md` when the contract changes.
 - **Task-driven only.** No cron, daemon, background watcher or web UI. A run is one explicit task.
 - **Source adapters fail soft.** One source error is a warning in `run.json`; it must not kill the run.
 - **Human gates stay human.** Task card, topic, outline and final draft require explicit confirmation. Evidence gaps stay visible in coverage and review.
 
 ## Pull request checklist
 
-- [ ] `python3 -m py_compile topicovo/*.py` passes.
+- [ ] `python3 -m py_compile folovo/*.py` passes.
 - [ ] `python3 -m unittest discover -s tests -v` passes.
 - [ ] New behavior has a test, or the PR explains why a test is not practical.
 - [ ] Docs and `AGENTS.md` are updated when a command, field or gate changes.
@@ -48,7 +48,7 @@ AI-assisted code is welcome when a human has reviewed it and can explain the cha
 Open an issue with:
 
 - the command or MCP tool you ran;
-- the version (`topicovo --version`);
+- the version (`folovo --version`);
 - expected vs actual behavior;
 - a minimal reproduction with synthetic inputs.
 
