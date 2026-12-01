@@ -471,15 +471,40 @@ def _model_platform(context: Dict[str, Any], markdown: str, platform: str) -> Op
 
 def generate_draft(project_id: str, outline_id: str = "O1", platforms: Optional[List[str]] = None, use_model: bool = True) -> Dict[str, Any]:
     context = load_context(project_id)
-    outline = read_json(project_id, f"outlines/{outline_id}.json")
-    if not outline:
-        raise FileNotFoundError(f"outline not found: {outline_id}")
-    if outline.get("status") != "confirmed":
-        raise ValueError("大纲尚未确认：folovo confirm-outline <project> <outline_id>")
-    topic = next((item for item in context["topics"] if item.get("id") == outline.get("topic_id")), None) or {}
-    draft = _model_draft(context, outline, topic) if use_model else None
-    if not draft:
-        draft = _fallback_draft(context, outline, topic)
+    project = context["project"]
+    if project.get("intent") == "polish":
+        outline = read_json(project_id, f"outlines/{outline_id}.json") or {"id": outline_id, "sections": []}
+        topic = {}
+        draft = _model_draft(context, outline, topic) if use_model else None
+        if not draft:
+            seed = project.get("seed") or {}
+            article = seed.get("article") or {}
+            markdown = article.get("text") or seed.get("text") or ""
+            if not markdown.strip():
+                raise ValueError("direct polish requires the user's original text")
+            draft = {
+                "id": "D1",
+                "project_id": project_id,
+                "outline_id": outline_id,
+                "platform": project.get("primary_platform") or "wechat",
+                "canonical": True,
+                "markdown": markdown,
+                "citations": {},
+                "claim_ledger": _sentence_ledger(markdown),
+                "word_count": len(re.sub(r"\s", "", markdown)),
+                "mode": "polish",
+                "status": "draft_ready",
+            }
+    else:
+        outline = read_json(project_id, f"outlines/{outline_id}.json")
+        if not outline:
+            raise FileNotFoundError(f"outline not found: {outline_id}")
+        if outline.get("status") != "confirmed":
+            raise ValueError("大纲尚未确认：folovo confirm-outline <project> <outline_id>")
+        topic = next((item for item in context["topics"] if item.get("id") == outline.get("topic_id")), None) or {}
+        draft = _model_draft(context, outline, topic) if use_model else None
+        if not draft:
+            draft = _fallback_draft(context, outline, topic)
     project = context["project"]
     selected = platforms or project.get("platforms") or [project.get("primary_platform") or "wechat"]
     evidence_map = _evidence_map(context["items"], context["facts"])
