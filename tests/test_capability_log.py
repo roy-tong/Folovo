@@ -30,6 +30,7 @@ class CapabilityLogTest(unittest.TestCase):
             return []
         return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line]
 
+    @unittest.skipUnless(capability_log.enabled(), "ovo_acceptance not importable in this environment")
     def test_shared_layer_is_recorded(self) -> None:
         result = capability_log.record("demo", status="ok", detail="v1")
         self.assertTrue(result["recorded"], result)
@@ -39,12 +40,14 @@ class CapabilityLogTest(unittest.TestCase):
         self.assertEqual(rows[0]["product"], "folovo")
         self.assertEqual(rows[0]["status"], "ok")
 
+    @unittest.skipUnless(capability_log.enabled(), "ovo_acceptance not importable in this environment")
     def test_fallback_keeps_its_reason(self) -> None:
         capability_log.record("demo", status="fallback", fallback="共享层不可用")
         rows = self._rows()
         self.assertEqual(rows[0]["status"], "fallback")
         self.assertEqual(rows[0]["fallback"], "共享层不可用")
 
+    @unittest.skipUnless(capability_log.enabled(), "ovo_acceptance not importable in this environment")
     def test_same_key_is_recorded_once_per_process(self) -> None:
         first = capability_log.record("demo", once_key="k")
         second = capability_log.record("demo", once_key="k")
@@ -53,6 +56,7 @@ class CapabilityLogTest(unittest.TestCase):
         self.assertEqual(second["reason"], "duplicate_in_process")
         self.assertEqual(len(self._rows()), 1)
 
+    @unittest.skipUnless(capability_log.enabled(), "ovo_acceptance not importable in this environment")
     def test_unknown_status_is_refused_and_reported(self) -> None:
         result = capability_log.record("demo", status="maybe")
         self.assertFalse(result["recorded"])
@@ -72,6 +76,7 @@ class CapabilityLogTest(unittest.TestCase):
         self.assertFalse(body["enabled"])
         self.assertIn("不可导入", body["reason"])
 
+    @unittest.skipUnless(capability_log.enabled(), "ovo_acceptance not importable in this environment")
     def test_report_summarizes_status_and_problems(self) -> None:
         capability_log.record("a", status="ok")
         capability_log.record("a", status="fallback", fallback="没有渲染器")
@@ -101,6 +106,7 @@ class KnowledgeUsageTest(unittest.TestCase):
             os.environ["FOLOVO_HOME"] = self.old_home
         self.tmp.cleanup()
 
+    @unittest.skipUnless(capability_log.enabled(), "ovo_acceptance not importable in this environment")
     def test_overlay_records_which_source_it_used(self) -> None:
         profiles = {"wechat": {"body_max": 0}, "xiaohongshu": {"body_max": 0}}
         report = knowledge.overlay(profiles)
@@ -115,6 +121,7 @@ class KnowledgeUsageTest(unittest.TestCase):
             self.assertTrue(rows[0]["fallback"])
         self.assertEqual(body["summary"]["total"], 1)
 
+    @unittest.skipUnless(capability_log.enabled(), "ovo_acceptance not importable in this environment")
     def test_repeated_overlay_does_not_flood_the_log(self) -> None:
         profiles = {"wechat": {"body_max": 0}}
         knowledge.overlay(profiles)
