@@ -6,9 +6,8 @@ from . import intake, projects, research
 from .projects import load_project, read_json, read_jsonl
 from .review import content_sha256
 
-# H-02：把「唯一 next_tool」保留为标准 Guided Workflow，同时告诉有能力的
-# 宿主 Agent 需要解决什么问题。依赖与人工门禁仍由 OVO 校验，宿主不因
-# recommended_actions 获得任何发布或绕过质量门的权限。
+# 标准 Guided Workflow 与宿主直接调用共用同一状态和质量门。材料充分的
+# 润色任务可跳到 draft/review；跳过只发生在生产计划允许时，并记录 open_path。
 _OPEN_ACTIONS = {
     "intake": {
         "recommended": [
@@ -100,6 +99,49 @@ _OPEN_ACTIONS = {
 }
 
 
+def _draft_next_step(project_id: str, draft: Dict[str, Any]) -> Dict[str, Any]:
+    review = read_json(project_id, "reviews/R1.json", {})
+    if not review or review.get("status") == "invalidated":
+        return {
+            "stage": "review", "project_id": project_id,
+            "next_tool": "folovo_review", "requires_user_confirmation": False,
+            "message": "跑质量门，展示引用/数字/来源/平台问题。",
+            "next_command": f"folovo review {project_id} D1",
+        }
+    if review.get("content_sha256") != content_sha256(draft.get("markdown") or ""):
+        return {
+            "stage": "review", "project_id": project_id,
+            "next_tool": "folovo_review", "requires_user_confirmation": False,
+            "message": "草稿在审查后被修改（或审查记录来自旧版本），原质量门已失效；先重新 review。",
+            "next_command": f"folovo review {project_id} D1",
+        }
+    if review.get("verdict") == "FAIL":
+        failing = [result.get("platform") for result in (review.get("checks", {}).get("platforms") or [])
+                   if result.get("verdict") == "FAIL"]
+        target = failing[0] if failing else (load_project(project_id).get("primary_platform") or "wechat")
+        return {
+            "stage": "revise", "project_id": project_id,
+            "next_tool": "folovo_draft", "requires_user_confirmation": False,
+            "message": "质量门 FAIL；先修引用/来源/平台问题，再重新 review。",
+            "issues": review.get("issues", []),
+            "next_command": f"folovo draft {project_id} --platform {target}",
+        }
+    if draft.get("status") != "approved":
+        return {
+            "stage": "approve", "project_id": project_id,
+            "next_tool": "folovo_approve", "requires_user_confirmation": True,
+            "message": "质量门已过；让用户批准成稿，批准后才能导出。",
+            "verdict": review.get("verdict"),
+            "next_command": f"folovo approve {project_id} D1",
+        }
+    return {
+        "stage": "export", "project_id": project_id,
+        "next_tool": "folovo_export", "requires_user_confirmation": False,
+        "message": "已批准；导出 Markdown 或 HTML。",
+        "next_command": f"folovo export-draft {project_id} D1 --platform wechat --format both",
+    }
+
+
 def _next_step(project_id: str) -> Dict[str, Any]:
     """Return the single next action for the standard Guided Workflow."""
     project = load_project(project_id)
@@ -145,6 +187,17 @@ def _next_step(project_id: str) -> Dict[str, Any]:
             "message": "把任务卡给用户确认；确认后才进入研究。",
             "task_card": card,
             "next_command": f"folovo confirm-task {project_id}",
+        }
+
+    draft = read_json(project_id, "drafts/D1.json", {})
+    if draft and draft.get("status") != "invalidated":
+        return _draft_next_step(project_id, draft)
+    if project.get("intent") == "polish" and (project.get("seed") or {}).get("text"):
+        return {
+            "stage": "draft", "project_id": project_id,
+            "next_tool": "folovo_apply", "requires_user_confirmation": False,
+            "message": "已有原文；由宿主直接提交润色稿，不重新研究、选题或生成大纲。",
+            "next_command": f"folovo apply {project_id} draft --file <host-draft.json>",
         }
 
     items = read_jsonl(project_id, "items.jsonl")
@@ -224,70 +277,14 @@ def _next_step(project_id: str) -> Dict[str, Any]:
             "next_command": f"folovo confirm-outline {project_id} {outline.get('id', 'O1')}",
         }
 
-    draft = read_json(project_id, "drafts/D1.json", {})
     if not draft:
         return {
-            "stage": "draft",
-            "project_id": project_id,
-            "next_tool": "folovo_draft",
-            "requires_user_confirmation": False,
+            "stage": "draft", "project_id": project_id,
+            "next_tool": "folovo_draft", "requires_user_confirmation": False,
             "message": "按目标平台生成 canonical 草稿和变体。",
             "next_command": f"folovo draft {project_id} --platform wechat,xiaohongshu",
         }
-
-    review = read_json(project_id, "reviews/R1.json", {})
-    if not review:
-        return {
-            "stage": "review",
-            "project_id": project_id,
-            "next_tool": "folovo_review",
-            "requires_user_confirmation": False,
-            "message": "跑质量门，展示引用/数字/来源/平台问题。",
-            "next_command": f"folovo review {project_id} D1",
-        }
-    if review.get("content_sha256") != content_sha256(draft.get("markdown") or ""):
-        return {
-            "stage": "review",
-            "project_id": project_id,
-            "next_tool": "folovo_review",
-            "requires_user_confirmation": False,
-            "message": "草稿在审查后被修改（或审查记录来自旧版本），原质量门已失效；先重新 review。",
-            "next_command": f"folovo review {project_id} D1",
-        }
-    if review.get("verdict") == "FAIL":
-        failing = [
-            result.get("platform")
-            for result in (review.get("checks", {}).get("platforms") or [])
-            if result.get("verdict") == "FAIL"
-        ]
-        target = failing[0] if failing else (load_project(project_id).get("primary_platform") or "wechat")
-        return {
-            "stage": "revise",
-            "project_id": project_id,
-            "next_tool": "folovo_draft",
-            "requires_user_confirmation": False,
-            "message": "质量门 FAIL；先修引用/来源/平台问题，再重新 review。",
-            "issues": review.get("issues", []),
-            "next_command": f"folovo draft {project_id} --platform {target}",
-        }
-    if draft.get("status") != "approved":
-        return {
-            "stage": "approve",
-            "project_id": project_id,
-            "next_tool": "folovo_approve",
-            "requires_user_confirmation": True,
-            "message": "质量门已过；让用户批准成稿，批准后才能导出。",
-            "verdict": review.get("verdict"),
-            "next_command": f"folovo approve {project_id} D1",
-        }
-    return {
-        "stage": "export",
-        "project_id": project_id,
-        "next_tool": "folovo_export",
-        "requires_user_confirmation": False,
-        "message": "已批准；导出 Markdown 或 HTML。",
-        "next_command": f"folovo export-draft {project_id} D1 --platform wechat --format both",
-    }
+    return _draft_next_step(project_id, draft)
 
 
 def next_step(project_id: str) -> Dict[str, Any]:
@@ -323,8 +320,8 @@ _STAGE_TO_PLAN = {
 def _production_plan(project_id: str, stage: str) -> Dict[str, Any]:
     """这一步在当前生产意图下是不是必做项。
 
-    只做标注：流程本身仍按状态机走，工具不会自动跳阶段；要跳过哪一步，
-    由宿主显式决定，并且跳过的事实必须留在项目记录里。
+    生产计划决定哪些阶段可省略；已有有效草稿会直接进入核查，润色任务从
+    已有原文直接提交草稿。实际省略的可选阶段写入项目的 open_path。
     """
     from . import routing
 
@@ -336,6 +333,6 @@ def _production_plan(project_id: str, stage: str) -> Dict[str, Any]:
     plan["advisory"] = True
     if optional:
         plan["note"] = (
-            f"「{plan.get('label')}」不要求 {plan_stage}；工具不会替你跳过，"
-            f"必做顺序是 {' → '.join(plan.get('required_stages') or [])}")
+            f"「{plan.get('label')}」不要求 {plan_stage}；已有材料会直接进入所需环节，"
+            f"省略记录见 open_path；必做顺序是 {' → '.join(plan.get('required_stages') or [])}")
     return plan

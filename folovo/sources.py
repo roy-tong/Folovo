@@ -1,8 +1,8 @@
 from __future__ import annotations
 
+import io
 import re
 import time
-import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from datetime import timedelta
 from typing import Any, Dict, List, Optional, Sequence
@@ -21,11 +21,6 @@ from .schema import make_source
 
 AIHOT_BASE = "https://aihot.news"
 RADAR_BASE = "https://news.learnprompt.pro/data"
-
-ATOM = "{http://www.w3.org/2005/Atom}"
-CONTENT = "{http://purl.org/rss/1.0/modules/content/}"
-DC = "{http://purl.org/dc/elements/1.1/}"
-
 
 @dataclass
 class SourceResult:
@@ -462,87 +457,54 @@ def fetch_radar(
     return result
 
 
-def _find_text(node: ET.Element, names: Sequence[str]) -> str:
-    for name in names:
-        child = node.find(name)
-        if child is not None:
-            if child.text:
-                return child.text
-            href = child.get("href")
-            if href:
-                return href
-    return ""
+def _feed_entries(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    return [{"title": row.get("title", ""), "link": row.get("link") or row.get("url", ""),
+             "summary": row.get("summary", ""),
+             "published": row.get("published") or row.get("published_at") or row.get("updated", ""),
+             "author": row.get("author", ""), "categories": row.get("categories", [])}
+            for row in rows]
 
 
 def parse_feed(text: str) -> List[Dict[str, Any]]:
+    from . import knowledge
+    shared = knowledge.shared_acquisition()
+    if shared is not None:
+        try:
+            return _feed_entries(shared.parse_feed(text)["items"])
+        except (ValueError, TypeError):
+            return []
     try:
         import feedparser  # type: ignore
-
         parsed = feedparser.parse(text)
-        if getattr(parsed, "entries", None):
-            rows = []
-            for entry in parsed.entries:
-                rows.append(
-                    {
-                        "title": entry.get("title", ""),
-                        "link": entry.get("link", ""),
-                        "summary": entry.get("summary", ""),
-                        "published": entry.get("published") or entry.get("updated", ""),
-                        "author": entry.get("author", ""),
-                        "categories": [tag.get("term", "") for tag in entry.get("tags", [])],
-                    }
-                )
-            return rows
-    except ImportError:
-        pass
-    except Exception:
-        pass
-    try:
-        root = ET.fromstring(text)
-    except ET.ParseError:
+        return _feed_entries(list(getattr(parsed, "entries", None) or []))
+    except (ImportError, ValueError, TypeError):
         return []
-    entries: List[Dict[str, Any]] = []
 
-    channel = root.find("channel")
-    if channel is not None:
-        for node in channel.findall("item"):
-            title = _find_text(node, ["title"])
-            link = _find_text(node, ["link", "guid"])
-            summary = _find_text(node, ["description", f"{CONTENT}encoded", "summary"])
-            published = _find_text(node, ["pubDate", f"{DC}date", "published", "updated"])
-            author = _find_text(node, ["author", f"{DC}creator"])
-            categories = [child.text or "" for child in node.findall("category")]
-            entries.append(
-                {
-                    "title": title,
-                    "link": link,
-                    "summary": summary,
-                    "published": published,
-                    "author": author,
-                    "categories": categories,
-                }
-            )
-        return entries
 
-    for node in root.findall(f"{ATOM}entry"):
-        title = _find_text(node, [f"{ATOM}title"])
-        link = _find_text(node, [f"{ATOM}link"])
-        summary = _find_text(node, [f"{ATOM}summary", f"{ATOM}content"])
-        published = _find_text(node, [f"{ATOM}published", f"{ATOM}updated"])
-        author_node = node.find(f"{ATOM}author")
-        author = _find_text(author_node, [f"{ATOM}name"]) if author_node is not None else ""
-        categories = [child.get("term", "") for child in node.findall(f"{ATOM}category")]
-        entries.append(
-            {
-                "title": title,
-                "link": link,
-                "summary": summary,
-                "published": published,
-                "author": author,
-                "categories": categories,
-            }
-        )
-    return entries
+class _CachedHTTPResponse(io.BytesIO):
+    def __init__(self, response):
+        super().__init__(response.body)
+        self.headers = response.headers
+        self._url = response.url
+
+    def geturl(self):
+        return self._url
+
+
+def _shared_feed(feed: Dict[str, Any]):
+    from . import knowledge
+    shared = knowledge.shared_acquisition()
+    if shared is None:
+        return None
+
+    def opener(_request, timeout):
+        response = fetch_cached(feed["url"], ttl_seconds=1800, timeout=timeout)
+        if response.status != 200:
+            raise ValueError("feed HTTP %s: %s" % (response.status, response.error or "failed"))
+        return _CachedHTTPResponse(response)
+
+    return shared.fetch_rss(feed["url"], access_basis="registered public RSS/Atom feed",
+                            source=feed["id"], opener=opener)
 
 
 def _feed_source(feed: Dict[str, Any]) -> Dict[str, Any]:
@@ -597,12 +559,20 @@ def fetch_rss(
 
     cutoff = now_utc() - timedelta(days=max(1, days))
     for feed in feed_list:
-        resp = fetch_cached(feed["url"], ttl_seconds=1800)
         result.requests += 1
-        if resp.status != 200:
-            result.warnings.append(f"{feed['name']} 失败：{resp.error or resp.status}")
+        try:
+            acquired = _shared_feed(feed)
+            if acquired is not None:
+                entries = _feed_entries(acquired["metadata"]["items"])
+            else:
+                resp = fetch_cached(feed["url"], ttl_seconds=1800)
+                if resp.status != 200:
+                    result.warnings.append(f"{feed['name']} 失败：{resp.error or resp.status}")
+                    continue
+                entries = parse_feed(resp.text())
+        except (OSError, ValueError) as exc:
+            result.warnings.append(f"{feed['name']} 失败：{exc}")
             continue
-        entries = parse_feed(resp.text())
         if not entries:
             result.warnings.append(f"{feed['name']} 没有解析出条目（可能不是 RSS/Atom）")
             continue

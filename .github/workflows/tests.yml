@@ -27,3 +27,20 @@ jobs:
         run: python -m unittest discover -s tests -v
       - name: MCP tools/list
         run: printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | python -m folovo.mcp
+
+  shared-consumer:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: roy-tong/ovo-lab
+          path: shared/ovo-lab
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Run consumer tests with the real shared layer (skips are failures)
+        env:
+          OVO_LAB_HOME: ${{ github.workspace }}/shared/ovo-lab
+          PYTHONPATH: ${{ github.workspace }}/shared/ovo-lab
+        run: python -m unittest discover -s tests -v

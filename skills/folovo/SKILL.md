@@ -10,11 +10,17 @@ Folovo 是 OVO Lab 产品线的内容生产产品，**用户在自己的 Agent �
 1. **内容工作流**（主）：开放输入 → Agent 引导 → 研究 → 证据 → 选题 → 大纲 → 用户确认 → 平台成稿。
 2. **关键词 sweep**（辅）：给关键词，跑一次多源采集，输出简报和 JSONL，写入 SQLite 时间序列。
 
-**任务驱动，不做定时任务。内容工作流有四道人的门：任务卡、选题、大纲、成稿。**
+**任务驱动，不做定时任务。完整文章有任务卡、选题、大纲、成稿四道人的门；已有原文的直接润色只确认任务与成稿，不制造中间候选。**
 
 ## 先调用 next
 
 每完成一步，先调用 `./scripts/folovo next <project> --json`（MCP `folovo_next`），按返回的 `next_tool` / `next_command` 继续。**不要硬编码流程。**
+
+## 已有材料与宿主委托
+
+- 宿主已经知道读者、平台或产品信息时，用 `context <project> --file context.json`（MCP `folovo_context`，直接传 `context` 对象），不要重复问已知答案。嵌套字段有白名单；目标变化会让受影响的旧稿和审查失效。
+- 宿主完成选题、大纲、成稿或平台改写时，用 `apply <project> <stage> --file response.json`（MCP `folovo_apply`，直接传 `response` 对象）。来源身份可写在 provenance；这不替代质量门。
+- 已有文章只要求润色时，创建 `intent=polish` 项目，确认任务后直接提交 `draft`。`next` 会进入 review，不强迫重新研究、选题和大纲；成稿批准仍由用户完成。
 
 ## 什么时候用
 
@@ -85,7 +91,7 @@ Folovo 是 OVO Lab 产品线的内容生产产品，**用户在自己的 Agent �
 
 离线/无模型时加 `--no-model`，会生成**骨架稿**并在草稿里标注；接入宿主模型或 API 后才生成完整长稿。
 
-`deck` 是导出后的可选动作，不是第五道门。它读已批准稿、已确认大纲、证据账本、coverage 和 review，生成五页 brief；找到 My Voice 的 `registry/render_deck.py` 才输出 `deck.html`，否则只写 `deck-brief.json` / `deck.md` 并明确报告 `renderer: missing`。自动 deck 是**结构草稿**，不是最终视觉；对外 BP、发布会或品牌材料，继续用 My Voice 的 Creative Direction、视觉参考和 4 页原型重做。不承诺 PPTX，不把静态 HTML 说成可编辑演示文件。
+`deck` 是导出后的可选动作，不是第五道门。结构草稿和专业版读取已批准稿及证据，由 My Voice 组件渲染。`--tier creative` 生成 `creative-plan.json`（业务目标、受众、事实、缺口与分镜按证据填好，概念、母题、艺术指导和 3–5 张视觉参考留 `pending_author`）与不含固定页的 `deck-brief.json`；宿主按 pending 字段写完后提交概念、视觉参考及自由 HTML 页面到 `deck ... --creative-file creative.json`（MCP `folovo_deck` 的 `creative` 对象），生成实际 `deck.html`，状态为 `pending_visual_qa`。数字必须能在材料中找到；功能成功不等于视觉验收。不承诺 PPTX，不把 HTML 说成可编辑演示文件。
 
 ## Agent 引导协议（必须遵守）
 

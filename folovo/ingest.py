@@ -76,33 +76,6 @@ def _meta(soup: Any, names: List[str]) -> str:
     return ""
 
 
-def _extract_with_trafilatura(html: str, url: str) -> Optional[Dict[str, Any]]:
-    try:
-        import trafilatura  # type: ignore
-    except ImportError:
-        return None
-    try:
-        text = trafilatura.extract(html, url=url, include_comments=False, include_tables=True, favor_recall=True)
-        if not text:
-            return None
-        meta = trafilatura.extract_metadata(html, default_url=url)
-        title = getattr(meta, "title", None) if meta else None
-        author = getattr(meta, "author", None) if meta else None
-        published = getattr(meta, "date", None) if meta else None
-        description = getattr(meta, "description", None) if meta else None
-        return {
-            "url": canonical_url(url),
-            "title": clean_text(title or seed_title(text, url), 200),
-            "summary": clean_text(description or text[:300], 500),
-            "text": text[:30000],
-            "author": clean_text(author, 120) if author else None,
-            "published_at": iso(parse_datetime(published)) if published else None,
-            "extract_backend": "trafilatura",
-        }
-    except Exception:
-        return None
-
-
 def _extract_html_with_bs4(html: str, url: str) -> Dict[str, Any]:
     from bs4 import BeautifulSoup  # type: ignore
 
@@ -219,8 +192,17 @@ def fetch_article(url: str, timeout: int = 20) -> Dict[str, Any]:
         article = _extract_pdf_bytes(resp.body, url)
     else:
         html = resp.text()
-        article = _extract_with_trafilatura(html, url)
-        if not article:
+        from . import knowledge
+        shared = knowledge.shared_documents()
+        if shared is not None:
+            parsed = shared.parse_web(html, source=url)
+            article = {
+                "url": canonical_url(url), "title": parsed.get("title") or seed_title(parsed["text"], url),
+                "summary": parsed["text"][:300], "text": parsed["text"][:30000],
+                "author": None, "published_at": None,
+                "extract_backend": parsed.get("backend") or "shared",
+            }
+        else:
             try:
                 article = _extract_html_with_bs4(html, url)
                 article["extract_backend"] = "bs4"
@@ -241,6 +223,18 @@ def read_file(path: str) -> Dict[str, Any]:
     if not file_path.exists():
         raise FileNotFoundError(path)
     suffix = file_path.suffix.lower()
+    from . import knowledge
+    shared = knowledge.shared_documents()
+    if shared is not None and suffix in (".pdf", ".doc", ".docx", ".ppt", ".pptx", ".xls", ".xlsx"):
+        parsed = shared.parse(file_path)
+        text = str(parsed.get("text") or "")
+        return {
+            "url": "", "title": parsed.get("title") or seed_title(text),
+            "summary": text[:300], "text": text[:50000], "author": None,
+            "published_at": None, "content_hash": "sha256:" + hashlib.sha256(text.encode("utf-8")).hexdigest(),
+            "parse_backend": parsed.get("backend") or "shared",
+            "document_metadata": parsed.get("metadata") or {},
+        }
     if suffix == ".pdf":
         return _extract_pdf_bytes(file_path.read_bytes(), str(file_path))
     if suffix == ".docx":
