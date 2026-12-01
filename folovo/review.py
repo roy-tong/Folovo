@@ -141,7 +141,8 @@ def _sentences(markdown: str) -> List[str]:
 
 def _polish_numbers(markdown: str, original: str) -> Dict[str, Any]:
     def counts(text):
-        return Counter((token["value"], token["unit"]) for token in _number_tokens(text))
+        prose = CITATION_RE.sub("", text or "")
+        return Counter((token["value"], token["unit"]) for token in _number_tokens(prose))
     expected = counts(original)
     actual = counts(markdown)
     issues = []
@@ -472,7 +473,6 @@ def _review_canonical(
     write_json(project_id, f"reviews/{review['id']}.json", review)
     draft["status"] = "review_passed" if verdict != "FAIL" else "needs_revision"
     write_json(project_id, f"drafts/{draft_id}.json", draft)
-    project = load_project(project_id)
     project["status"] = "review_passed" if verdict != "FAIL" else "draft_ready"
     save_project(project)
     conn = store.connect(None)

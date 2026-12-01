@@ -153,6 +153,15 @@ class ContentWorkflowTest(unittest.TestCase):
             server.shutdown()
             server.server_close()
 
+    def test_direct_polish_generates_from_original_without_outline(self) -> None:
+        project = projects.load_project(self.pid)
+        project["intent"] = "polish"
+        project["intake"] = {"status": "confirmed"}
+        projects.save_project(project)
+        result = generate.generate_draft(self.pid, platforms=["newsletter"], use_model=False)
+        self.assertIn("某公司发布会翻车", result["draft"]["markdown"])
+        self.assertEqual("polish", result["draft"]["mode"])
+
     def test_next_state_machine(self) -> None:
         step = agent.next_step(self.pid)
         self.assertEqual(step["stage"], "intake")
