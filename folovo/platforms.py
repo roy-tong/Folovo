@@ -220,7 +220,7 @@ def adapt_fallback(
     return body.strip() + "\n"
 
 
-def fit(markdown: str, platform: str) -> Dict[str, Any]:
+def fit(markdown: str, platform: str, intent: str = "") -> Dict[str, Any]:
     profiles = load_profiles()
     profile = profiles.get(platform) or profiles["wechat"]
     chars = len(re.sub(r"\s", "", markdown))
@@ -232,9 +232,9 @@ def fit(markdown: str, platform: str) -> Dict[str, Any]:
     thread_parts = len([p for p in re.split(r"\n---\n", markdown) if p.strip()])
     issues: List[str] = []
     warnings: List[str] = []
-    if chars < int(profile["min"] * 0.7):
+    if intent != "polish" and chars < int(profile["min"] * 0.7):
         issues.append(f"长度 {chars} 低于 {profile['name']} 下限 {profile['min']}")
-    elif chars > int(profile["max"]):
+    if chars > int(profile["max"]):
         issues.append(f"长度 {chars} 超过 {profile['name']} 上限 {profile['max']}")
     if profile.get("title_max") and len(title) > int(profile["title_max"]):
         warnings.append(f"标题 {len(title)} 字，超过 {profile['name']} 建议 {profile['title_max']}")
@@ -245,7 +245,7 @@ def fit(markdown: str, platform: str) -> Dict[str, Any]:
         issues.append(f"最长段落 {max_para} 字，超过 {profile['name']} 上限 {paragraph_max}")
     if platform == "x" and thread_parts < 3:
         warnings.append(f"thread 只有 {thread_parts} 段，建议 5–12 段")
-    if platform in ("wechat", "zhihu", "blog") and citations == 0:
+    if intent != "polish" and platform in ("wechat", "zhihu", "blog") and citations == 0:
         issues.append(f"{profile['name']} 缺少行内引用")
     verdict = "FAIL" if issues else ("PASS_WITH_GAP" if warnings else "PASS")
     return {

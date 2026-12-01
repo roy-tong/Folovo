@@ -6,9 +6,11 @@ import os
 import re
 import subprocess
 import sys
+from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from . import creative as creative_mod
 from . import knowledge, platforms, projects, review as review_mod, routing
 from .normalize import clean_text, iso, now_utc
 from .projects import load_project, project_dir, read_json, read_jsonl
@@ -25,7 +27,7 @@ DECK_TIERS = (DRAFT_TIER, "professional", "creative")
 # 创意版的验收标准：没有这些就不许自称 creative。
 CREATIVE_ACCEPTANCE = (
     "概念一句话：这套视觉要让人记住什么，且必须能被证据支持",
-    "视觉参考至少 2 张，并写明取用其中哪一部分",
+    "视觉参考 3–5 张（My Voice contract §3 的边界），并写明取用其中哪一部分",
     "先出 Hero / 证据 / 论证 / 收尾 四页原型，评审通过后再铺全篇",
     "设计令牌与图形母题写进 deck-brief 的 creative 块，换机器也能复现",
     "产品负责人签核后才算创意版；签核前状态是 pending_human_signoff",
@@ -89,7 +91,13 @@ def _discover_direction() -> Dict[str, Any]:
     if not available.get("creative_direction"):
         return {"available": False, "home": home,
                 "reason": "找到 My Voice，但没有 creative_direction 模块"}
-    return {"available": True, "home": home, "design_system": design_system(home)}
+    instructions = ""
+    loader = getattr(module, "load_module", None)
+    if callable(loader):
+        instructions = loader("creative_direction")
+    return {"available": True, "home": home, "design_system": design_system(home),
+            "module": (found.get("modules") or {}).get("creative_direction") or {},
+            "instructions": instructions}
 
 
 def creative_direction() -> Dict[str, Any]:
@@ -508,10 +516,39 @@ def build_brief(
     if creative_unavailable:
         creative_block["creative_unavailable"] = creative_unavailable
     if tier_state == "creative":
+        # 创意规划从这一版专业页序与证据账本推出来：能填的填来源，填不了的列进 pending。
+        # 页序本身不改，创意档仍然把自由页面交给宿主设计。
+        plan = creative_mod.build_plan(
+            home=str(direction.get("home") or ""),
+            module=direction.get("module") or {},
+            business_goal=project.get("title") or title,
+            audience=project.get("audience") or "",
+            facts=facts,
+            gaps=gaps,
+            slides=slides,
+            outline=outline,
+            closing_statement=closing_statement,
+        )
         creative_block["design_system"] = direction.get("design_system") or {}
         creative_block["acceptance"] = list(CREATIVE_ACCEPTANCE)
         creative_block["review"] = {"status": "pending_human_signoff",
                                     "criteria": list(CREATIVE_ACCEPTANCE)}
+        creative_block["status"] = "awaiting_host_design"
+        creative_block["module"] = direction.get("module") or {}
+        creative_block["instructions"] = direction.get("instructions") or ""
+        creative_block["plan"] = plan
+        creative_block["pending"] = list(plan.get("pending") or [])
+        slides = []
+    material = {
+        "goal": project.get("title") or title,
+        "audience": project.get("audience") or "",
+        "platform": platform,
+        "draft": markdown,
+        "outline": outline,
+        "facts": facts,
+        "evidence": items,
+        "coverage": coverage,
+    }
     return {
         "schema": BRIEF_SCHEMA,
         "id": f"folovo-{project_id}-{draft_id}",
@@ -524,6 +561,7 @@ def build_brief(
         "source_note": "Folovo 证据稿 · 发布前复核",
         "platform": platform,
         "creative": creative_block,
+        "material": material,
         "source": {
             "project_id": project_id,
             "draft_id": draft_id,
@@ -676,6 +714,128 @@ def _note_render(renderer: str, ok: bool, error: str) -> None:
                           detail=renderer)
 
 
+class _VisibleText(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__()
+        self.parts: List[str] = []
+        self.skip = 0
+
+    def handle_starttag(self, tag, attrs):
+        if tag.lower() in ("style", "script"):
+            self.skip += 1
+
+    def handle_endtag(self, tag):
+        if tag.lower() in ("style", "script") and self.skip:
+            self.skip -= 1
+
+    def handle_data(self, data):
+        if not self.skip and str(data).strip():
+            self.parts.append(str(data).strip())
+
+
+def _creative_text(slides: List[Dict[str, Any]]) -> str:
+    parser = _VisibleText()
+    for slide in slides:
+        parser.feed(str(slide.get("html") or ""))
+    return "\n".join(parser.parts)
+
+
+def apply_creative(project_id: str, draft_id: str, response: Dict[str, Any],
+                   *, out: str = "") -> Dict[str, Any]:
+    """Render a host-designed creative deck without prescribing its pages."""
+    brief = build_brief(project_id, draft_id, tier="creative")
+    if (brief.get("creative") or {}).get("status") != "awaiting_host_design":
+        reason = (brief.get("creative") or {}).get("creative_unavailable") or "Creative Direction unavailable"
+        raise ValueError(reason)
+    plan = (brief.get("creative") or {}).get("plan") or {}
+    checked = creative_mod.check_response(plan, response)
+    concept = checked["concept"]
+    references = checked["visual_references"]
+    slides = response.get("slides") or []
+    source_text = json.dumps(brief.get("material") or {}, ensure_ascii=False)
+    allowed_numbers = set(re.findall(r"\d+(?:\.\d+)?%?", source_text))
+    visible = _creative_text(slides)
+    unsupported = sorted(set(re.findall(r"\d+(?:\.\d+)?%?", visible)) - allowed_numbers)
+    if unsupported:
+        raise ValueError("creative deck contains numbers absent from source material: %s" %
+                         ", ".join(unsupported))
+    package = Path(out).expanduser() if out else project_dir(project_id) / "exports" / f"deck-{draft_id}"
+    package.mkdir(parents=True, exist_ok=True)
+    brief_path = package / "deck-brief.json"
+    brief_path.write_text(json.dumps(brief, ensure_ascii=False, indent=2), encoding="utf-8")
+    # 创意规划随稿件一起留档：谁按哪版模块、哪些字段是宿主写的、哪些仍然空着。
+    plan_path = package / "creative-plan.json"
+    plan_path.write_text(json.dumps(plan, ensure_ascii=False, indent=2), encoding="utf-8")
+    plan_digest = "sha256:" + hashlib.sha256(
+        json.dumps(plan, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()[:16]
+    qa = dict(plan.get("visual_qa_contract") or {})
+    mechanical = [dict(row) for row in qa.get("mechanical") or []]
+    for row in mechanical:
+        if row.get("check") == "numbers_traceable":
+            row["status"] = "passed"  # 只代表数字都能回到材料里，不代表来源真实
+    qa["mechanical"] = mechanical
+    direction = {"concept": concept, "visual_references": references,
+                 "slides": [{"title": str(slide.get("title") or ""),
+                             "mode": str(slide.get("mode") or "Custom")} for slide in slides],
+                 "contract": checked.get("filled") or {},
+                 "open_fields": checked.get("open_fields") or [],
+                 "visual_qa_contract": qa,
+                 "plan": {"path": str(plan_path), "digest": plan_digest,
+                          "module_version": (plan.get("module") or {}).get("version")},
+                 "status": "pending_visual_qa"}
+    (package / "creative-direction.json").write_text(
+        json.dumps(direction, ensure_ascii=False, indent=2), encoding="utf-8")
+    css = str(response.get("css") or "")
+    sections = "\n".join(
+        '<section class="slide" aria-label="%s">%s</section>' %
+        (str(slide.get("title") or "Slide %d" % index).replace('"', "&quot;"), slide["html"])
+        for index, slide in enumerate(slides, start=1))
+    html = """<!doctype html><html lang="zh"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>%s</title>
+<style>html,body{margin:0;background:#111;color:#fff}body{font-family:system-ui,sans-serif}.slide{box-sizing:border-box;min-height:100vh;padding:5vw;overflow:hidden;position:relative}%s</style>
+</head><body>%s</body></html>""" % (brief.get("title") or "Folovo Creative Deck", css, sections)
+    html_path = package / "deck.html"
+    html_path.write_text(html, encoding="utf-8")
+    notes_path = package / "deck.md"
+    notes_path.write_text("\n".join(["# %s" % (brief.get("title") or "Creative Deck"), "",
+                                     concept, ""] + ["## %s" % (slide.get("title") or "Slide")
+                                      for slide in slides]) + "\n", encoding="utf-8")
+    manifest = {
+        "schema": DECK_SCHEMA, "project_id": project_id, "draft_id": draft_id,
+        "slide_count": len(slides), "components": [],
+        "source": brief.get("source"), "creative": {
+            "design_tier": "creative", "status": "pending_visual_qa",
+            "concept": concept, "review": {"status": "pending_human_signoff"},
+            "plan": str(plan_path), "plan_digest": plan_digest,
+            "module_version": (plan.get("module") or {}).get("version"),
+            "open_fields": checked.get("open_fields") or [],
+        },
+        "brief": str(brief_path), "plan": str(plan_path),
+        "notes": str(notes_path), "html": str(html_path),
+        "renderer": "host", "generated_at": iso(now_utc()),
+        "boundary": "宿主已生成实际 HTML；视觉质量、事实复核和负责人签核仍是独立验收",
+    }
+    manifest_path = package / "manifest.json"
+    manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+    project = load_project(project_id)
+    project["last_deck"] = {"html": str(html_path), "brief": str(brief_path),
+                            "manifest": str(manifest_path), "plan": str(plan_path),
+                            "slide_count": len(slides),
+                            "renderer": "host", "creative_status": "pending_visual_qa",
+                            "generated_at": manifest["generated_at"]}
+    projects.save_project(project)
+    projects.record_event(project_id, "creative_deck_submitted",
+                          {"draft_id": draft_id, "slides": len(slides),
+                           "html": str(html_path), "status": "pending_visual_qa"})
+    return {"ok": True, "project_id": project_id, "draft_id": draft_id,
+            "package": str(package), "brief": str(brief_path), "notes": str(notes_path),
+            "html": str(html_path), "manifest": str(manifest_path), "plan": str(plan_path),
+            "renderer": "host", "slides": len(slides), "design_tier": "creative",
+            "creative_status": "pending_visual_qa", "visual_qa": "required",
+            "open_fields": checked.get("open_fields") or [],
+            "boundary": manifest["boundary"]}
+
+
 def export_deck(
     project_id: str,
     draft_id: str = "D1",
@@ -684,7 +844,10 @@ def export_deck(
     theme: str = "",
     render: bool = True,
     tier: str = "",
+    creative: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
+    if creative is not None:
+        return apply_creative(project_id, draft_id, creative, out=out)
     brief = build_brief(project_id, draft_id, theme=theme or "executive-editorial",
                         platform=platform, tier=tier)
     package = Path(out).expanduser() if out else project_dir(project_id) / "exports" / f"deck-{draft_id}"
@@ -714,7 +877,21 @@ def export_deck(
         # 这次导出按哪一版平台口径生成：知识包升级后可复现当时的判断依据。
         "knowledge": platforms.knowledge_source(),
     }
-    if render:
+    if render and (brief.get("creative") or {}).get("status") == "awaiting_host_design":
+        # 创意规划先落盘：宿主拿到的是「哪些字段已按证据填好、哪些还得自己写」，
+        # 不是一句「等设计」。
+        plan = (brief.get("creative") or {}).get("plan") or {}
+        plan_path = package / "creative-plan.json"
+        plan_path.write_text(json.dumps(plan, ensure_ascii=False, indent=2), encoding="utf-8")
+        result["plan"] = str(plan_path)
+        result["open_fields"] = list(plan.get("pending") or [])
+        result["ok"] = False
+        result["renderer"] = "host_required"
+        result["hint"] = (
+            "创意版需要宿主按 creative-plan.json 的 pending 字段写概念、母题和视觉参考，"
+            "再提交自由页面；不自动套固定模板"
+        )
+    elif render:
         home = myvoice_home()
         if not home:
             result["renderer"] = "missing"

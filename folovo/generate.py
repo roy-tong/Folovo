@@ -5,7 +5,7 @@ import json
 import re
 from typing import Any, Dict, List, Optional
 
-from . import models, projects, research, store
+from . import models, projects, research, routing, store
 from .normalize import clean_text, iso, now_utc
 from .platforms import adapt_fallback, fit, load_profiles, title_of
 from .projects import (
@@ -599,6 +599,8 @@ def _apply_response(project_id: str, stage: str, response: Dict[str, Any]) -> Di
         save_project(project)
         return outline
     if stage == "draft":
+        if not str(response.get("markdown") or "").strip():
+            raise ValueError("draft response needs non-empty markdown")
         context = load_context(project_id)
         outline = read_json(project_id, "outlines/O1.json", {})
         draft = {
@@ -640,6 +642,19 @@ def _apply_response(project_id: str, stage: str, response: Dict[str, Any]) -> Di
         write_json(project_id, "platforms.json", {"selected": platforms_list, "variants": {v["platform"]: v["id"] for v in variants}})
         project = load_project(project_id)
         project["status"] = "draft_ready"
+        plan = routing.for_project(project)
+        completed = {
+            "research": bool(context["items"]),
+            "topics": bool(context["topics"]),
+            "outline": bool(outline),
+        }
+        skipped = [name for name in ("research", "topics", "outline")
+                   if name in (plan.get("optional_stages") or []) and not completed[name]]
+        project["open_path"] = {
+            "mode": "host_direct", "skipped_stages": skipped,
+            "recorded_at": iso(now_utc()),
+            "boundary": "只跳过当前意图声明为可选且没有已有产出的阶段；质量门与人工批准不变",
+        }
         save_project(project)
         return draft
     if stage == "platform_adapt":

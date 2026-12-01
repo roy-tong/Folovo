@@ -21,9 +21,8 @@ SERVER_INSTRUCTIONS = (
     "mixed Chinese/English), Chinese and English RSS feeds, arXiv, and Hacker News. "
     "The tool normalizes items, deduplicates near-identical titles, ranks by keyword "
     "relevance and freshness, and writes a Markdown brief plus items.jsonl. "
-    "Agent-native control: after every user action call folovo_next and follow its next_tool/next_command; do not hardcode the workflow. Content workflow: folovo_start -> folovo_intake/folovo_answer -> folovo_task_card -> "
-    "folovo_research -> folovo_topics -> folovo_select_topic -> folovo_outline -> "
-    "folovo_confirm_outline -> folovo_draft -> folovo_review -> folovo_approve -> folovo_export -> folovo_deck (optional; requires My Voice). "
+    "Agent-native control: after every user action call folovo_next and follow its next_tool/next_command; do not hardcode the workflow. Use folovo_context for known task context and folovo_apply for host-produced semantic stages. Existing sufficient material may enter directly at the needed stage; polish skips research/topics/outline. "
+    "The full article workflow remains folovo_start -> intake/task confirmation -> research -> topics -> outline -> draft -> review -> approve -> export; folovo_deck is optional. Creative deck input is a host-designed free-form response, not fixed component pages. "
     "Human gates are mandatory: never auto-select a topic, auto-confirm an outline, or auto-approve a draft. "
     "Ask at most 3 questions per turn, explain why, offer defaults/examples, and record assumptions. For discovery, prefer host-agent search: call folovo_search_plan, use the host's WebSearch/WebFetch, then folovo_add_sources; a paid search API is only a headless fallback. "
     "Platform variants may change structure/length/tone but never facts, numbers or quotes. "
@@ -113,9 +112,27 @@ TOOLS: List[Dict[str, Any]] = [
                 "platform": {"type": "string"},
                 "audience": {"type": "string"},
                 "length": {"type": "integer"},
+                "intent": {"type": "string", "description": "polish/take/news/article/report/deck"},
+                "context": {"type": "object", "description": "bounded host context"},
                 "defaults": {"type": "boolean", "default": False}
             },
         },
+    },
+    {
+        "name": "folovo_context",
+        "description": "Apply bounded task-scoped host context. Only registered fields are accepted; affected downstream outputs are invalidated.",
+        "inputSchema": {"type": "object", "properties": {
+            "project": {"type": "string"}, "context": {"type": "object"}},
+            "required": ["project", "context"]},
+    },
+    {
+        "name": "folovo_apply",
+        "description": "Submit a host-generated semantic result for seed_analyze, topics, outline, draft or platform_adapt; normal validation and human gates still apply.",
+        "inputSchema": {"type": "object", "properties": {
+            "project": {"type": "string"},
+            "stage": {"type": "string", "enum": ["seed_analyze", "topics", "outline", "draft", "platform_adapt"]},
+            "response": {"type": "object"}, "provenance": {"type": "object"}},
+            "required": ["project", "stage", "response"]},
     },
     {
         "name": "folovo_next",
@@ -288,7 +305,9 @@ TOOLS: List[Dict[str, Any]] = [
                 "platform": {"type": "string"},
                 "out": {"type": "string"},
                 "theme": {"type": "string"},
-                "render": {"type": "boolean", "default": True}
+                "render": {"type": "boolean", "default": True},
+                "tier": {"type": "string", "enum": ["structural-draft", "professional", "creative"]},
+                "creative": {"type": "object", "description": "host creative direction and free-form slides"}
             },
             "required": ["project"],
         },
@@ -410,6 +429,8 @@ def _call_tool(name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
             audience=arguments.get("audience") or None,
             length=arguments.get("length") or None,
             urls=urls, seed_article=seed_article,
+            intent=arguments.get("intent") or None,
+            host_context=arguments.get("context") or None,
         )
         if arguments.get("defaults"):
             project = intake.apply_defaults(project["id"])
@@ -417,6 +438,18 @@ def _call_tool(name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
             project = projects.load_project(project["id"])
         payload = {"project": project, "questions": intake.next_questions(project), "task_card": intake.build_task_card(project)}
         return _tool_result(json.dumps(payload, ensure_ascii=False, indent=2))
+
+    if name == "folovo_context":
+        from . import host_context
+        result = host_context.apply_to_project(
+            str(arguments["project"]), arguments.get("context") or {})
+        return _tool_result(json.dumps(result, ensure_ascii=False, indent=2))
+
+    if name == "folovo_apply":
+        result = generate.apply_response(
+            str(arguments["project"]), str(arguments["stage"]),
+            arguments.get("response") or {}, provenance=arguments.get("provenance") or {})
+        return _tool_result(json.dumps(result, ensure_ascii=False, indent=2))
 
     if name == "folovo_next":
         return _tool_result(json.dumps(agent.next_step(str(arguments["project"])), ensure_ascii=False, indent=2))
@@ -522,6 +555,8 @@ def _call_tool(name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
             out=str(arguments.get("out", "") or ""),
             theme=str(arguments.get("theme", "") or ""),
             render=bool(arguments.get("render", True)),
+            tier=str(arguments.get("tier", "") or ""),
+            creative=arguments.get("creative"),
         )
         return _tool_result(json.dumps(result, ensure_ascii=False, indent=2)[:18000], is_error=not result.get("ok"))
 
