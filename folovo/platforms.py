@@ -200,13 +200,7 @@ def adapt_fallback(
             lines.append("")
         body = "\n".join(lines)
     elif platform == "newsletter":
-        sections = _sections(markdown)
-        summary = _strip_citations(sections[1] if len(sections) > 1 else markdown)[:260]
-        items = []
-        for part in sections[1:6]:
-            first = part.splitlines()[0].replace("## ", "").strip()
-            items.append(f"- **{first}**：{_strip_citations(part.splitlines()[1] if len(part.splitlines()) > 1 else '')[:120]}")
-        body = f"# {title}\n\n{summary}\n\n" + "\n".join(items) + "\n" + _citation_list(markdown, evidence_map)
+        body = markdown
     elif platform == "blog":
         body = markdown
         if "> " not in body[:200]:

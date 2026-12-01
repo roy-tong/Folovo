@@ -201,7 +201,7 @@ def _next_step(project_id: str) -> Dict[str, Any]:
         }
 
     items = read_jsonl(project_id, "items.jsonl")
-    if not items:
+    if project.get("intent") != "polish" and not items:
         return {
             "stage": "research",
             "project_id": project_id,
@@ -212,7 +212,7 @@ def _next_step(project_id: str) -> Dict[str, Any]:
         }
 
     topics = read_json(project_id, "topics.json", [])
-    if not topics:
+    if project.get("intent") != "polish" and not topics:
         evidence_gate = research.gate(project_id)
         if evidence_gate["blocked"]:
             return {
@@ -245,7 +245,7 @@ def _next_step(project_id: str) -> Dict[str, Any]:
         return step
 
     selected = project.get("selected_topic_id")
-    if not selected:
+    if project.get("intent") != "polish" and not selected:
         return {
             "stage": "select_topic",
             "project_id": project_id,
@@ -257,7 +257,7 @@ def _next_step(project_id: str) -> Dict[str, Any]:
         }
 
     outline = read_json(project_id, "outlines/O1.json", {})
-    if not outline:
+    if project.get("intent") != "polish" and not outline:
         return {
             "stage": "outline",
             "project_id": project_id,
@@ -266,7 +266,7 @@ def _next_step(project_id: str) -> Dict[str, Any]:
             "message": "按选中的选题生成大纲，展示每节证据和字数。",
             "next_command": f"folovo outline {project_id}",
         }
-    if outline.get("status") != "confirmed":
+    if project.get("intent") != "polish" and outline.get("status") != "confirmed":
         return {
             "stage": "confirm_outline",
             "project_id": project_id,
