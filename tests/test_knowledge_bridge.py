@@ -61,6 +61,15 @@ class KnowledgeBridgeTest(unittest.TestCase):
                                  if item["source"]["id"] == "rss:custom-1"]))
         run.assert_called_once()
 
+    def test_old_shared_acquisition_falls_back_without_crashing(self) -> None:
+        old = mock.Mock(spec=[])
+        xml = "<rss><channel><item><title>Compatible feed</title><link>https://example.com/a</link></item></channel></rss>"
+        with mock.patch.object(knowledge, "shared_acquisition", return_value=old):
+            rows = sources.parse_feed(xml)
+            got = sources._shared_feed({"id": "old", "url": "https://example.com/feed"})
+        self.assertEqual("Compatible feed", rows[0]["title"])
+        self.assertIsNone(got)
+
     def test_shared_pack_supplies_editorial_profiles(self) -> None:
         module = knowledge.shared_platforms()
         if module is None:
