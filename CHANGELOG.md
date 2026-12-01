@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.11.0 — 2026-12-01
+
+### Added
+
+- **Open host workflow.** Sufficient existing material can enter directly at the needed capability. Polish projects accept a host draft and route to review instead of repeating research, topics and outline. MCP now exposes `folovo_context` and `folovo_apply` alongside the CLI.
+- **Creative Direction production.** Creative export produces a sourced planning contract and accepts host-designed free-form pages through `--creative-file` or MCP, generating actual HTML while preserving pending visual QA and human signoff.
+- **Shared runtime consumption.** Document parsing, web/RSS acquisition and compiled platform policy are consumed through the optional OVO Lab runtime; local fallbacks remain explicit.
+
+### Fixed
+
+- Host context accepts only registered nested fields and invalidates only affected downstream artifacts when the audience, platform or other task inputs change.
+- Polish review no longer imposes research coverage, article minimum length or citation requirements. Numbers are reconciled against the original text; added, removed or changed numeric counts fail. Maximum platform length and human approval remain.
+
+### Verification
+
+- 91 tests pass. A fresh Codex session reaches PASS/approve after the quality-gate fix; a three-page synthetic HTML deck was browser-checked. These are functional fixtures, not customer adoption or accepted commercial work.
+
 ## 0.10.0 — 2026-12-01
 
 ### Added

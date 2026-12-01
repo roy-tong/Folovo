@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from collections import Counter
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -138,7 +139,21 @@ def _sentences(markdown: str) -> List[str]:
     return [s.strip() for s in re.split(r"(?<=[。！？!?])\s*", text) if s.strip()]
 
 
-def _check_markdown(markdown: str, evidence: Dict[str, Dict[str, Any]]) -> Dict[str, Any]:
+def _polish_numbers(markdown: str, original: str) -> Dict[str, Any]:
+    def counts(text):
+        return Counter((token["value"], token["unit"]) for token in _number_tokens(text))
+    expected = counts(original)
+    actual = counts(markdown)
+    issues = []
+    for value, unit in sorted(set(expected) | set(actual)):
+        if expected[(value, unit)] != actual[(value, unit)]:
+            issues.append("数字 %s%s：原文 %d 次，润色稿 %d 次" % (
+                value, unit, expected[(value, unit)], actual[(value, unit)]))
+    return {"checked": sum(actual.values()), "issues": issues}
+
+
+def _check_markdown(markdown: str, evidence: Dict[str, Dict[str, Any]],
+                    original_text: str = "") -> Dict[str, Any]:
     cited = CITATION_RE.findall(markdown)
     missing = sorted({eid for eid in cited if eid not in evidence})
     unsupported: List[str] = []
@@ -167,6 +182,12 @@ def _check_markdown(markdown: str, evidence: Dict[str, Dict[str, Any]]) -> Dict[
                     year_issues.append(f"{'、'.join(sorted(set(ids)))} 中未找到年份 {year}：{sentence[:80]}")
         if any(word in sentence for word in RISK_WORDS):
             risk_flags.append(sentence[:160])
+    if original_text:
+        polished = _polish_numbers(markdown, original_text)
+        unsupported = []
+        number_checked = polished["checked"]
+        number_issues = polished["issues"]
+        year_issues = []
     return {
         "cited": cited,
         "missing": missing,
@@ -248,8 +269,11 @@ def _review_variant(
     draft_id = variant.get("id") or ""
     markdown = variant.get("markdown") or ""
     platform = variant.get("platform") or ""
-    checks = _check_markdown(markdown, evidence)
-    fit_result = dict(fit(markdown, platform))
+    project = load_project(project_id)
+    polish = project.get("intent") == "polish"
+    original = str((project.get("seed") or {}).get("text") or "") if polish else ""
+    checks = _check_markdown(markdown, evidence, original_text=original)
+    fit_result = dict(fit(markdown, platform, intent="polish" if polish else ""))
     if skeleton:
         fit_result["warnings"] = list(fit_result.get("warnings", [])) + list(fit_result.get("issues", []))
         fit_result["issues"] = []
@@ -319,7 +343,10 @@ def _review_canonical(
     draft_id: str,
 ) -> Dict[str, Any]:
     markdown = draft.get("markdown", "")
-    checks = _check_markdown(markdown, evidence)
+    project = load_project(project_id)
+    polish = project.get("intent") == "polish"
+    original = str((project.get("seed") or {}).get("text") or "") if polish else ""
+    checks = _check_markdown(markdown, evidence, original_text=original)
     groups = _source_groups(evidence, checks["cited"])
     source_diversity = len(groups)
     domains = {_domain_key((evidence.get(eid) or {}).get("url") or "") for eid in checks["cited"]}
@@ -331,7 +358,8 @@ def _review_canonical(
     skeleton = draft.get("mode") == "skeleton"
     variant_platforms = {variant.get("platform") for variant in (draft.get("variants") or [])}
     if (draft.get("platform") or "wechat") not in variant_platforms:
-        canonical_fit = fit(markdown, draft.get("platform") or "wechat")
+        canonical_fit = fit(markdown, draft.get("platform") or "wechat",
+                            intent="polish" if polish else "")
         canonical_fit["draft_id"] = draft_id
         platform_results.append(canonical_fit)
         if canonical_fit["verdict"] == "FAIL":
@@ -372,8 +400,10 @@ def _review_canonical(
     if checks["unsupported"]:
         issues.append({"level": "warn", "message": f"{len(checks['unsupported'])} 句事实/数字缺少引用"})
     if checks["number_issues"]:
-        issues.append({"level": "warn", "message": f"{len(checks['number_issues'])} 个数字未在证据中找到"})
-    if source_diversity < 2:
+        issues.append({"level": "fail" if polish else "warn",
+                       "message": (f"{len(checks['number_issues'])} 个数字与原文不一致" if polish else
+                                   f"{len(checks['number_issues'])} 个数字未在证据中找到")})
+    if source_diversity < 2 and not polish:
         issues.append(
             {
                 "level": "fail",
@@ -400,9 +430,10 @@ def _review_canonical(
                 }
             )
 
-    fail = bool(checks["missing"]) or source_diversity < 2 or not platform_ok
+    fail = (bool(checks["missing"]) or (source_diversity < 2 and not polish)
+            or (polish and bool(checks["number_issues"])) or not platform_ok)
     warn = bool(
-        checks["unsupported"]
+        (checks["unsupported"] and not polish)
         or checks["number_issues"]
         or checks["year_issues"]
         or official_mismatches
@@ -417,6 +448,7 @@ def _review_canonical(
         "reviewed_at": iso(now_utc()),
         "checks": {
             "citation_integrity": "fail" if checks["missing"] else "pass",
+            "research_gate": "not_applicable_polish" if polish else "required",
             "cited_evidence": len(set(checks["cited"])),
             "unsupported_claims": len(checks["unsupported"]),
             "number_checked": checks["number_checked"],
