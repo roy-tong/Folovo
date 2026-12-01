@@ -3,6 +3,7 @@ from __future__ import annotations
 import io
 import re
 import time
+import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from datetime import timedelta
 from typing import Any, Dict, List, Optional, Sequence
@@ -465,6 +466,27 @@ def _feed_entries(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
             for row in rows]
 
 
+def _stdlib_feed(text: str) -> List[Dict[str, Any]]:
+    def local(tag):
+        return str(tag).rsplit("}", 1)[-1].lower()
+    def value(node, names):
+        for child in list(node):
+            if local(child.tag) in names:
+                return "".join(child.itertext()).strip() or str(child.get("href") or "")
+        return ""
+    try:
+        root = ET.fromstring(text)
+        nodes = [node for node in root.iter() if local(node.tag) in ("item", "entry")]
+    except ET.ParseError:
+        return []
+    return _feed_entries([{"title": value(node, ("title",)),
+                           "url": value(node, ("link", "guid", "id")),
+                           "summary": value(node, ("description", "summary", "content")),
+                           "published": value(node, ("pubdate", "published", "updated", "date")),
+                           "author": value(node, ("author", "creator"))}
+                          for node in nodes])
+
+
 def parse_feed(text: str) -> List[Dict[str, Any]]:
     from . import knowledge
     shared = knowledge.shared_acquisition()
@@ -478,7 +500,7 @@ def parse_feed(text: str) -> List[Dict[str, Any]]:
         parsed = feedparser.parse(text)
         return _feed_entries(list(getattr(parsed, "entries", None) or []))
     except (ImportError, ValueError, TypeError):
-        return []
+        return _stdlib_feed(text)
 
 
 class _CachedHTTPResponse(io.BytesIO):

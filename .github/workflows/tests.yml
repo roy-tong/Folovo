@@ -37,6 +37,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+      - name: Verify the shared runtime exposes the consumed acquisition capabilities
+        env:
+          OVO_LAB_HOME: /tmp/ovo-lab
+          PYTHONPATH: /tmp/ovo-lab
+        run: python -c 'from ovo_content import acquisition; assert callable(acquisition.fetch_rss); assert callable(acquisition.parse_feed)'
       - name: Run consumer tests with the real shared layer (skips are failures)
         env:
           OVO_LAB_HOME: /tmp/ovo-lab
