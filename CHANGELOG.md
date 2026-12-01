@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.10.0 — 2026-12-01
+
+### Added
+
+- **Intent routing.** `routing.py` classifies polish / opinion / hot-take / deep article / report / BP and sets the minimum workflow tier; an explicit `--intent` overrides the tier, and every tier still runs the same quality gates.
+- **Host context and host submissions.** `host_context.py` and `folovo context` apply task-scoped host context without re-asking; `folovo apply --host/--model/--session` records submission provenance and a payload hash.
+- **Open host actions.** `agent.next_step()` keeps `next_tool`/`next_command` and adds `recommended_actions` (host_reasoning / host_search), `optional_actions`, `required_user_decisions` and `acceptance`.
+- **Shared knowledge bridge and capability log.** `knowledge.py` reads the ovo_content platform pack when available and records fallback; `capability_log.py` writes `ovo.capability-usage/1` records.
+
+### Changed
+
+- Deck export uses an approved platform variant when present, catches renderer timeout, records renderer identity and keeps the structural-draft boundary.
+- Xiaohongshu adaptation uses the profile max (900), not a hardcoded 700.
+
 ## 0.9.0 — 2026-11-30
 
 - Added an optional deck output for approved drafts: `folovo deck <project> [draft_id]` builds a five-page deck brief from the project title, selected topic, confirmed outline, evidence ledger, coverage gaps and review verdict, then calls My Voice's `registry/render_deck.py` to produce a self-contained static HTML deck and speaker notes.

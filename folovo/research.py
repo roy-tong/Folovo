@@ -6,7 +6,7 @@ import re
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
 
-from . import store
+from . import routing, store
 from .dedup import cluster_items, dedupe
 from .ingest import fetch_article, seed_entities, seed_queries
 from .normalize import canonical_url, clean_text, iso, now_utc, parse_datetime
@@ -357,12 +357,16 @@ def gate(project_id: str) -> Dict[str, Any]:
     external_items = max(0, int(cov.get("items", 0)) - int(cov.get("seed_sources", 0)))
     independent = int(cov.get("independent_sources", 0))
     official = int(cov.get("official_sources", 0))
+    # 下限按生产意图取：润色/热点不该被深度文章的门槛卡死，报告该更严。
+    limits = routing.thresholds(project)
     blockers: List[str] = []
-    if external_items < GATE_MIN_EXTERNAL_ITEMS:
-        blockers.append(f"外部证据只有 {external_items} 条，至少需要 {GATE_MIN_EXTERNAL_ITEMS} 条（不含用户输入）")
-    if independent < GATE_MIN_INDEPENDENT_SOURCES:
-        blockers.append(f"独立来源只有 {independent} 个，至少需要 {GATE_MIN_INDEPENDENT_SOURCES} 个")
-    if project.get("seed_type") in OFFICIAL_REQUIRED_TYPES and official == 0:
+    if external_items < limits["min_external_items"]:
+        blockers.append(
+            f"外部证据只有 {external_items} 条，至少需要 {limits['min_external_items']} 条（不含用户输入）")
+    if independent < limits["min_independent_sources"]:
+        blockers.append(
+            f"独立来源只有 {independent} 个，至少需要 {limits['min_independent_sources']} 个")
+    if limits["official_required"] and official == 0:
         blockers.append("缺少官方/一手来源（公司/产品/事件类题材需要）")
     accepted = project.get("accepted_gaps") or {}
     accepted_valid = False
@@ -379,6 +383,8 @@ def gate(project_id: str) -> Dict[str, Any]:
     return {
         "project_id": project_id,
         "seed_type": project.get("seed_type"),
+        "intent": limits["intent"],
+        "thresholds": limits,
         "external_items": external_items,
         "independent_sources": independent,
         "official_sources": official,

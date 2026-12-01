@@ -1,0 +1,239 @@
+"""Optional bridge to the shared ``ovo_content`` platform knowledge pack.
+
+Folovo stays installable on its own: nothing here is a hard dependency. When the
+shared package is importable — installed as ``ovo-lab``, pointed at by
+``OVO_LAB_HOME``, or found as a sibling checkout — platform profiles are built
+from the versioned knowledge pack instead of the constants in
+:mod:`folovo.platforms`. When it is not, the local constants keep working and
+the fallback is recorded instead of being hidden.
+
+The pack is data. It decides lengths, tone and required elements; it does not
+decide whether a draft is good, and it does not grant a platform permission.
+"""
+from __future__ import annotations
+
+import importlib
+import os
+import sys
+from pathlib import Path
+from typing import Any, Dict, Optional
+
+INTENT = "editorial_insight"
+PRODUCT_PREFIX = "folovo."
+BOUNDARY = "知识包只提供平台口径；是否可发布仍由质量门与人工审批决定"
+
+#: 本产品声明支持的共享知识包版本区间 ``[min, max_exclusive)``（日期版本）。
+#: 升级知识包时先改这里，再改实现；包版本落在区间外不阻断生产，但要在
+#: provenance 里如实报告 ``compatible: False``，而不是假装验过。
+KNOWLEDGE_PACK_RANGE = {"min": "2026.11.30", "max_exclusive": "2027.06.01"}
+COMPAT_BOUNDARY = "版本声明只说明本产品声明支持这一段包，不证明每条规则都被实现覆盖"
+
+_modules: Dict[str, Any] = {}
+_missing: set = set()
+_last_report: Optional[Dict[str, Any]] = None
+
+
+def _candidate_roots() -> list:
+    roots = []
+    env = os.environ.get("OVO_LAB_HOME")
+    if env:
+        roots.append(Path(env).expanduser())
+    for parent in Path(__file__).resolve().parents:
+        for name in ("ovo-lab", "ovo-acceptance"):
+            candidate = parent / name
+            if (candidate / "ovo_content" / "platforms.py").is_file():
+                roots.append(candidate)
+    return roots
+
+
+def _load(module_name: str):
+    """Import ``ovo_content.<module_name>`` from anywhere we can find it."""
+    if module_name in _modules:
+        return _modules[module_name]
+    if module_name in _missing:
+        return None
+    try:
+        module = importlib.import_module("ovo_content." + module_name)
+        _modules[module_name] = module
+        return module
+    except ImportError:
+        pass
+    for root in _candidate_roots():
+        text = str(root)
+        added = text not in sys.path
+        if added:
+            sys.path.insert(0, text)
+        try:
+            module = importlib.import_module("ovo_content." + module_name)
+            _modules[module_name] = module
+            return module
+        except ImportError:
+            if added and text in sys.path:
+                sys.path.remove(text)
+    _missing.add(module_name)
+    return None
+
+
+def shared_platforms():
+    """Return ``ovo_content.platforms`` when available, else ``None``."""
+    return _load("platforms")
+
+
+def shared_voice_modules():
+    """Return ``ovo_content.voice_modules`` (capability discovery), else ``None``."""
+    return _load("voice_modules")
+
+
+def _topic(rule_id: str) -> str:
+    parts = str(rule_id).split(".")
+    return ".".join(parts[2:]) if len(parts) > 2 else str(rule_id)
+
+
+def _apply(profile: Dict[str, Any], topic: str, value: Dict[str, Any]) -> bool:
+    if topic == "limit.body":
+        for key in ("min", "max", "default"):
+            if key in value:
+                profile[key] = value[key]
+        return True
+    if topic == "limit.title":
+        if "max" in value:
+            profile["title_max"] = value["max"]
+    elif topic == "limit.paragraph":
+        if "max" in value:
+            profile["paragraph_max"] = value["max"]
+    elif topic == "editorial.tone":
+        if value.get("tone"):
+            profile["tone"] = value["tone"]
+    elif topic == "editorial.structure":
+        if value.get("structure"):
+            profile["structure"] = list(value["structure"])
+    elif topic == "editorial.requires":
+        if "requires" in value:
+            profile["requires"] = list(value["requires"] or [])
+    elif topic == "editorial.forbids":
+        if "forbids" in value:
+            profile["forbids"] = list(value["forbids"] or [])
+    else:
+        return False
+    return True
+
+
+def _compat(version: str) -> Dict[str, Any]:
+    """比对当前包版本与本产品声明支持的区间；读不出来就说读不出来。"""
+    module = _load("compat")
+    if module is None:
+        return {"state": "unknown", "version": str(version or ""),
+                "reason": "ovo_content.compat not importable; 本次未比对包版本",
+                "boundary": COMPAT_BOUNDARY}
+    return module.compare(version, KNOWLEDGE_PACK_RANGE["min"],
+                          KNOWLEDGE_PACK_RANGE["max_exclusive"])
+
+
+def _note_usage(report: Dict[str, Any]) -> None:
+    """把「这次用的是共享包还是本地常量」记进能力使用日志（不阻断生产）。"""
+    from . import capability_log
+
+    shared = report.get("source") == "shared"
+    capability_log.record(
+        "platform_knowledge_pack",
+        status="ok" if shared else "fallback",
+        fallback="" if shared else str(report.get("reason") or "shared pack unavailable"),
+        detail=str(report.get("pack_version") or ""),
+        once_key="knowledge:%s:%s:%s" % (report.get("source"),
+                                         report.get("pack_version") or "",
+                                         report.get("reason") or ""),
+    )
+
+
+def overlay(profiles: Dict[str, Dict[str, Any]], *, intent: str = INTENT) -> Dict[str, Any]:
+    """Overlay shared editorial rules onto ``profiles`` in place.
+
+    Returns the provenance report; the same report is available afterwards via
+    :func:`last_report`. A missing pack is a reported fallback, never an error.
+    """
+    global _last_report
+    module = shared_platforms()
+    report: Dict[str, Any] = {
+        "source": "local",
+        "intent": intent,
+        "pack_version": "",
+        "digest": "",
+        "platforms": [],
+        "overridden": 0,
+        "boundary": BOUNDARY,
+        "compatible": None,
+        "compatibility": {"state": "unknown",
+                          "reason": "未加载共享包，无从比对版本",
+                          "boundary": COMPAT_BOUNDARY},
+    }
+    if module is None:
+        report["reason"] = "ovo_content not importable; using local platform constants"
+        _last_report = report
+        _note_usage(report)
+        return report
+    try:
+        pack = module.load_pack()
+        rules = module.select(pack, intent=intent,
+                              kinds=("hard", "official", "editorial_default"))
+    except Exception as exc:  # noqa: BLE001 知识包坏了不能把内容生产变成失败
+        report["reason"] = "shared pack unreadable: %s" % exc
+        _last_report = report
+        _note_usage(report)
+        return report
+    registry = pack.get("registry") or {}
+    report.update({
+        "source": "shared",
+        "pack_version": str(registry.get("pack_version") or ""),
+        "digest": module.pack_digest(pack),
+    })
+    compatibility = _compat(report["pack_version"])
+    report["compatibility"] = compatibility
+    report["compatible"] = compatibility.get("state") == "compatible"
+    for rule in rules:
+        rule_id = str(rule.get("rule_id") or "")
+        if not rule_id.startswith(PRODUCT_PREFIX):
+            continue
+        platform = str(rule.get("platform") or "")
+        profile = profiles.get(platform)
+        if profile is None:
+            continue
+        if not _apply(profile, _topic(rule_id), rule.get("value") or {}):
+            continue
+        report["overridden"] += 1
+        if platform not in report["platforms"]:
+            report["platforms"].append(platform)
+    _last_report = report
+    _note_usage(report)
+    return report
+
+
+def last_report() -> Dict[str, Any]:
+    report = _last_report or {
+        "source": "local",
+        "intent": INTENT,
+        "pack_version": "",
+        "digest": "",
+        "platforms": [],
+        "overridden": 0,
+        "boundary": BOUNDARY,
+        "reason": "knowledge pack not resolved yet",
+    }
+    return dict(report)
+
+
+def provenance() -> Dict[str, Any]:
+    """Compact provenance for project/deck records: which knowledge was used."""
+    report = last_report()
+    compatibility = report.get("compatibility") or {}
+    return {
+        "source": report.get("source"),
+        "pack_version": report.get("pack_version") or "",
+        "digest": report.get("digest") or "",
+        "intent": report.get("intent") or INTENT,
+        # 版本固定：产品声明的区间 + 本次包是否落在里面。``None`` 表示没加载
+        # 共享包、无从比对，不是「兼容」。
+        "declared_range": dict(KNOWLEDGE_PACK_RANGE),
+        "compatible": report.get("compatible"),
+        "compat_state": compatibility.get("state") or "unknown",
+        "compat_reason": compatibility.get("reason") or "",
+    }

@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from folovo import agent, deck, generate, intake, projects, review
 from folovo.normalize import iso, now_utc
@@ -170,6 +172,32 @@ print(json.dumps({"ok": True, "slides": len(brief["slides"]), "html": a.out}))
         step = agent.next_step(self.pid)
         self.assertEqual(step["stage"], "done")
         self.assertEqual(step["deck_html"], result["html"])
+
+    def test_build_brief_uses_approved_platform_variant(self) -> None:
+        self._approved()
+        review.review_draft(self.pid, "D1-xiaohongshu")
+        review.approve_draft(self.pid, "D1-xiaohongshu")
+        brief = deck.build_brief(self.pid, "D1", platform="xiaohongshu")
+        self.assertEqual("D1-xiaohongshu", brief["source"]["platform_variant"])
+
+    def test_export_deck_timeout_is_reported(self) -> None:
+        self._approved()
+        os.environ["FOLOVO_MYVOICE_HOME"] = str(self._fake_renderer())
+        with mock.patch.object(deck.subprocess, "run",
+                               side_effect=subprocess.TimeoutExpired(cmd="render", timeout=180)):
+            result = deck.export_deck(self.pid, "D1")
+        self.assertFalse(result["ok"])
+        self.assertEqual("timeout", result["renderer"])
+        self.assertIn("180", result["error"])
+        manifest = json.loads(Path(result["manifest"]).read_text(encoding="utf-8"))
+        self.assertEqual("timeout", manifest["renderer"])
+
+    def test_renderer_identity_is_recorded(self) -> None:
+        self._approved()
+        os.environ["FOLOVO_MYVOICE_HOME"] = str(self._fake_renderer())
+        result = deck.export_deck(self.pid, "D1")
+        self.assertTrue(result["renderer_identity"]["fingerprint"].startswith("sha256:"))
+        self.assertEqual("unknown", result["renderer_identity"]["compatibility"])
 
     def test_next_suggests_optional_deck_before_export(self) -> None:
         self._approved()
