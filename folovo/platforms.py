@@ -73,7 +73,13 @@ PLATFORM_PROFILES: Dict[str, Dict[str, Any]] = {
 }
 
 
-def load_profiles() -> Dict[str, Dict[str, Any]]:
+def load_profiles(intent: str = "editorial_insight") -> Dict[str, Dict[str, Any]]:
+    """平台口径：本地常量 → 项目内 config 覆盖 → 共享知识包覆盖。
+
+    共享知识包可用时以它为口径正本（`ovo_content`，按编辑型意图
+    `editorial_insight` 取规则），不可用时退回本地常量，并在
+    `knowledge_source()` 里如实报告回落，不静默切换。
+    """
     profiles = {key: dict(value) for key, value in PLATFORM_PROFILES.items()}
     config_dir = Path(__file__).resolve().parent.parent / "config" / "platforms"
     if config_dir.exists():
@@ -85,7 +91,15 @@ def load_profiles() -> Dict[str, Dict[str, Any]]:
             if isinstance(data, dict) and data.get("id"):
                 key = str(data["id"])
                 profiles.setdefault(key, {}).update(data)
+    from . import knowledge
+    knowledge.overlay(profiles, intent=intent)
     return profiles
+
+
+def knowledge_source() -> Dict[str, Any]:
+    """最近一次解析用的知识来源：shared / local，含 pack 版本与摘要。"""
+    from . import knowledge
+    return knowledge.last_report()
 
 
 def platform_ids() -> List[str]:
@@ -149,8 +163,11 @@ def adapt_fallback(
                 paragraphs.append(chunk.strip())
         body_text = "\n\n".join(paragraphs)
         body_text = re.sub(r"\n{3,}", "\n\n", body_text).strip()
-        if len(body_text) > 700:
-            body_text = body_text[:690].rstrip() + "…"
+        # 平台长度取 profile 的 max（小红书 900），不再写死 700；
+        # 700 只是产品推广口径，编辑型内容按 900 执行。
+        max_len = int(profile.get("max") or 700)
+        if len(body_text) > max_len:
+            body_text = body_text[: max(0, max_len - 10)].rstrip() + "…"
         tag_line = " ".join(f"#{tag}" for tag in (tags or ["AI", "科技", "产品"])[:6] if tag)
         body = f"# {title}\n\n{body_text}\n\n{tag_line}\n"
     elif platform == "x":

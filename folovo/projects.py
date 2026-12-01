@@ -285,6 +285,8 @@ def create_project(
     urls: Optional[Iterable[str]] = None,
     notes: Optional[str] = None,
     seed_article: Optional[Dict[str, Any]] = None,
+    host_context: Optional[Dict[str, Any]] = None,
+    intent: Optional[str] = None,
 ) -> Dict[str, Any]:
     ensure_schema()
     text = (input_text or "").strip()
@@ -313,6 +315,13 @@ def create_project(
     }
     if length:
         data["constraints"]["length"] = int(length)
+    # 先定这是什么活：润色/观点/热点/深度文章/报告/BP 的证据下限和默认档位不同。
+    from . import routing
+    routing.apply(data, intent)
+    # 任务绑定它开工时实际用的平台口径版本：知识包升级后旧任务不被无感切换。
+    from . import platforms as platforms_mod
+    platforms_mod.load_profiles()
+    data["knowledge"] = platforms_mod.knowledge_source()
     path = project_dir(project_id)
     path.mkdir(parents=True, exist_ok=True)
     _write_json(path / "project.json", data)
@@ -328,6 +337,9 @@ def create_project(
     _write_json(path / "platforms.json", {"selected": data["platforms"], "variants": {}})
     save_project(data)
     record_event(project_id, "project_created", {"seed_type": seed_type})
+    if host_context:
+        from . import host_context as host_context_mod
+        data = host_context_mod.apply_to_project(project_id, host_context)
     return data
 
 

@@ -1,11 +1,12 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from typing import Any, Dict, List, Optional
 
 from . import models, projects, research, store
-from .normalize import clean_text
+from .normalize import clean_text, iso, now_utc
 from .platforms import adapt_fallback, fit, load_profiles, title_of
 from .projects import (
     load_project,
@@ -557,7 +558,7 @@ def prompt_pack(project_id: str, stage: str, platform: Optional[str] = None) -> 
     return {"project_id": project_id, "stage": stage, "system": system, "user": user, "schema": schema}
 
 
-def apply_response(project_id: str, stage: str, response: Dict[str, Any]) -> Dict[str, Any]:
+def _apply_response(project_id: str, stage: str, response: Dict[str, Any]) -> Dict[str, Any]:
     if stage == "seed_analyze":
         project = load_project(project_id)
         project.setdefault("seed", {})["entities"] = response.get("entities") or project.get("seed", {}).get("entities", [])
@@ -651,3 +652,27 @@ def apply_response(project_id: str, stage: str, response: Dict[str, Any]) -> Dic
         (projects.project_dir(project_id) / "drafts" / f"D1-{platform_id}.md").write_text(variant["markdown"], encoding="utf-8")
         return variant
     raise ValueError(f"unknown stage: {stage}")
+
+
+def apply_response(project_id: str, stage: str, response: Dict[str, Any],
+                   *, provenance: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """Apply a host-generated result and record who produced it.
+
+    The result still goes through the same stage validation and quality gates;
+    provenance is an audit record, not an acceptance claim.
+    """
+    result = _apply_response(project_id, stage, response)
+    if provenance:
+        project = load_project(project_id)
+        digest = "sha256:" + hashlib.sha256(
+            json.dumps(response, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
+        project.setdefault("host_submissions", []).append({
+            "stage": stage,
+            "at": iso(now_utc()),
+            "host": str(provenance.get("host") or ""),
+            "model": str(provenance.get("model") or ""),
+            "session": str(provenance.get("session") or ""),
+            "payload_sha256": digest,
+        })
+        save_project(project)
+    return result

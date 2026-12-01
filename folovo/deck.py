@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -8,12 +9,108 @@ import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from . import platforms, projects, review as review_mod
+from . import knowledge, platforms, projects, review as review_mod, routing
 from .normalize import clean_text, iso, now_utc
 from .projects import load_project, project_dir, read_json, read_jsonl
 
 DECK_SCHEMA = "folovo.deck/1"
 BRIEF_SCHEMA = "my-voice.deck-brief/1"
+
+# 三档生产路径：结构草稿 → 专业版 → 创意版。
+# 档位决定页序、是否绑定设计令牌、以及能不能对外；它不是排版主题。
+# `structural-draft` 沿用 deck-brief 既有取值，不为了改名去动下游合同。
+DRAFT_TIER = "structural-draft"
+DECK_TIERS = (DRAFT_TIER, "professional", "creative")
+
+# 创意版的验收标准：没有这些就不许自称 creative。
+CREATIVE_ACCEPTANCE = (
+    "概念一句话：这套视觉要让人记住什么，且必须能被证据支持",
+    "视觉参考至少 2 张，并写明取用其中哪一部分",
+    "先出 Hero / 证据 / 论证 / 收尾 四页原型，评审通过后再铺全篇",
+    "设计令牌与图形母题写进 deck-brief 的 creative 块，换机器也能复现",
+    "产品负责人签核后才算创意版；签核前状态是 pending_human_signoff",
+)
+
+TIER_NOTES = {
+    DRAFT_TIER: (
+        "结构草稿：证据、页序与缺口已就位，但未经过 My Voice 的 Creative Direction、"
+        "视觉参考和 4 页原型评审。对外 BP/发布会/品牌材料请用 My Voice 重做视觉。"
+    ),
+    "professional": (
+        "专业版：议程、逐节论证、证据附录与讲者备注已铺满，用 My Voice 现有组件直接渲染。"
+        "未经 Creative Direction 与视觉参考评审，可内部或客户讨论用，不算品牌级创意稿。"
+    ),
+    "creative": (
+        "创意版：已绑定 My Voice Creative Direction 与设计令牌；概念、视觉参考与四页原型"
+        "仍需人工签核，签核前不对外称「已完成创意设计」。"
+    ),
+}
+
+
+def normalize_tier(value: str) -> str:
+    """把用户写的档位收敛到三档；认不出的一律按结构草稿处理。"""
+    text = str(value or "").strip().lower()
+    if text in ("creative", "creative-direction", "创意", "创意版"):
+        return "creative"
+    if text in ("professional", "pro", "专业", "专业版"):
+        return "professional"
+    return DRAFT_TIER
+
+
+def design_system(home: str) -> Dict[str, Any]:
+    """My Voice 的设计令牌身份：哪个版本、什么名字、在哪。"""
+    if not home:
+        return {}
+    tokens_file = Path(home) / "design" / "tokens.json"
+    try:
+        data = json.loads(tokens_file.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    return {
+        "name": str(data.get("name") or ""),
+        "tokens_version": str(data.get("version") or ""),
+        "path": str(tokens_file),
+    }
+
+
+def _discover_direction() -> Dict[str, Any]:
+    module = knowledge.shared_voice_modules()
+    if module is None:
+        return {"available": False, "home": "",
+                "reason": "共享层不可用：无法确认 My Voice Creative Direction 是否存在"}
+    try:
+        found = module.discover()
+    except Exception as exc:  # noqa: BLE001 发现失败不能把导出变成失败
+        return {"available": False, "home": "", "reason": f"能力发现失败：{exc}"}
+    available = found.get("available") or {}
+    home = str(found.get("home") or "")
+    if not available.get("creative_direction"):
+        return {"available": False, "home": home,
+                "reason": "找到 My Voice，但没有 creative_direction 模块"}
+    return {"available": True, "home": home, "design_system": design_system(home)}
+
+
+def creative_direction() -> Dict[str, Any]:
+    """My Voice Creative Direction 是否真的可调用。
+
+    能力发现不等于接入：模块缺失或共享层不可用时如实返回 unavailable，
+    由调用方降到专业版并写明原因，不静默假装创意版。每次发现都记一条能力
+    使用记录，否则「创意版从来没真正接上」这件事只在当次输出里存在。
+    """
+    body = _discover_direction()
+    from . import capability_log
+
+    capability_log.record(
+        "creative_direction",
+        status="ok" if body.get("available") else "fallback",
+        fallback="" if body.get("available") else str(body.get("reason") or ""),
+        detail=str(body.get("home") or ""),
+        once_key="creative:%s:%s" % ("ok" if body.get("available") else "fallback",
+                                     body.get("reason") or body.get("home") or ""),
+    )
+    return body
 
 
 def myvoice_home() -> Optional[Path]:
@@ -38,6 +135,55 @@ def myvoice_home() -> Optional[Path]:
     return None
 
 
+def _approved_platform_variant(project_id: str, draft: Dict[str, Any],
+                               platform: str) -> Optional[Dict[str, Any]]:
+    """Return the approved platform variant for this platform, if one exists.
+
+    A generated variant is not enough: it must be approved and its review hash
+    must still match the variant markdown. Otherwise the base draft stays the
+    source and the caller reports `base` instead of pretending the variant ran.
+    """
+    for item in draft.get("variants") or []:
+        if not isinstance(item, dict):
+            continue
+        if str(item.get("platform") or "") != platform:
+            continue
+        variant_id = str(item.get("draft_id") or item.get("id") or "")
+        if not variant_id:
+            continue
+        variant = read_json(project_id, f"drafts/{variant_id}.json", {})
+        if not variant or str(variant.get("platform") or "") != platform:
+            continue
+        if variant.get("status") != "approved":
+            continue
+        review = _review_for(project_id, variant_id)
+        digest = review_mod.content_sha256(str(variant.get("markdown") or ""))
+        if review.get("content_sha256") and review["content_sha256"] != digest:
+            continue
+        return variant
+    return None
+
+
+def renderer_identity(home: Optional[Path]) -> Dict[str, str]:
+    """A versioned renderer identity; unknown is recorded, never guessed."""
+    if not home:
+        return {"version": "missing", "fingerprint": "", "compatibility": "missing"}
+    script = home / "registry" / "render_deck.py"
+    try:
+        digest = hashlib.sha256(script.read_bytes()).hexdigest()
+    except OSError:
+        digest = ""
+    version = "unknown"
+    version_file = home / "VERSION"
+    if version_file.is_file():
+        version = version_file.read_text(encoding="utf-8").strip() or "unknown"
+    return {
+        "version": version,
+        "fingerprint": ("sha256:" + digest[:16]) if digest else "",
+        "compatibility": "unknown",
+    }
+
+
 def _platform_name(platform: str) -> str:
     profiles = platforms.load_profiles()
     profile = profiles.get(platform) or {}
@@ -45,10 +191,11 @@ def _platform_name(platform: str) -> str:
 
 
 def _review_for(project_id: str, draft_id: str) -> Dict[str, Any]:
-    review = read_json(project_id, "reviews/R1.json", {})
-    if not review:
-        review = read_json(project_id, f"reviews/{draft_id}.json", {})
-    return review if isinstance(review, dict) else {}
+    # 变体有独立审查；先读该草稿自己的记录，再回退基准稿 R1。
+    specific = read_json(project_id, f"reviews/{draft_id}.json", {}) if draft_id else {}
+    if specific:
+        return specific
+    return read_json(project_id, "reviews/R1.json", {})
 
 
 def _topic_for(project: Dict[str, Any], outline: Dict[str, Any]) -> Dict[str, Any]:
@@ -60,16 +207,22 @@ def _topic_for(project: Dict[str, Any], outline: Dict[str, Any]) -> Dict[str, An
     return {}
 
 
-def _fact_rows(project_id: str, topic: Dict[str, Any], outline: Dict[str, Any], limit: int = 4) -> List[Dict[str, Any]]:
+def _preferred_ids(topic: Dict[str, Any], outline: Dict[str, Any]) -> set:
+    preferred = set(topic.get("evidence_ids") or [])
+    for section in outline.get("sections") or []:
+        preferred.update(section.get("evidence_ids") or [])
+    return preferred
+
+
+def _rows_from_facts(project_id: str, preferred: set, limit: int = 4,
+                     strict: bool = False) -> List[Dict[str, Any]]:
+    """把事实账本折成演示用行；``strict`` 只要命中所选证据的事实。"""
     items = {
         str(item.get("evidence_id")): item
         for item in read_jsonl(project_id, "items.jsonl")
         if item.get("evidence_id")
     }
     facts = [fact for fact in read_jsonl(project_id, "facts.jsonl") if isinstance(fact, dict)]
-    preferred = set(topic.get("evidence_ids") or [])
-    for section in outline.get("sections") or []:
-        preferred.update(section.get("evidence_ids") or [])
 
     def score(fact: Dict[str, Any]) -> tuple:
         ids = set(fact.get("evidence_ids") or [])
@@ -84,6 +237,8 @@ def _fact_rows(project_id: str, topic: Dict[str, Any], outline: Dict[str, Any], 
     for fact in sorted(facts, key=score, reverse=True):
         statement = clean_text(fact.get("statement"), 140)
         if not statement or statement in seen:
+            continue
+        if strict and not (set(fact.get("evidence_ids") or []) & preferred):
             continue
         seen.add(statement)
         evidence_ids = [str(item) for item in fact.get("evidence_ids") or []]
@@ -105,6 +260,10 @@ def _fact_rows(project_id: str, topic: Dict[str, Any], outline: Dict[str, Any], 
         if len(rows) >= limit:
             break
     return rows
+
+
+def _fact_rows(project_id: str, topic: Dict[str, Any], outline: Dict[str, Any], limit: int = 4) -> List[Dict[str, Any]]:
+    return _rows_from_facts(project_id, _preferred_ids(topic, outline), limit)
 
 
 def _gap_text(project: Dict[str, Any], coverage: Dict[str, Any]) -> str:
@@ -152,6 +311,7 @@ def build_brief(
     draft_id: str = "D1",
     theme: str = "executive-editorial",
     platform: str = "",
+    tier: str = "",
 ) -> Dict[str, Any]:
     project = load_project(project_id)
     draft = read_json(project_id, f"drafts/{draft_id}.json", {})
@@ -159,7 +319,13 @@ def build_brief(
         raise FileNotFoundError(f"draft not found: {draft_id}")
     if draft.get("status") != "approved":
         raise ValueError("草稿尚未批准；先 review 再 approve")
-    review = _review_for(project_id, draft_id)
+    platform = (platform or draft.get("platform") or project.get("primary_platform") or "wechat").strip()
+    variant = _approved_platform_variant(project_id, draft, platform)
+    variant_state = "base"
+    if variant is not None:
+        draft = variant
+        variant_state = str(variant.get("id") or platform)
+    review = _review_for(project_id, str(draft.get("id") or draft_id))
     markdown = str(draft.get("markdown") or "")
     if review.get("content_sha256") and review["content_sha256"] != review_mod.content_sha256(markdown):
         raise ValueError("草稿在批准后被修改；先重新 review 和 approve")
@@ -176,7 +342,21 @@ def build_brief(
     if not fact_rows:
         raise ValueError("证据账本没有可用事实；先 research，不能用一个空事实页代替")
 
-    platform = (platform or draft.get("platform") or project.get("primary_platform") or "wechat").strip()
+    # 档位：没指定就按生产意图的默认档（报告/BP → 专业版）；创意版要真的能调到
+    # Creative Direction，调不到就降到专业版并写明原因。
+    explicit_tier = str(tier or "").strip()
+    plan_tier = str(routing.for_project(project).get("deck_tier") or DRAFT_TIER)
+    requested_tier = normalize_tier(explicit_tier or plan_tier)
+    tier_from_plan = not explicit_tier
+    tier_state = requested_tier
+    direction: Dict[str, Any] = {}
+    creative_unavailable = ""
+    if requested_tier == "creative":
+        direction = creative_direction()
+        if not direction.get("available"):
+            tier_state = "professional"
+            creative_unavailable = str(direction.get("reason") or "")
+
     platform_name = _platform_name(platform)
     title = clean_text(project.get("title") or topic.get("title") or "内容演示", 100)
     fact_statements = {clean_text(fact.get("statement"), 160) for fact in facts}
@@ -305,6 +485,33 @@ def build_brief(
         },
         "notes": "收束到结论和下一步；如果 verdict 是 PASS_WITH_GAP，明确说出缺口。",
     }
+    slides: List[Dict[str, Any]] = [hero, evidence, structure, deliverables, closing]
+    if tier_state != DRAFT_TIER:
+        body = [hero, _agenda_page(outline, outline_id, verdict_short), evidence, structure]
+        body.extend(_section_pages(project_id, outline))
+        appendix = _appendix_page(project_id, topic, outline, shown=len(fact_rows))
+        if appendix is not None:
+            body.append(appendix)
+        body.extend([deliverables, closing])
+        slides = body
+    deliverables["data"]["items"][3]["value"] = f"{len(slides)} 页"
+
+    creative_block: Dict[str, Any] = {
+        "requested": requested_tier,
+        "requested_from_plan": tier_from_plan,
+        "mode": tier_state,
+        "design_tier": tier_state,
+        "concept": "一条从证据到成稿的论证线",
+        "motif": "evidence-line",
+        "note": TIER_NOTES[tier_state],
+    }
+    if creative_unavailable:
+        creative_block["creative_unavailable"] = creative_unavailable
+    if tier_state == "creative":
+        creative_block["design_system"] = direction.get("design_system") or {}
+        creative_block["acceptance"] = list(CREATIVE_ACCEPTANCE)
+        creative_block["review"] = {"status": "pending_human_signoff",
+                                    "criteria": list(CREATIVE_ACCEPTANCE)}
     return {
         "schema": BRIEF_SCHEMA,
         "id": f"folovo-{project_id}-{draft_id}",
@@ -316,13 +523,7 @@ def build_brief(
         "date": today,
         "source_note": "Folovo 证据稿 · 发布前复核",
         "platform": platform,
-        "creative": {
-            "mode": "structural-draft",
-            "design_tier": "structural-draft",
-            "concept": "一条从证据到成稿的论证线",
-            "motif": "evidence-line",
-            "note": "结构草稿：证据、页序与缺口已就位，但未经过 My Voice 的 Creative Direction、视觉参考和 4 页原型评审。对外 BP/发布会/品牌材料请用 My Voice 重做视觉。",
-        },
+        "creative": creative_block,
         "source": {
             "project_id": project_id,
             "draft_id": draft_id,
@@ -330,18 +531,107 @@ def build_brief(
             "topic_id": topic.get("id") or "",
             "review_verdict": verdict,
             "draft_sha256": review.get("content_sha256") or review_mod.content_sha256(markdown),
+            "platform_variant": variant_state,
             "evidence_count": evidence_count,
             "fact_count": fact_count,
             "independent_sources": independent,
             "gaps": gaps,
         },
-        "slides": [hero, evidence, structure, deliverables, closing],
+        "slides": slides,
+    }
+
+
+def _section_pages(project_id: str, outline: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """逐节论证页：每节一页，本节证据原样带出来，没证据就说没证据。"""
+    pages: List[Dict[str, Any]] = []
+    sections = [item for item in outline.get("sections") or [] if isinstance(item, dict)][:6]
+    for index, section in enumerate(sections, start=1):
+        heading = clean_text(section.get("heading") or f"第 {index} 节", 40)
+        purpose = clean_text(section.get("purpose") or "", 90) or "本节按大纲展开。"
+        evidence_ids = {str(item) for item in section.get("evidence_ids") or []}
+        rows = _rows_from_facts(project_id, evidence_ids, limit=3, strict=True) if evidence_ids else []
+        for point in (section.get("key_points") or [])[:max(0, 3 - len(rows))]:
+            text = clean_text(point, 140)
+            if text:
+                rows.append({"id": "—", "claim": text, "source": "本节未标证据",
+                             "date": "", "status": "unverified"})
+        if not rows:
+            rows = [{"id": "—", "claim": "本节还没有可用事实，属于待补项。",
+                     "source": "本节未标证据", "date": "", "status": "unverified"}]
+        pages.append(
+            {
+                "component": "evidence.fact-grid",
+                "data": {
+                    "eyebrow": f"论证 {index:02d} / ARGUMENT",
+                    "title": heading,
+                    "lede": purpose,
+                    "facts": rows,
+                    "variant": "lead",
+                    "source": "来源：Folovo 证据账本与已确认大纲；未标证据的条目不得当作事实引用",
+                },
+                "notes": "先讲本节主张，再逐条给出证据编号；「本节未标证据」要在嘴上说明是待补项。",
+            }
+        )
+    return pages
+
+
+def _agenda_page(outline: Dict[str, Any], outline_id: str, verdict_short: str) -> Dict[str, Any]:
+    milestones = []
+    for index, section in enumerate(
+            [item for item in outline.get("sections") or [] if isinstance(item, dict)][:6], start=1):
+        evidence = [str(item) for item in section.get("evidence_ids") or []]
+        milestones.append(
+            {
+                "phase": f"{index:02d}",
+                "name": clean_text(section.get("heading") or f"第 {index} 节", 40),
+                "desc": clean_text(section.get("purpose") or "本节按大纲展开。", 80),
+                "evidence": ("本节证据：" + " · ".join(evidence)) if evidence else "本节未标证据",
+                "now": index == 1,
+            }
+        )
+    return {
+        "component": "roadmap.milestone-story",
+        "data": {
+            "eyebrow": "议程 / AGENDA",
+            "title": "接下来按这条论证线走",
+            "lede": "每节都有对应的证据编号；没有证据的节，当场标出来。",
+            "milestones": milestones,
+            "source": f"来源：Folovo 已确认大纲 {outline_id}",
+            "focus": f"质量门：{verdict_short}；缺口在证据页单列。",
+        },
+        "notes": "这页只报议程和节次，不新增事实；讲完直接进证据页。",
+    }
+
+
+def _appendix_page(project_id: str, topic: Dict[str, Any], outline: Dict[str, Any],
+                   shown: int) -> Optional[Dict[str, Any]]:
+    rows = _rows_from_facts(project_id, _preferred_ids(topic, outline), limit=40)
+    rest = rows[shown:]
+    if not rest:
+        return None
+    return {
+        "component": "evidence.fact-grid",
+        "data": {
+            "eyebrow": "附录 / APPENDIX",
+            "title": "其余事实仍在账本里",
+            "lede": "正文没引用的证据不丢；回答提问时从这里取。",
+            "facts": rest[:12],
+            "variant": "compact",
+            "source": "来源：Folovo 证据账本附录；编号与日期保留",
+        },
+        "notes": "附录不逐条讲，只说明「还有这些」；被追问时再翻。",
     }
 
 
 def _write_notes(brief: Dict[str, Any], path: Path) -> None:
+    creative = brief.get("creative") or {}
+    tier = str(creative.get("design_tier") or DRAFT_TIER)
     lines = [f"# {brief.get('title') or 'Folovo Deck'}", ""]
-    lines.append("> 结构草稿：证据、页序与缺口已就位；未经过 Creative Direction / 视觉参考 / 4 页原型评审。对外 BP、发布会或品牌材料，请用 My Voice 重做视觉。")
+    lines.append(f"> {tier} · {creative.get('note') or TIER_NOTES[DRAFT_TIER]}")
+    if creative.get("creative_unavailable"):
+        lines.append(f"> 创意版未启用：{creative['creative_unavailable']}")
+    if creative.get("review", {}).get("status"):
+        lines.append(f"> 创意验收状态：{creative['review']['status']}（签核前不得对外称已完成创意设计）")
     lines.append("")
     if brief.get("subtitle"):
         lines.extend([brief["subtitle"], ""])
@@ -370,6 +660,22 @@ def _write_notes(brief: Dict[str, Any], path: Path) -> None:
     path.write_text("\n".join(lines), encoding="utf-8")
 
 
+def _note_render(renderer: str, ok: bool, error: str) -> None:
+    """记一次渲染结果：my-voice 接上了记 ok，缺渲染器/超时/报错各记各的。"""
+    from . import capability_log
+
+    if renderer == "my-voice" and ok:
+        status, fallback = "ok", ""
+    elif renderer == "skipped":
+        status, fallback = "ok", ""
+    elif renderer == "missing":
+        status, fallback = "fallback", "未找到 My Voice 渲染器，只生成了 deck-brief.json"
+    else:
+        status, fallback = "failed", error or f"渲染器返回 {renderer}"
+    capability_log.record("deck_renderer", status=status, fallback=fallback,
+                          detail=renderer)
+
+
 def export_deck(
     project_id: str,
     draft_id: str = "D1",
@@ -377,8 +683,10 @@ def export_deck(
     out: str = "",
     theme: str = "",
     render: bool = True,
+    tier: str = "",
 ) -> Dict[str, Any]:
-    brief = build_brief(project_id, draft_id, theme=theme or "executive-editorial", platform=platform)
+    brief = build_brief(project_id, draft_id, theme=theme or "executive-editorial",
+                        platform=platform, tier=tier)
     package = Path(out).expanduser() if out else project_dir(project_id) / "exports" / f"deck-{draft_id}"
     package.mkdir(parents=True, exist_ok=True)
     brief_path = package / "deck-brief.json"
@@ -400,6 +708,11 @@ def export_deck(
         "renderer": "skipped",
         "slides": len(brief.get("slides") or []),
         "theme": brief.get("theme"),
+        # 这次导出走的是哪一档：draft / professional / creative（含是否被降级）。
+        "design_tier": (brief.get("creative") or {}).get("design_tier"),
+        "tier_requested": (brief.get("creative") or {}).get("requested"),
+        # 这次导出按哪一版平台口径生成：知识包升级后可复现当时的判断依据。
+        "knowledge": platforms.knowledge_source(),
     }
     if render:
         home = myvoice_home()
@@ -411,6 +724,7 @@ def export_deck(
             )
             result["ok"] = False
         else:
+            result["renderer_identity"] = renderer_identity(home)
             cmd = [
                 sys.executable,
                 str(home / "registry" / "render_deck.py"),
@@ -424,27 +738,39 @@ def export_deck(
             ]
             if brief.get("theme"):
                 cmd.extend(["--theme", str(brief["theme"])])
-            completed = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
-            if completed.returncode != 0:
+            try:
+                completed = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
+            except subprocess.TimeoutExpired:
+                completed = None
                 result["ok"] = False
-                result["renderer"] = "error"
-                result["error"] = (completed.stderr or completed.stdout or "renderer failed")[-1200:]
-            else:
-                try:
-                    rendered = json.loads(completed.stdout.strip() or "{}")
-                except ValueError:
-                    rendered = {}
-                if not html_path.exists():
+                result["renderer"] = "timeout"
+                result["error"] = (
+                    "渲染器 180 秒内未返回；deck-brief.json 和讲者备注已保留，可重试或手动渲染")
+            if completed is not None:
+                if completed.returncode != 0:
                     result["ok"] = False
                     result["renderer"] = "error"
-                    result["error"] = "渲染器返回成功但没有生成 deck.html"
+                    result["error"] = (completed.stderr or completed.stdout or "renderer failed")[-1200:]
                 else:
-                    result["renderer"] = "my-voice"
-                    result["html"] = str(html_path)
-                    result["render"] = rendered
+                    try:
+                        rendered = json.loads(completed.stdout.strip() or "{}")
+                    except ValueError:
+                        rendered = {}
+                    if not html_path.exists():
+                        result["ok"] = False
+                        result["renderer"] = "error"
+                        result["error"] = "渲染器返回成功但没有生成 deck.html"
+                    else:
+                        result["renderer"] = "my-voice"
+                        result["html"] = str(html_path)
+                        result["render"] = rendered
+
+    _note_render(result.get("renderer") or "skipped", result.get("ok") is True,
+                 str(result.get("error") or ""))
 
     manifest = {
         "schema": DECK_SCHEMA,
+
         "project_id": project_id,
         "draft_id": draft_id,
         "platform": brief.get("platform"),
@@ -458,6 +784,7 @@ def export_deck(
         "notes": str(notes_path),
         "html": result.get("html"),
         "renderer": result.get("renderer"),
+        "renderer_identity": result.get("renderer_identity"),
         "generated_at": iso(now_utc()),
     }
     manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")

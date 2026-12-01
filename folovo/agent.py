@@ -6,13 +6,102 @@ from . import intake, projects, research
 from .projects import load_project, read_json, read_jsonl
 from .review import content_sha256
 
+# H-02：把「唯一 next_tool」保留为标准 Guided Workflow，同时告诉有能力的
+# 宿主 Agent 需要解决什么问题。依赖与人工门禁仍由 OVO 校验，宿主不因
+# recommended_actions 获得任何发布或绕过质量门的权限。
+_OPEN_ACTIONS = {
+    "intake": {
+        "recommended": [
+            {"type": "host_reasoning",
+             "goal": "answer_only_missing_questions_from_existing_context"},
+        ],
+        "acceptance": ["no_question_already_answered_by_host_context"],
+    },
+    "task_card": {
+        "recommended": [
+            {"type": "host_reasoning", "goal": "confirm_task_scope_and_constraints"},
+        ],
+        "decisions": ["confirm_task"],
+        "acceptance": ["task_scope_matches_user_goal"],
+    },
+    "research": {
+        "recommended": [
+            {"type": "host_search", "goal": "find_official_and_independent_sources"},
+            {"type": "host_reasoning",
+             "goal": "separate_independent_sources_from_reprints"},
+        ],
+        "optional": ["accept_gap_with_reason"],
+        "acceptance": ["evidence_gate_passed_or_gap_explicitly_accepted"],
+    },
+    "topics": {
+        "recommended": [
+            {"type": "host_reasoning", "goal": "identify_original_editorial_angle",
+             "context_ref": "research-summary"},
+        ],
+        "optional": ["generate_alternative_topics"],
+        "acceptance": ["topic_has_evidence_and_original_angle"],
+    },
+    "select_topic": {
+        "recommended": [
+            {"type": "host_reasoning", "goal": "compare_topic_options_with_user_goal"},
+        ],
+        "decisions": ["select_topic"],
+        "acceptance": ["selected_topic_matches_user_intent"],
+    },
+    "outline": {
+        "recommended": [
+            {"type": "host_reasoning", "goal": "structure_argument_with_evidence"},
+        ],
+        "acceptance": ["each_section_has_evidence_or_explicit_gap"],
+    },
+    "confirm_outline": {
+        "recommended": [
+            {"type": "host_reasoning", "goal": "review_outline_before_drafting"},
+        ],
+        "decisions": ["confirm_outline"],
+        "acceptance": ["outline_matches_selected_topic"],
+    },
+    "draft": {
+        "recommended": [
+            {"type": "host_reasoning", "goal": "draft_with_user_voice_and_facts"},
+        ],
+        "acceptance": ["citations_preserved", "numbers_consistent"],
+    },
+    "review": {
+        "recommended": [
+            {"type": "host_reasoning", "goal": "repair_issues_before_review_again"},
+        ],
+        "acceptance": ["quality_gate_passes_before_approval"],
+    },
+    "revise": {
+        "recommended": [
+            {"type": "host_reasoning", "goal": "repair_citation_source_platform_issues"},
+        ],
+        "acceptance": ["failing_platform_issue_resolved"],
+    },
+    "approve": {
+        "recommended": [
+            {"type": "host_reasoning", "goal": "confirm_final_draft_with_user"},
+        ],
+        "decisions": ["approve_draft"],
+        "acceptance": ["approved_draft_hash_matches_review"],
+    },
+    "export": {
+        "recommended": [
+            {"type": "host_reasoning", "goal": "choose_delivery_format"},
+        ],
+        "optional": ["produce_deck"],
+        "acceptance": ["export_matches_approved_platform"],
+    },
+    "done": {
+        "optional": ["produce_deck"],
+        "acceptance": ["deliverable_exported"],
+    },
+}
 
-def next_step(project_id: str) -> Dict[str, Any]:
-    """Return the single next action for a host agent.
 
-    This is the agent-native control surface: the host agent should call `next`
-    after every user action instead of hardcoding the workflow order.
-    """
+def _next_step(project_id: str) -> Dict[str, Any]:
+    """Return the single next action for the standard Guided Workflow."""
     project = load_project(project_id)
     status = project.get("status", "created")
     intake_state = (project.get("intake") or {}).get("status", "open")
@@ -199,3 +288,54 @@ def next_step(project_id: str) -> Dict[str, Any]:
         "message": "已批准；导出 Markdown 或 HTML。",
         "next_command": f"folovo export-draft {project_id} D1 --platform wechat --format both",
     }
+
+
+def next_step(project_id: str) -> Dict[str, Any]:
+    """Return the standard next action plus host-facing open actions.
+
+    `next_tool` / `next_command` remain the Guided Workflow contract.
+    `recommended_actions` and `optional_actions` tell a capable host agent what
+    problem to solve; OVO still enforces required dependencies and human gates.
+    """
+    step = _next_step(project_id)
+    stage = str(step.get("stage") or "")
+    step.setdefault("state", "done" if stage == "done" else "in_progress")
+    open_actions = _OPEN_ACTIONS.get(stage) or {}
+    step.setdefault("recommended_actions", open_actions.get("recommended", []))
+    step.setdefault("optional_actions", open_actions.get("optional", []))
+    step.setdefault("required_user_decisions", open_actions.get("decisions", []))
+    step.setdefault("acceptance", open_actions.get("acceptance", []))
+    step.setdefault("production_plan", _production_plan(project_id, stage))
+    return step
+
+
+# 状态机用的阶段名与生产计划里的阶段名不是一套；这里显式对齐，避免猜。
+_STAGE_TO_PLAN = {
+    "task_card": "intake",
+    "select_topic": "topics",
+    "confirm_outline": "outline",
+    "revise": "review",
+    "approve": "review",
+    "deck": "deck",
+}
+
+
+def _production_plan(project_id: str, stage: str) -> Dict[str, Any]:
+    """这一步在当前生产意图下是不是必做项。
+
+    只做标注：流程本身仍按状态机走，工具不会自动跳阶段；要跳过哪一步，
+    由宿主显式决定，并且跳过的事实必须留在项目记录里。
+    """
+    from . import routing
+
+    plan = routing.summary(load_project(project_id))
+    plan_stage = _STAGE_TO_PLAN.get(stage, stage)
+    optional = plan_stage in (plan.get("optional_stages") or [])
+    plan["current_stage"] = plan_stage
+    plan["stage_optional"] = optional
+    plan["advisory"] = True
+    if optional:
+        plan["note"] = (
+            f"「{plan.get('label')}」不要求 {plan_stage}；工具不会替你跳过，"
+            f"必做顺序是 {' → '.join(plan.get('required_stages') or [])}")
+    return plan

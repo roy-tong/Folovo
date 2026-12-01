@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from . import __version__, agent, deck, exporting, generate, ingest, intake, models, platforms, projects, research, review as review_mod, store
+from . import __version__, agent, deck, exporting, generate, ingest, intake, models, platforms, projects, research, review as review_mod, routing, store
 from .cache import fetch_cached
 from .feeds import describe as describe_feeds, profile_feeds
 from .pipeline import latest_run, load_run, run_sweep
@@ -257,6 +257,7 @@ def cmd_start(args: argparse.Namespace) -> int:
         length=args.length,
         urls=urls,
         seed_article=seed_article,
+        intent=getattr(args, "intent", "") or None,
     )
     if args.defaults:
         project = intake.apply_defaults(project["id"])
@@ -270,6 +271,10 @@ def cmd_start(args: argparse.Namespace) -> int:
         print(f"项目：{project['id']}")
         print(f"标题：{project['title']}")
         print(f"种子类型：{project['seed_type']}")
+        plan = project.get("production_plan") or {}
+        if plan:
+            print(f"生产意图：{plan.get('label')}（{project.get('intent')}，{plan.get('weight')}）"
+                  f"｜演示稿默认档：{plan.get('deck_tier')}")
         if cards:
             print("\n先回答下面几个问题（一次最多 3 个）：\n")
             _print_questions(cards)
@@ -278,6 +283,81 @@ def cmd_start(args: argparse.Namespace) -> int:
             print("\n任务卡已确认。下一步：folovo research " + project["id"] + " --preview")
         else:
             print("\n任务卡已就绪：folovo task-card <project>")
+    return 0
+
+
+def cmd_route(args: argparse.Namespace) -> int:
+    if args.project:
+        project = projects.load_project(args.project)
+        payload = routing.summary(project)
+    else:
+        decision = routing.classify(args.text, seed_type=args.seed_type)
+        chosen = routing.plan(decision["intent"])
+        payload = {
+            "schema": routing.SCHEMA,
+            "intent": chosen["intent"],
+            "label": chosen["label"],
+            "weight": chosen["weight"],
+            "summary": chosen["summary"],
+            "required_stages": chosen["required_stages"],
+            "optional_stages": chosen["optional_stages"],
+            "deck_tier": chosen["deck_tier"],
+            "effort": chosen["effort"],
+            "notes": chosen["notes"],
+            "thresholds": {
+                "min_external_items": chosen["evidence"]["min_external_items"],
+                "min_independent_sources": chosen["evidence"]["min_independent_sources"],
+                "official_required": chosen["evidence"]["official_required"],
+            },
+            "decision": decision,
+            "boundary": routing.BOUNDARY,
+        }
+    if args.json:
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+        return 0
+    print(f"意图：{payload['label']}（{payload['intent']}，{payload['weight']}，{payload.get('effort', '')}）")
+    print(f"做法：{payload.get('summary', '')}")
+    limits = payload.get("thresholds") or {}
+    print(f"证据下限：外部 {limits.get('min_external_items')} 条 / 独立来源 "
+          f"{limits.get('min_independent_sources')} 个 / 官方来源 {limits.get('official_required')}")
+    print(f"必做阶段：{' → '.join(payload.get('required_stages') or [])}")
+    if payload.get("optional_stages"):
+        print(f"可跳过：{' / '.join(payload['optional_stages'])}")
+    print(f"演示稿默认档：{payload.get('deck_tier')}")
+    decision = payload.get("decision") or {}
+    for reason in decision.get("reasons") or []:
+        print(f"  · {reason}")
+    print(f"边界：{payload.get('boundary', '')}")
+    return 0
+
+
+def cmd_capabilities(args: argparse.Namespace) -> int:
+    from . import capability_log
+
+    payload = capability_log.report(limit=args.limit)
+    if args.json:
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+        return 0
+    if not payload.get("enabled"):
+        print("能力使用日志不可用：" + str(payload.get("reason") or ""))
+        print("这本身不是失败：Folovo 仍按本地实现运行，只是没有留下接线记录。")
+        return 0
+    summary = payload.get("summary") or {}
+    print(f"记录文件：{payload['path']}")
+    print(f"共 {summary.get('total', 0)} 条；回退 {summary.get('fallbacks', 0)} 条")
+    by_status = summary.get("by_status") or {}
+    if by_status:
+        print("按状态：" + "，".join(f"{name} {count}" for name, count in sorted(by_status.items())))
+    by_capability = summary.get("by_capability") or {}
+    if by_capability:
+        print("按能力：" + "，".join(f"{name} {count}" for name, count in sorted(by_capability.items())))
+    problems = payload.get("recent_problems") or []
+    if problems:
+        print("最近的回落与失败：")
+        for row in problems:
+            print(f"  · {row.get('at', '')} {row.get('capability', '')} [{row.get('status', '')}] "
+                  f"{row.get('fallback', '') or row.get('detail', '')}")
+    print(f"边界：{payload.get('boundary', '')}")
     return 0
 
 
@@ -505,10 +585,15 @@ def cmd_deck(args: argparse.Namespace) -> int:
         out=args.out or "",
         theme=args.theme or "",
         render=not args.no_render,
+        tier=getattr(args, "tier", "") or "",
     )
     if args.json:
         print(json.dumps(result, ensure_ascii=False, indent=2))
     else:
+        tier_note = result.get("design_tier") or "draft"
+        if result.get("tier_requested") and result["tier_requested"] != tier_note:
+            tier_note += f"（请求 {result['tier_requested']}，已降级）"
+        print(f"档位：{tier_note}")
         print(f"deck brief：{result['brief']}")
         print(f"讲者备注：{result['notes']}")
         if result.get("html"):
@@ -583,7 +668,9 @@ def cmd_prompt(args: argparse.Namespace) -> int:
 
 def cmd_apply(args: argparse.Namespace) -> int:
     response = json.loads(Path(args.file).expanduser().read_text(encoding="utf-8"))
-    result = generate.apply_response(args.project, args.stage, response)
+    result = generate.apply_response(
+        args.project, args.stage, response,
+        provenance={"host": args.host, "model": args.model, "session": args.session})
     print(json.dumps(result, ensure_ascii=False, indent=2)[:2000])
     return 0
 
@@ -667,8 +754,24 @@ def build_parser() -> argparse.ArgumentParser:
     start.add_argument("--audience", default=None)
     start.add_argument("--length", type=int, default=None)
     start.add_argument("--defaults", action="store_true", help="用默认参数并直接生成任务卡")
+    start.add_argument("--intent", default="", choices=["", "polish", "take", "news", "article",
+                                                        "report", "deck"],
+                       help="生产意图：polish/take/news/article/report/deck；不填按种子内容识别")
     start.add_argument("--json", action="store_true")
     start.set_defaults(func=cmd_start)
+
+    route = sub.add_parser("route", help="按意图给任务分轻重：证据下限、必做阶段、默认演示稿档位")
+    route.add_argument("text", nargs="?", default="", help="任务描述或种子文本")
+    route.add_argument("--project", default="", help="按已有项目的意图和生产计划看")
+    route.add_argument("--seed-type", default="", help="配合 text 使用的种子类型")
+    route.add_argument("--json", action="store_true")
+    route.set_defaults(func=cmd_route)
+
+    capabilities = sub.add_parser(
+        "capabilities", help="共享能力接线记录：知识包/创意方向/渲染器哪些接上了、哪些回退了")
+    capabilities.add_argument("--limit", type=int, default=5, help="最多列出几条最近的回落与失败")
+    capabilities.add_argument("--json", action="store_true")
+    capabilities.set_defaults(func=cmd_capabilities)
 
     intake_cmd = sub.add_parser("intake", help="返回下一组问题卡")
     intake_cmd.add_argument("project")
@@ -799,6 +902,10 @@ def build_parser() -> argparse.ArgumentParser:
     deck_cmd.add_argument("--platform", default=None)
     deck_cmd.add_argument("--out", default=None, help="输出目录（默认项目 exports/deck-<draft_id>）")
     deck_cmd.add_argument("--theme", default=None, help="executive-editorial / venture-narrative / ...")
+    deck_cmd.add_argument("--tier", default="", choices=["", *deck.DECK_TIERS],
+                          help="structural-draft（结构草稿）/ professional（议程+逐节论证+附录）/ "
+                               "creative（需 My Voice Creative Direction，缺则降级）；"
+                               "不填按生产意图的默认档")
     deck_cmd.add_argument("--no-render", action="store_true", help="只生成 deck brief 和讲者备注，不调用 My Voice")
     deck_cmd.add_argument("--json", action="store_true")
     deck_cmd.set_defaults(func=cmd_deck)
@@ -825,10 +932,19 @@ def build_parser() -> argparse.ArgumentParser:
     prompt.add_argument("--out", default=None)
     prompt.set_defaults(func=cmd_prompt)
 
+    context_cmd = sub.add_parser("context", help="应用宿主已有业务上下文，避免重复询问")
+    context_cmd.add_argument("project")
+    context_cmd.add_argument("--file", required=True, help="宿主上下文 JSON")
+    context_cmd.add_argument("--json", action="store_true")
+    context_cmd.set_defaults(func=cmd_context)
+
     apply_cmd = sub.add_parser("apply", help="写入模型返回的 JSON（host 模式）")
     apply_cmd.add_argument("project")
     apply_cmd.add_argument("stage", choices=["seed_analyze", "topics", "outline", "draft", "platform_adapt"])
     apply_cmd.add_argument("--file", required=True)
+    apply_cmd.add_argument("--host", default="", help="宿主名称，只记来源不做验收")
+    apply_cmd.add_argument("--model", default="", help="宿主模型标识")
+    apply_cmd.add_argument("--session", default="", help="宿主会话标识")
     apply_cmd.set_defaults(func=cmd_apply)
 
     show = sub.add_parser("show", help="查看最近一次运行")
@@ -838,6 +954,19 @@ def build_parser() -> argparse.ArgumentParser:
     show.add_argument("--json", action="store_true", help="只打印 manifest")
     show.set_defaults(func=cmd_show)
     return parser
+
+
+def cmd_context(args) -> int:
+    from . import host_context
+    payload = json.loads(Path(args.file).read_text(encoding="utf-8"))
+    project = host_context.apply_to_project(args.project, payload)
+    if args.json:
+        print(json.dumps(project, ensure_ascii=False, indent=2))
+    else:
+        print("已应用宿主上下文：%s（%s）" % (
+            project.get("title") or project.get("id"),
+            project.get("primary_platform") or "未定平台"))
+    return 0
 
 
 def main(argv: Optional[List[str]] = None) -> int:

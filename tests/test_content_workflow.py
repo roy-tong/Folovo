@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from folovo import agent, exporting, generate, ingest, intake, platforms, projects, research, review
+from folovo import agent, exporting, generate, host_context, ingest, intake, platforms, projects, research, review
 from folovo.normalize import iso, now_utc
 
 
@@ -179,6 +179,67 @@ class ContentWorkflowTest(unittest.TestCase):
             review.export_draft(self.pid, "D1", platform="wechat")
             self.assertEqual(agent.next_step(self.pid)["stage"], "done")
 
+    def test_host_open_actions_keep_guided_workflow_and_add_recommendations(self) -> None:
+        step = agent.next_step(self.pid)
+        self.assertEqual("intake", step["stage"])
+        self.assertEqual("folovo_answer", step["next_tool"])
+        self.assertEqual("in_progress", step["state"])
+        self.assertTrue(step["recommended_actions"])
+        intake.apply_defaults(self.pid)
+        step = agent.next_step(self.pid)
+        self.assertEqual("task_card", step["stage"])
+        self.assertIn("confirm_task", step["required_user_decisions"])
+        intake.confirm_task(self.pid)
+        step = agent.next_step(self.pid)
+        self.assertEqual("topics", step["stage"])
+        self.assertTrue(any(item["type"] == "host_reasoning"
+                            for item in step["recommended_actions"]))
+        fresh = projects.create_project("宿主搜索测试", seed_type="text")
+        intake.apply_defaults(fresh["id"])
+        intake.confirm_task(fresh["id"])
+        step = agent.next_step(fresh["id"])
+        self.assertEqual("research", step["stage"])
+        self.assertTrue(any(item["type"] == "host_search"
+                            for item in step["recommended_actions"]))
+
+    def test_host_context_fills_fields_and_avoids_reasking(self) -> None:
+        project = projects.create_project(
+            "宿主上下文测试", seed_type="text",
+            host_context={
+                "schema": "folovo.host-context/1",
+                "title": "具身智能周报",
+                "primary_platform": "xiaohongshu",
+                "audience": "机器人开发者",
+                "constraints": {"length": 800, "format": "analysis"},
+                "urls": ["https://example.com/a"],
+                "source": {"host": "codex", "session": "s1"},
+            })
+        self.assertEqual("具身智能周报", project["title"])
+        self.assertEqual("xiaohongshu", project["primary_platform"])
+        self.assertEqual(800, project["constraints"]["length"])
+        self.assertEqual("codex", project["host_context"]["source"]["host"])
+        intake.apply_defaults(project["id"])
+        card = intake.build_task_card(projects.load_project(project["id"]))
+        self.assertEqual("xiaohongshu", card["platform"])
+        self.assertEqual("机器人开发者", card["audience"])
+
+    def test_host_context_rejects_unknown_schema(self) -> None:
+        project = projects.create_project("x", seed_type="text")
+        with self.assertRaises(ValueError):
+            host_context.apply_to_project(project["id"], {"schema": "wrong/1"})
+
+    def test_host_submission_records_provenance(self) -> None:
+        generate.apply_response(
+            self.pid, "seed_analyze",
+            {"entities": [{"name": "X"}], "claims": [], "questions": [], "queries": []},
+            provenance={"host": "codex", "model": "gpt-5", "session": "s1"})
+        project = projects.load_project(self.pid)
+        submission = project["host_submissions"][-1]
+        self.assertEqual("seed_analyze", submission["stage"])
+        self.assertEqual("codex", submission["host"])
+        self.assertEqual("gpt-5", submission["model"])
+        self.assertTrue(submission["payload_sha256"].startswith("sha256:"))
+
     def test_search_plan_and_add_sources(self) -> None:
         intake.apply_defaults(self.pid)
         intake.confirm_task(self.pid)
@@ -331,6 +392,14 @@ class ContentWorkflowTest(unittest.TestCase):
         wechat = "# 标题\n\n" + ("事实陈述[E01]。" * 300)
         ok = platforms.fit(wechat, "wechat")
         self.assertNotEqual(ok["verdict"], "FAIL")
+
+    def test_adapt_fallback_uses_profile_max_not_hardcoded_700(self) -> None:
+        body = "这是一段用于测试小红书长度上限的正文。" * 40
+        adapted = platforms.adapt_fallback(f"# 标题\n\n{body}", "xiaohongshu", {}, ["AI"])
+        self.assertNotIn("…", adapted)
+        longer = "这是一段用于测试小红书长度上限的正文。" * 60
+        adapted = platforms.adapt_fallback(f"# 标题\n\n{longer}", "xiaohongshu", {}, ["AI"])
+        self.assertIn("…", adapted)
 
 
 if __name__ == "__main__":
