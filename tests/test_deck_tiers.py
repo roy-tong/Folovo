@@ -1,6 +1,7 @@
 """三档 Deck 生产路径：结构草稿 / 专业版 / 创意版，含降级与验收状态。"""
 from __future__ import annotations
 
+import json
 import os
 import tempfile
 import unittest
@@ -150,8 +151,78 @@ class DeckTierTest(unittest.TestCase):
         self.assertEqual(creative["review"]["status"], "pending_human_signoff")
         self.assertGreaterEqual(len(creative["acceptance"]), 4)
         self.assertNotIn("creative_unavailable", creative)
-        # 创意版仍要有页和证据，不是只有一句概念
-        self.assertGreater(len(brief["slides"]), 5)
+        # 创意版只准备事实材料；页面由宿主设计，不预置固定组件。
+        self.assertEqual([], brief["slides"])
+
+    def test_creative_brief_is_a_fact_pack_not_fixed_component_pages(self) -> None:
+        home = Path(self.tmp.name) / "myvoice"
+        (home / "design").mkdir(parents=True)
+        (home / "design" / "tokens.json").write_text(
+            '{"name": "my-voice deck system", "version": "9.9.9"}', encoding="utf-8")
+        fake = mock.Mock()
+        fake.discover.return_value = {
+            "home": str(home), "available": {"creative_direction": True},
+            "modules": {"creative_direction": {"entry": str(home / "module.md"), "version": "1"}},
+            "missing": [],
+        }
+        fake.load_module.return_value = "Creative First"
+        with mock.patch.object(knowledge, "shared_voice_modules", return_value=fake):
+            brief = deck.build_brief(self.pid, "D1", tier="creative")
+        self.assertEqual([], brief["slides"])
+        self.assertEqual("awaiting_host_design", brief["creative"]["status"])
+        self.assertEqual("Creative First", brief["creative"]["instructions"])
+        self.assertTrue(brief["material"]["facts"])
+        self.assertNotIn("component", json.dumps(brief["material"]))
+
+    def test_host_creative_direction_produces_free_form_real_html(self) -> None:
+        response = {
+            "concept": "价格与延迟两条证据线",
+            "visual_references": [
+                {"source": "https://example.com/design-a", "use": "留白"},
+                {"source": "https://example.com/design-b", "use": "大字"},
+                {"source": "https://example.com/design-c", "use": "横向对比构图"},
+            ],
+            "slides": [
+                {"title": "价格", "mode": "Custom",
+                 "html": "<main class='free-hero'><h1>Product X</h1><p>99 美元/月</p></main>"},
+                {"title": "现场", "mode": "Composition",
+                 "html": "<div class='free-scene'><strong>延迟 10 秒</strong></div>"},
+            ],
+        }
+        fake = mock.Mock()
+        fake.discover.return_value = {
+            "home": "", "available": {"creative_direction": True},
+            "modules": {"creative_direction": {"entry": "module.md", "version": "1"}},
+            "missing": [],
+        }
+        fake.load_module.return_value = "Creative First"
+        with mock.patch.object(knowledge, "shared_voice_modules", return_value=fake):
+            result = deck.apply_creative(self.pid, "D1", response)
+        self.assertTrue(result["ok"])
+        self.assertEqual(2, result["slides"])
+        self.assertEqual("host", result["renderer"])
+        html = Path(result["html"]).read_text(encoding="utf-8")
+        self.assertIn("free-hero", html)
+        self.assertIn("free-scene", html)
+        self.assertEqual("pending_visual_qa", result["creative_status"])
+
+    def test_host_creative_rejects_numbers_not_present_in_source_material(self) -> None:
+        response = {
+            "concept": "x",
+            "visual_references": [{"source": "a", "use": "b"}, {"source": "c", "use": "d"},
+                                  {"source": "e", "use": "f"}],
+            "slides": [{"title": "x", "html": "<p>收入增长 12345%</p>"}],
+        }
+        fake = mock.Mock()
+        fake.discover.return_value = {
+            "home": "", "available": {"creative_direction": True},
+            "modules": {"creative_direction": {"entry": "module.md", "version": "1"}},
+            "missing": [],
+        }
+        fake.load_module.return_value = "Creative First"
+        with mock.patch.object(knowledge, "shared_voice_modules", return_value=fake), \
+             self.assertRaisesRegex(ValueError, "12345"):
+            deck.apply_creative(self.pid, "D1", response)
 
     def test_export_records_the_tier_it_used(self) -> None:
         result = deck.export_deck(self.pid, "D1", render=False, tier="professional")

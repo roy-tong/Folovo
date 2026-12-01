@@ -24,6 +24,7 @@ States: **Available** means exercised end to end and covered by tests. **Preview
 | Markdown and HTML export | Preview | HTML uses the local report-html generator when installed |
 | research-to-publish handoff | Preview | Evidence bundle, claims, topic and brief; multi-source case passed |
 | Static HTML deck from an approved draft | Preview | `deck.py` builds a five-page brief from the evidence ledger; My Voice renders it. Keeps evidence IDs and gaps; labels the result a structural draft; designed decks need My Voice Creative Direction; requires My Voice; no PPTX. |
+| Creative deck tier with real creative planning | Preview | `creative.py` turns the deck brief into `folovo.creative-plan/1`: business goal, audience, fact pack, gaps and the scene plan are filled from the ledger, while concept, motif, art direction and visual references stay `pending_author` — the machine does not write them. Visual QA items are read from My Voice's `qa-scorecard.md` and stay `unchecked`. Host submissions are checked against the same plan (3–5 references per the module contract); the plan, its digest and open fields are stored with the export. Falls back to the professional tier with the reason recorded when the module is unavailable; a synthetic free-form HTML deck has been generated and browser-checked; no real customer creative deck or human signoff has been accepted. |
 | Host-mode generation (`prompt` / `apply`) | Available | No API key required; used in three real runs |
 | OpenAI-compatible API mode | Preview | Optional; not required for the product |
 

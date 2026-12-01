@@ -79,6 +79,14 @@ def shared_platforms():
     return _load("platforms")
 
 
+def shared_documents():
+    return _load("documents")
+
+
+def shared_acquisition():
+    return _load("acquisition")
+
+
 def shared_voice_modules():
     """Return ``ovo_content.voice_modules`` (capability discovery), else ``None``."""
     return _load("voice_modules")
@@ -173,8 +181,25 @@ def overlay(profiles: Dict[str, Dict[str, Any]], *, intent: str = INTENT) -> Dic
         return report
     try:
         pack = module.load_pack()
-        rules = module.select(pack, intent=intent,
-                              kinds=("hard", "official", "editorial_default"))
+        compiler = _load("policy")
+        if compiler is not None:
+            rules = []
+            report["effective_policies"] = {}
+            for platform in sorted(profiles):
+                compiled = compiler.compile_policy({
+                    "platform": platform, "artifact_type": "any", "intent": intent,
+                }, pack)
+                report["effective_policies"][platform] = {
+                    "digest": compiled["digest"],
+                    "unresolved": compiled.get("unresolved") or [],
+                }
+                for entry in compiled.get("applied") or []:
+                    if str(entry.get("rule_id") or "").startswith(PRODUCT_PREFIX):
+                        rules.append(dict(entry, platform=platform))
+        else:
+            rules = module.select(pack, intent=intent,
+                                  kinds=("hard", "official", "editorial_default"))
+            report["policy_fallback"] = "ovo_content.policy unavailable; selected raw rules"
     except Exception as exc:  # noqa: BLE001 知识包坏了不能把内容生产变成失败
         report["reason"] = "shared pack unreadable: %s" % exc
         _last_report = report

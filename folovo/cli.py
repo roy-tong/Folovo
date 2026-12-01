@@ -586,6 +586,8 @@ def cmd_deck(args: argparse.Namespace) -> int:
         theme=args.theme or "",
         render=not args.no_render,
         tier=getattr(args, "tier", "") or "",
+        creative=(json.loads(Path(args.creative_file).expanduser().read_text(encoding="utf-8"))
+                  if getattr(args, "creative_file", "") else None),
     )
     if args.json:
         print(json.dumps(result, ensure_ascii=False, indent=2))
@@ -907,6 +909,7 @@ def build_parser() -> argparse.ArgumentParser:
                                "creative（需 My Voice Creative Direction，缺则降级）；"
                                "不填按生产意图的默认档")
     deck_cmd.add_argument("--no-render", action="store_true", help="只生成 deck brief 和讲者备注，不调用 My Voice")
+    deck_cmd.add_argument("--creative-file", default="", help="宿主创意方向与自由页面 JSON；生成实际 HTML")
     deck_cmd.add_argument("--json", action="store_true")
     deck_cmd.set_defaults(func=cmd_deck)
 
