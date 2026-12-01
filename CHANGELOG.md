@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.11.1 — 2026-12-01
+
+### Fixed
+
+- Direct polish can generate from the user's original text without an O1 outline; `next` routes it to draft/review instead of forcing research, topics and outline. Citation IDs are excluded from original-text number reconciliation. Full article evidence and outline gates remain.
+- Newsletter fallback preserves the full draft instead of dropping section bodies.
+
+### Verification
+
+- 96 tests and MCP `tools/list` pass on the rebased release candidate. Human approval, direct-use adoption, L3 and L4 remain unverified.
+
 ## 0.11.0 — 2026-12-01
 
 ### Added

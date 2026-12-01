@@ -1,6 +1,6 @@
 # Feature status
 
-Last updated: 2026-11-30 · Version: 0.9.0
+Last updated: 2026-12-01 · Version: 0.11.1
 
 States: **Available** means exercised end to end and covered by tests. **Preview** means it works but has less mileage or a known gap. **Not yet** means it is designed but not shipped.
 
@@ -50,10 +50,10 @@ States: **Available** means exercised end to end and covered by tests. **Preview
 
 ## Known gaps
 
-- No external adoption or L2/L3 acceptance yet. Internal runs are not customer cases.
+- Four released-product L2 sessions are complete; direct-polish rerun on 0.11.1 reaches `review_passed` and stops at `approve`. No human approval, direct-use adoption, L3 or L4 evidence exists yet.
 - The three real end-to-end topics were produced on v0.6.0. v0.7.0 and v0.7.1 verified the gate and quality fixes separately, not a new full content chain.
 - Evidence items created before v0.7.0 have no `content_excerpt`; number checks fall back to the 300-character summary until the project is researched again.
-- Newsletter fallback variants can fall below the 800-character minimum. This is a known pre-existing issue.
+- Direct polish no longer requires external independent sources or an outline. Full articles keep the evidence and outline gates; newsletter fallback preserves the full draft and platform length limits still apply.
 - Deck output is a static HTML adapter that requires My Voice; PPTX and report outputs are not shipped. v0.8.0 is a rename release and does not add formats; v0.9.0 adds the optional deck adapter.
 - MCP and Skill surfaces have less mileage than the CLI.
 - AIHOT and other sources keep their own terms; Folovo does not grant rights to third-party content.

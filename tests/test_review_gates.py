@@ -10,7 +10,7 @@ import re
 import tempfile
 import unittest
 
-from folovo import projects, research, review
+from folovo import agent, platforms, projects, research, review
 from folovo.normalize import iso, now_utc
 
 FILLER = "这一段是补充背景说明，用来满足平台的最小长度限制，不包含新的事实主张。"
@@ -216,6 +216,46 @@ class ReviewGateTest(unittest.TestCase):
         self.write_draft(self.canonical_draft(pad("# 出货量\n\n出货量 1,000 美元[E01]。")))
         quality = review.review_draft(self.pid, "D1")
         self.assertEqual(quality["checks"]["number_issues"], 1)
+
+    def test_polish_single_source_is_not_blocked_by_external_diversity(self) -> None:
+        project = projects.load_project(self.pid)
+        project["intent"] = "polish"
+        project["production_plan"] = {
+            "intent": "polish",
+            "evidence": {"min_external_items": 0, "min_independent_sources": 0, "official_required": False},
+            "required_stages": ["intake", "draft", "review", "export"],
+            "optional_stages": ["research", "topics", "outline", "deck"],
+        }
+        projects.save_project(project)
+        projects.write_jsonl(self.pid, "items.jsonl", [item(1, "用户原文", "用户提供的完整原文。", "local://seed")])
+        markdown = pad("# 用户原文润色\n\n保留原文事实与边界[E01]，只调整表达。")
+        self.write_draft(self.canonical_draft(markdown))
+        quality = review.review_draft(self.pid, "D1")
+        self.assertNotEqual(quality["verdict"], "FAIL")
+        self.assertEqual(quality["checks"]["source_diversity"], 1)
+        self.assertEqual(quality["checks"]["number_issues"], 0)
+
+    def test_polish_next_skips_research_topics_and_outline(self) -> None:
+        project = projects.load_project(self.pid)
+        project["intent"] = "polish"
+        project["intake"] = {"status": "confirmed"}
+        projects.save_project(project)
+        step = agent.next_step(self.pid)
+        self.assertEqual(step["stage"], "draft")
+        self.assertEqual(step["next_tool"], "folovo_apply")
+        self.assertIn("folovo apply", step["next_command"])
+
+    def test_newsletter_fallback_does_not_drop_section_body(self) -> None:
+        markdown = (
+            "# 研发原则\n\n"
+            "## 第一节\n\n保留第一个完整事实。\n\n"
+            "## 第二节\n\n保留第二个完整事实。\n\n"
+            "## 第三节\n\n保留第三个完整事实。\n\n"
+            "## 第四节\n\n保留第四个完整事实。"
+        )
+        adapted = platforms.adapt_fallback(markdown, "newsletter")
+        for fact in ("第一个完整事实", "第二个完整事实", "第三个完整事实", "第四个完整事实"):
+            self.assertIn(fact, adapted)
 
     def test_gap_acceptance_expires_when_evidence_changes(self) -> None:
         pid = "stale-gap"
