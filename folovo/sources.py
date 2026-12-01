@@ -468,7 +468,7 @@ def _feed_entries(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
 def parse_feed(text: str) -> List[Dict[str, Any]]:
     from . import knowledge
     shared = knowledge.shared_acquisition()
-    if shared is not None:
+    if shared is not None and callable(getattr(shared, "parse_feed", None)):
         try:
             return _feed_entries(shared.parse_feed(text)["items"])
         except (ValueError, TypeError):
@@ -494,7 +494,7 @@ class _CachedHTTPResponse(io.BytesIO):
 def _shared_feed(feed: Dict[str, Any]):
     from . import knowledge
     shared = knowledge.shared_acquisition()
-    if shared is None:
+    if shared is None or not callable(getattr(shared, "fetch_rss", None)):
         return None
 
     def opener(_request, timeout):

@@ -194,6 +194,8 @@ def fetch_article(url: str, timeout: int = 20) -> Dict[str, Any]:
         html = resp.text()
         from . import knowledge
         shared = knowledge.shared_documents()
+        if shared is not None and not callable(getattr(shared, "parse_web", None)):
+            shared = None
         if shared is not None:
             parsed = shared.parse_web(html, source=url)
             article = {
