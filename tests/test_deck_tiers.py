@@ -189,7 +189,15 @@ class DeckTierTest(unittest.TestCase):
                  "html": "<div class='free-scene'><strong>延迟 10 秒</strong></div>"},
             ],
         }
-        result = deck.apply_creative(self.pid, "D1", response)
+        fake = mock.Mock()
+        fake.discover.return_value = {
+            "home": "", "available": {"creative_direction": True},
+            "modules": {"creative_direction": {"entry": "module.md", "version": "1"}},
+            "missing": [],
+        }
+        fake.load_module.return_value = "Creative First"
+        with mock.patch.object(knowledge, "shared_voice_modules", return_value=fake):
+            result = deck.apply_creative(self.pid, "D1", response)
         self.assertTrue(result["ok"])
         self.assertEqual(2, result["slides"])
         self.assertEqual("host", result["renderer"])
@@ -205,7 +213,15 @@ class DeckTierTest(unittest.TestCase):
                                   {"source": "e", "use": "f"}],
             "slides": [{"title": "x", "html": "<p>收入增长 12345%</p>"}],
         }
-        with self.assertRaisesRegex(ValueError, "12345"):
+        fake = mock.Mock()
+        fake.discover.return_value = {
+            "home": "", "available": {"creative_direction": True},
+            "modules": {"creative_direction": {"entry": "module.md", "version": "1"}},
+            "missing": [],
+        }
+        fake.load_module.return_value = "Creative First"
+        with mock.patch.object(knowledge, "shared_voice_modules", return_value=fake), \
+             self.assertRaisesRegex(ValueError, "12345"):
             deck.apply_creative(self.pid, "D1", response)
 
     def test_export_records_the_tier_it_used(self) -> None:
