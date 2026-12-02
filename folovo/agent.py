@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List
 
-from . import intake, projects, research
+from . import delivery, intake, projects, research
 from .projects import load_project, read_json, read_jsonl
 from .review import content_sha256
 
@@ -143,14 +143,101 @@ def _draft_next_step(project_id: str, draft: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
+def _delivery_step(project_id: str, project: Dict[str, Any]) -> Dict[str, Any]:
+    """After a deck exists, drive coverage -> spine -> request -> check -> ready.
+
+    A project that has never started the delivery loop keeps the existing
+    ``done`` step; this only takes over once at least one delivery artefact
+    exists. That keeps the old workflow and tests intact.
+    """
+    if not delivery.delivery_required(project_id).get("required"):
+        return {}
+    last_deck = project.get("last_deck") or {}
+    coverage = read_json(project_id, delivery.COVERAGE_FILE, {}) or {}
+    spine = read_json(project_id, delivery.SPINE_FILE, {}) or {}
+    request = read_json(project_id, delivery.REQUEST_FILE, {}) or {}
+    check = read_json(project_id, delivery.CHECK_FILE, {}) or {}
+    state = read_json(project_id, delivery.DELIVERY_FILE, {}) or {}
+    if not any((coverage, spine, request, check, state)):
+        return {}
+    if not coverage:
+        return {
+            "stage": "delivery", "project_id": project_id,
+            "next_tool": "folovo_delivery", "action": "coverage",
+            "requires_user_confirmation": False,
+            "message": "deck 已生成；先建立内容覆盖清单，标出哪些业务问题已上页面、哪些被省略。",
+            "next_command": f"folovo delivery coverage {project_id}",
+        }
+    if not spine:
+        return {
+            "stage": "delivery", "project_id": project_id,
+            "next_tool": "folovo_delivery", "action": "spine",
+            "requires_user_confirmation": False,
+            "message": "覆盖清单已建；下一步生成叙事主线与 page-intent，确认每页为什么存在。",
+            "next_command": f"folovo delivery spine {project_id}",
+        }
+    if not request:
+        return {
+            "stage": "delivery", "project_id": project_id,
+            "next_tool": "folovo_delivery", "action": "request",
+            "requires_user_confirmation": False,
+            "message": "主线已建；生成 design-request，把参考、路径、覆盖项交给设计能力。",
+            "next_command": f"folovo delivery request {project_id}",
+        }
+    if not check:
+        result_path = ((last_deck.get("manifest") or "")
+                       or str(projects.project_dir(project_id) / "exports" / "deck-D1" / "manifest.json"))
+        return {
+            "stage": "delivery", "project_id": project_id,
+            "next_tool": "folovo_delivery", "action": "check",
+            "requires_user_confirmation": False,
+            "message": "设计请求已建；检查实际产物是否满足参考、页面意图、覆盖映射和测量。",
+            "next_command": f"folovo delivery check {project_id} --result {result_path}",
+        }
+    if check.get("verdict") != "ready":
+        return {
+            "stage": "delivery", "project_id": project_id,
+            "next_tool": "folovo_delivery", "action": "check",
+            "requires_user_confirmation": False,
+            "message": "设计检查未 ready；先修 findings，再重新 check。",
+            "findings": check.get("findings") or [],
+            "next_command": f"folovo delivery check {project_id} --result <updated-result>",
+        }
+    if state.get("state") != "ready":
+        return {
+            "stage": "delivery", "project_id": project_id,
+            "next_tool": "folovo_delivery", "action": "ready",
+            "requires_user_confirmation": False,
+            "message": "覆盖与设计检查都过了；运行 ready，把交付状态从 draft 推到 ready。",
+            "next_command": f"folovo delivery ready {project_id}",
+        }
+    return {
+        "stage": "delivery", "project_id": project_id,
+        "next_tool": "folovo_delivery", "action": "accept",
+        "requires_user_confirmation": True,
+        "message": "作品已 Ready；等用户接受或拒绝。拒绝会记一条 false Ready。",
+        "delivery_state": state.get("state"),
+        "next_command": f"folovo delivery accept {project_id} --actor <user>",
+    }
+
+
 def _next_step(project_id: str) -> Dict[str, Any]:
     """Return the single next action for the standard Guided Workflow."""
     project = load_project(project_id)
     status = project.get("status", "created")
     intake_state = (project.get("intake") or {}).get("status", "open")
 
+    # 一旦 deck 和 delivery 产物都存在，下一步就是交付闭环，而不是继续找导出入口。
+    if (project.get("last_deck") or {}).get("html"):
+        delivery_step = _delivery_step(project_id, project)
+        if delivery_step:
+            return delivery_step
+
     if status == "exported":
         last_deck = project.get("last_deck") or {}
+        delivery_step = _delivery_step(project_id, project)
+        if delivery_step:
+            return delivery_step
         step = {
             "stage": "done",
             "project_id": project_id,
@@ -162,6 +249,7 @@ def _next_step(project_id: str) -> Dict[str, Any]:
         if last_deck.get("html"):
             step["deck_html"] = last_deck["html"]
             step["deck_renderer"] = last_deck.get("renderer")
+            step["delivery_hint"] = "如需把 deck 交付给用户，先跑 folovo delivery coverage。"
         else:
             step["optional_next_tool"] = "folovo_deck"
             step["optional_next_command"] = f"folovo deck {project_id} D1"

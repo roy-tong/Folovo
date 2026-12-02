@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from . import __version__, agent, deck, evaluation, exporting, generate, ingest, intake, models, platforms, projects, research, review as review_mod, routing, store
+from . import __version__, agent, deck, delivery, evaluation, exporting, generate, ingest, intake, models, platforms, projects, research, review as review_mod, routing, store
 from .cache import fetch_cached
 from .feeds import describe as describe_feeds, profile_feeds
 from .pipeline import latest_run, load_run, run_sweep
@@ -618,6 +618,97 @@ def cmd_deck(args: argparse.Namespace) -> int:
     return 0 if result.get("ok") else 1
 
 
+def cmd_delivery(args: argparse.Namespace) -> int:
+    action = args.delivery_command
+    if action == "coverage":
+        result = delivery.build_coverage(args.project, profile=args.profile)
+    elif action == "coverage-check":
+        result = delivery.check_coverage(args.project, args.gold)
+    elif action == "spine":
+        result = delivery.build_spine(args.project)
+    elif action == "path":
+        result = delivery.select_path(args.project)
+    elif action == "request":
+        result = delivery.build_design_request(args.project, references_path=args.references or "")
+    elif action == "check":
+        result = delivery.check_design_result(args.project, args.result, measure=getattr(args, "measure", False))
+    elif action == "measure":
+        result = delivery.measure_html(args.html, chrome=args.chrome or "")
+        if args.out:
+            Path(args.out).expanduser().write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
+    elif action == "pdf-check":
+        result = delivery.check_pdf(args.pdf, expect_pages=args.expect_pages)
+        if args.out:
+            Path(args.out).expanduser().write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
+    elif action == "status":
+        result = delivery.delivery_state(args.project)
+    elif action == "ready":
+        result = delivery.mark_ready(args.project, design_check_path=args.design_check or "")
+    elif action == "accept":
+        result = delivery.record_acceptance(
+            args.project, not args.reject, args.actor, reason=args.reason or "", artifact=args.artifact or "")
+    elif action == "false-ready":
+        result = delivery.false_ready_summary()
+    else:
+        raise SystemExit("未知 delivery 子命令：%s" % action)
+    if getattr(args, "json", False):
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+    else:
+        if action == "coverage":
+            summary = result.get("summary") or {}
+            print("覆盖：%s/%s covered，%s partial，%s missing（rate %.2f）" % (
+                summary.get("covered", 0), summary.get("required", 0), summary.get("partial", 0),
+                summary.get("missing", 0), summary.get("coverage_rate", 0)))
+            for row in result.get("items") or []:
+                print("  %s %-9s %s" % (row.get("id"), row.get("status"), row.get("question")))
+        elif action == "coverage-check":
+            summary = result.get("summary") or {}
+            print("对 gold：%s（%s/%s covered，missing %s）" % (
+                result.get("verdict"), summary.get("covered", 0), summary.get("required", 0),
+                ", ".join(result.get("missing_ids") or []) or "无"))
+        elif action == "spine":
+            print("主线：%s" % result.get("thesis", ""))
+            for row in result.get("sections") or []:
+                print("  %s [%s] %s" % (row.get("id"), row.get("page_intent"), row.get("claim")))
+        elif action == "path":
+            print("路径：%s（%s）" % (result.get("path"), result.get("reason")))
+        elif action == "request":
+            print("设计请求：%s；参考 %s 条；状态 %s" % (
+                result.get("path"), len(result.get("references") or []), result.get("status")))
+        elif action == "measure":
+            print("测量：%s 页 → %s" % (len(result.get("pages") or []), result.get("source", {}).get("html", "")))
+        elif action == "pdf-check":
+            print("PDF：%s（%s 页，%s 个中文字，%s 个替换字符）" % (
+                result.get("verdict"), result.get("pages", 0), result.get("cjk_chars", 0),
+                result.get("replacement_chars", 0)))
+        elif action == "check":
+            print("设计检查：%s" % result.get("verdict"))
+            for finding in result.get("findings") or []:
+                print("  [%s] %s" % (finding.get("severity"), finding.get("detail")))
+        elif action in ("ready", "accept"):
+            print("交付状态：%s%s" % (
+                result.get("state"), "（false ready）" if result.get("false_ready") else ""))
+            for blocker in result.get("blockers") or []:
+                print("  - %s" % blocker)
+        elif action == "status":
+            required = result.get("required") or {}
+            print("交付状态：%s｜完整交付门：%s（%s）" % (
+                result.get("state"), "需要" if required.get("required") else "不需要",
+                required.get("reason", "")))
+        elif action == "false-ready":
+            print("Ready %s / false Ready %s（rate %.2f）" % (
+                (result.get("summary") or {}).get("ready", 0),
+                (result.get("summary") or {}).get("false_ready", 0),
+                (result.get("summary") or {}).get("rate", 0)))
+        else:
+            print(json.dumps(result, ensure_ascii=False, indent=2))
+    if action == "check" and result.get("verdict") == "blocked":
+        return 1
+    if action in ("ready", "accept") and not result.get("ok", True):
+        return 1
+    return 0
+
+
 def cmd_platforms(_: argparse.Namespace) -> int:
     profiles = platforms.load_profiles()
     for key, profile in profiles.items():
@@ -960,6 +1051,70 @@ def build_parser() -> argparse.ArgumentParser:
     deck_cmd.add_argument("--creative-file", default="", help="宿主创意方向与自由页面 JSON；生成实际 HTML")
     deck_cmd.add_argument("--json", action="store_true")
     deck_cmd.set_defaults(func=cmd_deck)
+
+    delivery_cmd = sub.add_parser("delivery", help="专业交付闭环：覆盖、主线、路径、设计请求、Ready/Accepted")
+    delivery_sub = delivery_cmd.add_subparsers(dest="delivery_command", required=True)
+    d_coverage = delivery_sub.add_parser("coverage", help="从事实/大纲/页面生成内容覆盖清单")
+    d_coverage.add_argument("project")
+    d_coverage.add_argument("--profile", default="bp-investor")
+    d_coverage.add_argument("--json", action="store_true")
+    d_coverage.set_defaults(func=cmd_delivery)
+    d_coverage_check = delivery_sub.add_parser("coverage-check", help="与独立的 coverage-gold 对账")
+    d_coverage_check.add_argument("project")
+    d_coverage_check.add_argument("--gold", required=True)
+    d_coverage_check.add_argument("--json", action="store_true")
+    d_coverage_check.set_defaults(func=cmd_delivery)
+    d_spine = delivery_sub.add_parser("spine", help="生成叙事主线与 page-intent")
+    d_spine.add_argument("project")
+    d_spine.add_argument("--json", action="store_true")
+    d_spine.set_defaults(func=cmd_delivery)
+    d_path = delivery_sub.add_parser("path", help="选择 standard / freeform / hybrid 生产路径")
+    d_path.add_argument("project")
+    d_path.add_argument("--json", action="store_true")
+    d_path.set_defaults(func=cmd_delivery)
+    d_request = delivery_sub.add_parser("request", help="生成 design-request（覆盖、主线、参考、约束）")
+    d_request.add_argument("project")
+    d_request.add_argument("--references", default="", help="参考 JSON；只接受带 analysis/use 的条目")
+    d_request.add_argument("--json", action="store_true")
+    d_request.set_defaults(func=cmd_delivery)
+    d_check = delivery_sub.add_parser("check", help="检查 design-result 是否满足合同与测量")
+    d_check.add_argument("project")
+    d_check.add_argument("--result", required=True)
+    d_check.add_argument("--measure", action="store_true", help="产品自己用 headless Chrome 测量 HTML，不信任宿主自报")
+    d_check.add_argument("--json", action="store_true")
+    d_check.set_defaults(func=cmd_delivery)
+    d_measure = delivery_sub.add_parser("measure", help="用 headless Chrome 测量带 data-deck-layout 的 HTML")
+    d_measure.add_argument("--html", required=True)
+    d_measure.add_argument("--out", default="")
+    d_measure.add_argument("--chrome", default="")
+    d_measure.add_argument("--json", action="store_true")
+    d_measure.set_defaults(func=cmd_delivery)
+    d_pdf = delivery_sub.add_parser("pdf-check", help="检查 PDF 页数、中文字符、替换字符与空页")
+    d_pdf.add_argument("--pdf", required=True)
+    d_pdf.add_argument("--expect-pages", type=int, default=0)
+    d_pdf.add_argument("--out", default="")
+    d_pdf.add_argument("--json", action="store_true")
+    d_pdf.set_defaults(func=cmd_delivery)
+    d_status = delivery_sub.add_parser("status", help="查看交付状态")
+    d_status.add_argument("project")
+    d_status.add_argument("--json", action="store_true")
+    d_status.set_defaults(func=cmd_delivery)
+    d_ready = delivery_sub.add_parser("ready", help="满足覆盖与设计检查后标记 Ready")
+    d_ready.add_argument("project")
+    d_ready.add_argument("--design-check", default="")
+    d_ready.add_argument("--json", action="store_true")
+    d_ready.set_defaults(func=cmd_delivery)
+    d_accept = delivery_sub.add_parser("accept", help="记录用户接受/拒绝；Ready 后拒绝会记 false Ready")
+    d_accept.add_argument("project")
+    d_accept.add_argument("--actor", required=True)
+    d_accept.add_argument("--reject", action="store_true")
+    d_accept.add_argument("--reason", default="")
+    d_accept.add_argument("--artifact", default="")
+    d_accept.add_argument("--json", action="store_true")
+    d_accept.set_defaults(func=cmd_delivery)
+    d_false = delivery_sub.add_parser("false-ready", help="统计 Ready 后被用户拒绝的比例")
+    d_false.add_argument("--json", action="store_true")
+    d_false.set_defaults(func=cmd_delivery)
 
     platforms_cmd = sub.add_parser("platforms", help="列出平台 profile")
     platforms_cmd.set_defaults(func=cmd_platforms)

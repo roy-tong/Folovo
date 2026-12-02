@@ -1,5 +1,8 @@
 # Folovo
 
+> 分类：商业项目｜状态：孵化中｜最后整理：2026-12-02
+> 一句话：内容与文档生产产品（原 Topicovo）；CLI / MCP / Skill 三形态。
+
 <p><b>English</b> | <a href="README.zh-CN.md">简体中文</a></p>
 
 **From signal to folio.**

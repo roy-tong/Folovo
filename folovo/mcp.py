@@ -5,7 +5,7 @@ import re
 import sys
 from typing import Any, Dict, List, Optional
 
-from . import __version__, agent, deck, evaluation, exporting, generate, ingest, intake, platforms, projects, research, review as review_mod, store
+from . import __version__, agent, deck, delivery, evaluation, exporting, generate, ingest, intake, platforms, projects, research, review as review_mod, store
 from .feeds import describe as describe_feeds
 from .pipeline import load_run, run_sweep
 from .sources import FEEDS, SOURCE_REGISTRY
@@ -315,6 +315,32 @@ TOOLS: List[Dict[str, Any]] = [
         },
     },
     {
+        "name": "folovo_delivery",
+        "description": "Professional delivery loop: coverage, narrative spine, production path, design request/check, Ready/Accepted and false-Ready. Actions: coverage, coverage-check, spine, path, request, check, status, ready, accept, false-ready.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": ["coverage", "coverage-check", "spine", "path", "request", "check", "measure", "pdf-check", "status", "ready", "accept", "false-ready"]},
+                "project": {"type": "string"},
+                "profile": {"type": "string", "default": "bp-investor"},
+                "gold": {"type": "string", "description": "独立 coverage-gold JSON"},
+                "references": {"type": "string", "description": "参考 JSON；必须带 analysis/use"},
+                "result": {"type": "string", "description": "design-result / deck manifest JSON"},
+                "html": {"type": "string", "description": "HTML for action=measure"},
+                "chrome": {"type": "string", "description": "optional Chrome binary"},
+                "measure": {"type": "boolean", "description": "action=check: measure HTML with headless Chrome"},
+                "pdf": {"type": "string", "description": "PDF for action=pdf-check"},
+                "expect_pages": {"type": "integer", "description": "expected page count for pdf-check"},
+                "design_check": {"type": "string"},
+                "actor": {"type": "string"},
+                "reject": {"type": "boolean"},
+                "reason": {"type": "string"},
+                "artifact": {"type": "string"}
+            },
+            "required": ["action"]
+        }
+    },
+    {
         "name": "folovo_status",
         "description": "Show project status, evidence coverage and next step.",
         "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]},
@@ -598,6 +624,45 @@ def _call_tool(name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
             creative=arguments.get("creative"),
         )
         return _tool_result(json.dumps(result, ensure_ascii=False, indent=2)[:18000], is_error=not result.get("ok"))
+
+    if name == "folovo_delivery":
+        action = str(arguments.get("action") or "").strip()
+        project = str(arguments.get("project") or "").strip()
+        if action in ("false-ready", "measure", "pdf-check"):
+            if action == "measure":
+                result = delivery.measure_html(str(arguments.get("html") or ""), chrome=str(arguments.get("chrome") or ""))
+            elif action == "pdf-check":
+                result = delivery.check_pdf(str(arguments.get("pdf") or ""), expect_pages=int(arguments.get("expect_pages") or 0))
+            else:
+                result = delivery.false_ready_summary()
+        elif not project:
+            return _tool_result("project 不能为空", is_error=True)
+        elif action == "coverage":
+            result = delivery.build_coverage(project, profile=str(arguments.get("profile") or "bp-investor"))
+        elif action == "coverage-check":
+            result = delivery.check_coverage(project, str(arguments.get("gold") or ""))
+        elif action == "spine":
+            result = delivery.build_spine(project)
+        elif action == "path":
+            result = delivery.select_path(project)
+        elif action == "request":
+            result = delivery.build_design_request(project, references_path=str(arguments.get("references") or ""))
+        elif action == "check":
+            result = delivery.check_design_result(
+                project, str(arguments.get("result") or ""), measure=bool(arguments.get("measure", False)))
+        elif action == "measure":
+            result = delivery.measure_html(str(arguments.get("html") or ""), chrome=str(arguments.get("chrome") or ""))
+        elif action == "status":
+            result = delivery.delivery_state(project)
+        elif action == "ready":
+            result = delivery.mark_ready(project, design_check_path=str(arguments.get("design_check") or ""))
+        elif action == "accept":
+            result = delivery.record_acceptance(
+                project, not bool(arguments.get("reject", False)), str(arguments.get("actor") or ""),
+                reason=str(arguments.get("reason") or ""), artifact=str(arguments.get("artifact") or ""))
+        else:
+            return _tool_result("未知 delivery action：%s" % action, is_error=True)
+        return _tool_result(json.dumps(result, ensure_ascii=False, indent=2))
 
     if name == "folovo_status":
         project = projects.load_project(str(arguments["project"]))

@@ -107,6 +107,51 @@ Folovo 是 OVO Lab 产品线的内容生产产品，**用户在自己的 Agent �
 
 `deck` 是导出后的可选动作，不是第五道门。结构草稿和专业版读取已批准稿及证据，只执行 My Voice `manifest.json` 为 Document Renderer 声明的 executable；本次新生成的非空 HTML 与匹配的有效 `render-manifest.json` 同时存在才算渲染成功。导出记录实际模块与 executable 的完整身份哈希。`--tier creative` 生成 `creative-plan.json`（业务目标、受众、事实、缺口与分镜按证据填好，概念、母题、艺术指导和 3–5 张视觉参考留 `pending_author`）与不含固定页的 `deck-brief.json`；宿主按 pending 字段写完后提交概念、视觉参考及自由 HTML 页面到 `deck ... --creative-file creative.json`（MCP `folovo_deck` 的 `creative` 对象），生成实际 `deck.html`，状态为 `pending_visual_qa`。数字必须能在材料中找到；功能成功不等于视觉验收。不承诺 PPTX，不把 HTML 说成可编辑演示文件。导出同时返回 `layout_audit` 和 `deck_review`（`ovo.deck-review/1`：标题承诺数量与页面条目对账、字号下限、每页文字预算、深浅主题翻转、舞台居中与安全区、实测页/栏版心、卡片中部空洞、页脚重叠、破图、叙事节拍、图表与源锚点覆盖、主线页序、证据边界页位置）。创意档没有浏览器 measurements 时是 `UNCHECKED`，不是 `PASS`；error 级问题须写明 `audit_acknowledgement` 才可放行。改版前跑 `python3 -m ovo_content deck diff 旧.json 新.json`。
 
+## 专业交付闭环（deck 之后）
+
+`deck` 产出文件，不等于可以交付。deck 之后用 `delivery` 把「内容覆盖 → 叙事主线 → 设计请求 → 设计检查 → Ready / Accepted」串起来；`next` 会在第一次建立 delivery 产物后自动接管。
+
+```bash
+# 1. 内容覆盖：每个 BP 问题是否上页面、缺什么、为什么省略
+./scripts/folovo delivery coverage <project>
+./scripts/folovo delivery coverage-check <project> --gold coverage-gold.json
+
+# 2. 叙事主线与 page-intent（不是每页都必须有 claim）
+./scripts/folovo delivery spine <project>
+
+# 3. 生产路径：standard / freeform / hybrid
+./scripts/folovo delivery path <project>
+
+# 4. 设计请求：参考、覆盖项、page-intent、约束
+./scripts/folovo delivery request <project> --references references.json
+
+# 5. 测量与检查：产品自己跑 headless Chrome，不信任宿主自报
+./scripts/folovo delivery measure --html deck.html --out measurements.json
+./scripts/folovo delivery check <project> --result design-result.json --measure
+./scripts/folovo delivery pdf-check --pdf deck.pdf --expect-pages 34 --out pdf-check.json
+
+# 6. Ready 与用户接受
+./scripts/folovo delivery ready <project>
+./scripts/folovo delivery accept <project> --actor roy
+./scripts/folovo delivery accept <project> --actor roy --reject --reason "images not relevant"
+./scripts/folovo delivery false-ready
+```
+
+规则：
+
+- `coverage` 是生产侧清单；评测必须用独立的 `coverage-gold.json` 对账，不能自己出题自己判。
+- `covered` 需要「页面 + 证据」；只有大纲或只有事实记 `partial`。
+- `design-check` 只检查合同与测量：参考至少 3 条且有 analysis/use、结果有 renderer 身份、页面有 intent/takeaway、覆盖项有映射、有 measurements。缺测量是 `unchecked`，不是 PASS。
+- `delivery measure` 让产品自己用 headless Chrome 测量 `data-deck-layout`，写出 `measurement_source`（browser + HTML SHA-256）；`check --measure` 会覆盖宿主自报的 measurements。测量仍可被伪造，但不再默认信任宿主数字。
+- `design-check` 会加载 deck 文档并自己重跑 `ovo_content.deck.review`，不信任宿主提交的 verdict；没有 deck 文档直接 block。
+- `pdf-check` 检查页数、可抽取中文字符、替换字符和空页；HTML 通过不等于 PDF 可交付。
+- 有图/图表的页面必须声明 `visual.subject / carries / source`；缺一项即 error。它不判断美，但能防“图很好看但和业务无关”。
+- `delivery_required` 只对 BP/deck/pitch、creative/professional tier 或 deck/design/report 格式启用完整门；普通文章、单页草稿不强制走六步。
+- `Ready` 必须同时有 coverage-check 和 design-check；`Ready` 后被用户拒绝会写一条 `false_ready`。
+- `Accepted` 必须有真实的人或使用记录；不能由生产 Agent 自填。
+- `renderer` 身份只做工程记录，不做质量指标；不要为了 `renderer: my-voice` 牺牲作品质量。
+- 缺设计能力时返回 `blocked` / `missing`，不伪造 deck。
+
 ## 盲评与真实采用
 
 比较内容或视觉候选时，使用同一核心的五个动作：CLI `evaluation prepare|submit|reveal|adopt|report`；MCP `folovo_evaluation_prepare` / `folovo_evaluation_submit` / `folovo_evaluation_reveal` / `folovo_evaluation_adopt` / `folovo_evaluation_report`。
