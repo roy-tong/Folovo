@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.13.1 — 2026-12-03
+
+### Fixed
+
+- Product-side deck measurement now reports the rendered theme (from `data-theme` or the computed background luminance) and the actual item count (elements marked `data-deck-item`, or direct children of `data-deck-items`). `ovo.deck-review/1` therefore catches per-page light/dark alternation and title-count mismatches from the rendered HTML instead of trusting host declarations.
+- A title or claim that promises a count but has no measured item count is now `UNCHECKED` with `claim_counts` named, instead of receiving a PASS it did not verify.
+
+### Verification
+
+- 155 offline tests pass; the F-S08/F-S09 history-regression cases pass 7/7 and 6/6 checks.
+
 ## 0.13.0 — 2026-12-03
 
 ### Added
