@@ -208,6 +208,7 @@ class MeasuredDeckTest(unittest.TestCase):
             slides=[{"title": "页", "html": "<p>页</p>"}])
         self.assertTrue(doc["pages"][0]["overflow"])
 
+    @unittest.skipUnless(SHARED_DECK, "ovo_content.deck not importable")
     def test_unchecked_review_does_not_block(self):
         doc = {
             "schema": "ovo.deck-review/1", "mode": "creative",
