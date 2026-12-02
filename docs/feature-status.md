@@ -48,7 +48,7 @@ The actual evaluation entry is `folovo evaluation prepare` / `folovo_evaluation_
 | Surface | State | Notes |
 | --- | --- | --- |
 | CLI | Available | Most mileage; `next` is the control surface |
-| MCP (stdio, zero dependencies) | Preview | 34 tools; schema and gate parity checked |
+| MCP (stdio, zero dependencies) | Preview | 35 tools; schema and gate parity checked |
 | Skill | Preview | `skills/folovo/SKILL.md`; same package behavior |
 
 ## Sources
