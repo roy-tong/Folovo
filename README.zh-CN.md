@@ -4,9 +4,9 @@
 
 **把信号变成可交付的作品。**
 
-Folovo 是 agent 原生的内容与文档生产产品。你可以给一篇文章、一个产品、一家公司、一个事件，或者一段还没想清楚的想法。你的 agent 用 Folovo 找证据、提选题、搭大纲，再按你真正要发布的平台成稿。同一套证据账本，可以继续生成静态 deck；报告和 PPTX 是下一步。
+Folovo 是 agent 原生的专业信息与内容运营产品。你可以给一篇文章、一个产品、一家公司、一个事件，或者一段还没想清楚的想法。你的 agent 用 Folovo 找证据、提选题、搭大纲，再按你真正要发布的平台成稿。同一套证据账本，可以继续生成静态 deck；报告和 PPTX 是下一步。
 
-它不是一个让你写得更快的 prompt 外壳。它保留证据账本，在证据不够时停下来，并让你确认任务、选题、大纲和成稿。
+它不是通用写作工具，也不是一个让你写得更快的 prompt 外壳。它保留证据账本，在证据不够时停下来，并让你确认任务、选题、大纲和成稿。
 
 [OVO Lab 统一官网](https://roy-tong.github.io/ovo/) · [Folovo 产品页](https://roy-tong.github.io/ovo/folovo/) · [快速开始](docs/quickstart.md) · [能力状态](docs/feature-status.md)
 
@@ -31,26 +31,26 @@ Folovo 把证据和人的判断放进生产线，而不是留到成稿之后再�
 3. **提选题，再搭大纲。** 给出 3–5 个有证据支撑的角度，附判断、缺口和风险。你选一个，再确认大纲。
 4. **按平台成稿。** 公众号、小红书、知乎、X、博客、Newsletter、LinkedIn 或视频脚本。每个平台有自己的长度、结构和段落上限；不合规的稿子会被质量门拦下。
 5. **发布前过质量门。** 引用完整性、无依据陈述、全文数字核对、来源多样性、平台适配。你批准后才导出。
-6. **把已批准稿变成演示稿（可选）。** 结构草稿和专业版根据证据账本，通过 My Voice Document Renderer 生成静态 HTML。创意版加载 My Voice Creative Direction，概念、视觉参考和实际 HTML 由宿主创作。创意输出在独立视觉验收前保持 `pending_visual_qa`。PPTX 尚未实现。
+6. **把已批准稿变成演示稿（可选）。** Folovo 用同一份证据账本生成五页 deck brief；装了 My Voice 时再渲染成静态 HTML：封面、论证结构、交付物、结论，以及最后一页一个紧凑的证据边界。brief 保留证据编号和缺口；导出同时返回两层检查：本地 `layout_audit` 标记过密、过空或连续重复的页面；共享层 `deck_review`（`ovo.deck-review/1`）对账「标题承诺的数量与页面实际条目」、检查字号下限与每页文字预算、左右栏的字号与版心、卡片中部空洞、正文是否压到页脚、深浅主题翻转频率、舞台是否居中并在安全边距内、声明的源材料要点与主线小节是否真的落到了页面上，并拒绝出现在收尾之前、超过一页或篇幅过长的证据边界页。同一套审查还接受叙事契约（投资人十节，或七节点主链）并标出缺失节拍、长篇无图表、正文仍是 AI 空话或内部术语的页面；改版用 `python3 -m ovo_content deck diff 旧.json 新.json` 对比删页、加页与主张变化。创意档若没有浏览器实测数据，会报 `UNCHECKED` 而不是 `PASS`；外壳把每页的实测版心与字号放在 `window.__deckLayout`，回填为 `deck.measurements` 后才判字号与版心。出现 error 级问题会被拒绝，宿主须写明 `audit_acknowledgement` 才能放行。PPTX 尚未实现。自动 deck 是**结构草稿**：证据和页序已就位，但对外 BP、发布会或品牌材料仍需 My Voice 的 Creative Direction 重做视觉。
 
-## 三个场景入口
+## 场景入口
 
-公开能力清单与文档使用同一组场景 ID。Folovo 处于 **early preview**，L2/L3 **未通过**，**不是委托服务**。
+公开能力 manifest 与这些文档使用同一组场景 ID。Folovo 仍是 **early preview**，L2/L3 验收**未通过**，且**不是可委托服务**。
 
-| 场景 | 入口 | 预期输出与尚未完成的验收 |
+| 场景 | 入口 | 预期输出与尚缺验收 |
 | --- | --- | --- |
-| `direct-polish` | CLI `start --intent polish` → `confirm-task` → `prompt` / `apply` → `next`；MCP `folovo_start` → `folovo_confirm_task` → `folovo_apply` → `folovo_next` | 不重复研究、选题和大纲，交付润色稿、原文数字核查与平台审查。具名最终批准、独立盲评、直接采用和 L2/L3 仍未完成。 |
-| `open-host-collaboration` | CLI `context` / `prompt` / `apply` / `next`；MCP `folovo_context`、`folovo_apply`、`folovo_next` | 上下文版本（revision）绑定的宿主产物、来源记录、下游选择性失效和当前下一步。独立跨宿主真实任务、具名结果验收和 L2/L3 仍未完成。 |
-| `creative-deck-delivery` | CLI `deck --tier creative`，再交 `--creative-file`；MCP `folovo_deck` 的 `creative` 对象 | `creative-plan.json`、deck brief 和标记 `pending_visual_qa` 的宿主静态 `deck.html`。没有 PPTX；独立视觉 QA、真实盲评、采用和 L2/L3 仍未完成。 |
+| `direct-polish` | CLI `start --intent polish` → `confirm-task` → `prompt` / `apply` → `next`；MCP `folovo_start` → `folovo_confirm_task` → `folovo_apply` → `folovo_next` | 润色稿、原文数字检查和平台审查，不重复研究、选题或大纲。仍缺具名终审、独立盲评、直接采用和 L2/L3。 |
+| `open-host-collaboration` | CLI `context` / `prompt` / `apply` / `next`；MCP `folovo_context`、`folovo_apply`、`folovo_next` | 绑定修订号的宿主产物、来源、选择性失效和当前下一步。仍缺独立跨宿主真实任务验收、具名结果验收和 L2/L3。 |
+| `creative-deck-delivery` | CLI `deck --tier creative`、`--creative-file`；MCP `folovo_deck` 的 `creative` | `creative-plan.json`、deck brief 和归属宿主的静态 `deck.html`，状态 `pending_visual_qa`；无 PPTX。仍缺独立视觉 QA、真实盲评、采用和 L2/L3。 |
 
-需要真实比较时，用 `folovo evaluation prepare` 或 MCP `folovo_evaluation_prepare`，再按[评测协议](docs/evaluation.md)执行。准备阶段保持 `not_run` / `pending_human_review`；生产 Agent 不能代替独立评审或记录采用。
+真实比较使用 `folovo evaluation prepare` 或 MCP `folovo_evaluation_prepare`，并按[评测协议](docs/evaluation.md)执行。准备阶段保持 `not_run` / `pending_human_review`；生产 Agent 不能自填独立评审或采用。
 
 ## 门是怎么卡的
 
 Folovo 在该慢的地方故意慢。
 
 - **证据门。** 进入选题前，外部证据至少 4 条、独立来源至少 3 个；公司、产品、事件题材还需要一手来源。证据不够时 `next` 会停下来展示缺口。你可以写明理由后显式接受，缺口仍会留在 coverage 和 review 里。
-- **人的确认门。** 完整文章确认任务卡、选题、大纲和成稿；直接润色只确认任务与成稿，不制造中间候选。协议要求 agent 不得自动推进。
+- **人的门。** 完整文章确认任务卡、选题、大纲和成稿；直接润色只确认任务与成稿，不为了满足状态机伪造中间候选。协议要求 agent 不得自动推进。
 - **平台硬约束。** 超过平台长度或段落上限，是质量门失败，不是一条 warning。
 
 ## 三种形态
@@ -137,7 +137,7 @@ folovo-mcp
 
 ## 状态与边界
 
-Folovo 是 **early preview**，也是 OVO Lab 产品线的第四款产品，仍在本地孵化。
+Folovo 是 **early preview**，也是 OVO Lab 的专业信息与内容运营方向，仍在本地孵化。
 
 - v0.8.0 把产品从 Topicovo 更名为 Folovo。内部真实任务和多源 research-to-publish 交付是在 v0.6–v0.7 上验证的；改名不改变行为。
 - v0.9.0 增加可选的 deck 输出：已批准稿变成五页 deck brief，再由 My Voice 渲染成静态 HTML。保留证据编号和缺口，并明确标为结构草稿；暂不产出 PPTX 或报告。My Voice 未安装时，Folovo 只写 brief 并明确报告缺渲染器，不假装生成了演示稿。

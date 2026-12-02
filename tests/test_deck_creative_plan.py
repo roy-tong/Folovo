@@ -273,6 +273,24 @@ class CreativePlanTest(unittest.TestCase):
         self.assertEqual("7.0.0", (manifest["creative"].get("module") or {}).get("manifest_version"))
         self.assertNotIn("renderer_identity", manifest)
 
+    @unittest.skipUnless(knowledge.shared_deck() is not None, "ovo_content.deck not importable")
+    def test_creative_submission_with_a_false_count_is_refused(self) -> None:
+        # 「3 个并发任务」来自已批准稿，数字门通过；数量对账仍应拦住。
+        slides = [{"title": "3 个并发任务", "mode": "Custom", "role": "argument",
+                   "items": 2, "text_chars": 180, "notes": "讲并发",
+                   "html": "<h2>3 个并发任务</h2><p>只排了两条证据</p>"}]
+        with mock.patch.object(knowledge, "shared_voice_modules",
+                               return_value=fake_module(self.home)):
+            with self.assertRaisesRegex(ValueError, "3 个"):
+                deck.apply_creative(self.pid, "D1", self._response(slides=slides))
+            result = deck.apply_creative(self.pid, "D1", self._response(
+                slides=slides,
+                audit_acknowledgement="第三条并发任务在证据页展开，本页只列两条"))
+        self.assertEqual("FAIL", result["deck_review"]["verdict"])
+        review = json.loads(Path(result["deck_review_path"]).read_text(encoding="utf-8"))
+        self.assertEqual("第三条并发任务在证据页展开，本页只列两条",
+                         review["acknowledgement"])
+
     def test_host_required_export_writes_the_plan_with_its_pending_fields(self) -> None:
         with mock.patch.object(knowledge, "shared_voice_modules",
                                return_value=fake_module(self.home)):
