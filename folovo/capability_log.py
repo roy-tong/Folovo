@@ -151,6 +151,11 @@ def report(limit: int = 5) -> Dict[str, Any]:
     if module is None:
         body["reason"] = "ovo_acceptance 不可导入，Folovo 只按本地实现运行，也没有记录"
         return body
+    try:
+        from ovo_acceptance import runtime_manifest  # type: ignore
+        body["module"] = runtime_manifest.module_record(module, distribution="ovo-lab")
+    except (ImportError, OSError, TypeError, ValueError):
+        pass
     summary = module.summarize(path)
     body["summary"] = summary
     # 最近的回落原因：比计数更能说明「到底哪里没接上」。

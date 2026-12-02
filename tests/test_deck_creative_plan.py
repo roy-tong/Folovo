@@ -12,6 +12,7 @@
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import tempfile
@@ -39,16 +40,27 @@ SCORECARD = """# Deck QA 评分表
 
 def fake_module(home: Path):
     fake = mock.Mock()
+    entry = home / "module.md"
+    record = {
+        "name": "creative_direction", "home": str(home), "text": "Creative First",
+        "manifest_version": "7.0.0", "module_version": "1.4.0",
+        "entry": str(entry),
+        "manifest_sha256": "sha256:" + hashlib.sha256(b"manifest").hexdigest(),
+        "entry_sha256": "sha256:" + hashlib.sha256(b"entry").hexdigest(),
+        "executables": [],
+        "inputs": ["business_goal", "audience", "fact_pack", "visual_references"],
+        "outputs": ["creative_contract", "art_direction", "scene_plan", "visual_qa_contract"],
+    }
+    fake.load_module_record.return_value = record
     fake.discover.return_value = {
         "home": str(home), "available": {"creative_direction": True},
         "modules": {"creative_direction": {
-            "version": "1.4.0", "entry": str(home / "module.md"),
-            "inputs": ["business_goal", "audience", "fact_pack", "visual_references"],
-            "outputs": ["creative_contract", "art_direction", "scene_plan", "visual_qa_contract"],
+            "version": "1.4.0", "entry": str(entry),
+            "inputs": record["inputs"], "outputs": record["outputs"],
         }},
         "missing": [],
     }
-    fake.load_module.return_value = "Creative First"
+    fake.load_module.return_value = record["text"]
     return fake
 
 
@@ -136,6 +148,10 @@ class CreativePlanTest(unittest.TestCase):
         plan = self._creative_brief()["creative"]["plan"]
         self.assertEqual(creative.SCHEMA, plan["schema"])
         self.assertEqual("1.4.0", plan["module"]["version"])
+        self.assertEqual("1.4.0", plan["module"].get("module_version"))
+        self.assertEqual("7.0.0", plan["module"].get("manifest_version"))
+        self.assertRegex(plan["module"].get("manifest_sha256", ""), r"^sha256:[0-9a-f]{64}$")
+        self.assertRegex(plan["module"].get("entry_sha256", ""), r"^sha256:[0-9a-f]{64}$")
         self.assertEqual("filled", plan["contract"]["business_objective"]["status"])
         self.assertIn("发布会翻车", plan["contract"]["business_objective"]["value"])
         self.assertEqual(["缺少真实迁移案例"], plan["contract"]["proof_gaps"]["value"])
@@ -253,6 +269,9 @@ class CreativePlanTest(unittest.TestCase):
                             for item in direction["visual_qa_contract"]["items"]))
         manifest = json.loads((Path(result["package"]) / "manifest.json").read_text(encoding="utf-8"))
         self.assertEqual(direction["plan"]["digest"], manifest["creative"]["plan_digest"])
+        self.assertEqual("host", manifest["renderer"])
+        self.assertEqual("7.0.0", (manifest["creative"].get("module") or {}).get("manifest_version"))
+        self.assertNotIn("renderer_identity", manifest)
 
     def test_host_required_export_writes_the_plan_with_its_pending_fields(self) -> None:
         with mock.patch.object(knowledge, "shared_voice_modules",

@@ -402,6 +402,74 @@ class ContentWorkflowTest(unittest.TestCase):
         ok = platforms.fit(wechat, "wechat")
         self.assertNotEqual(ok["verdict"], "FAIL")
 
+    def test_product_change_invalidates_from_topics_and_clears_stale_approval(self) -> None:
+        intake.apply_defaults(self.pid)
+        intake.confirm_task(self.pid)
+        topics = generate.generate_topics(self.pid, count=3, use_model=False)
+        generate.select_topic(self.pid, topics[0]["id"])
+        outline = generate.generate_outline(self.pid, use_model=False)
+        generate.confirm_outline(self.pid, outline["id"])
+        generate.generate_draft(self.pid, platforms=["wechat"], use_model=False)
+        review.review_draft(self.pid, "D1")
+        review.approve_draft(self.pid, "D1")
+
+        project = host_context.apply_to_project(self.pid, {
+            "schema": "folovo.host-context/2",
+            "operations": [{"op": "replace", "path": "/product/name", "value": "Product Y"}],
+        })
+        self.assertTrue(all(item["status"] == "invalidated"
+                            for item in projects.read_json(self.pid, "topics.json", [])))
+        self.assertEqual("invalidated", projects.read_json(self.pid, "outlines/O1.json", {})["status"])
+        draft = projects.read_json(self.pid, "drafts/D1.json", {})
+        self.assertEqual("invalidated", draft["status"])
+        self.assertNotIn("approved_review", draft)
+        with self.assertRaisesRegex(ValueError, "失效"):
+            generate.select_topic(self.pid, topics[0]["id"])
+        with self.assertRaisesRegex(ValueError, "失效"):
+            generate.confirm_outline(self.pid, outline["id"])
+        self.assertEqual("topics", agent.next_step(self.pid)["stage"])
+        self.assertEqual(1, project["host_context_revision"])
+
+    def _approved_chain(self):
+        intake.apply_defaults(self.pid)
+        intake.confirm_task(self.pid)
+        topics = generate.generate_topics(self.pid, count=3, use_model=False)
+        generate.select_topic(self.pid, topics[0]["id"])
+        outline = generate.generate_outline(self.pid, use_model=False)
+        generate.confirm_outline(self.pid, outline["id"])
+        generate.generate_draft(self.pid, platforms=["wechat"], use_model=False)
+        review.review_draft(self.pid, "D1")
+        review.approve_draft(self.pid, "D1")
+        return topics, outline
+
+    def test_length_change_preserves_topics_but_regenerates_outline_and_downstream(self) -> None:
+        topics, outline = self._approved_chain()
+        host_context.apply_to_project(self.pid, {
+            "schema": "folovo.host-context/2",
+            "operations": [{"op": "replace", "path": "/constraints/length", "value": 1200}],
+        })
+        self.assertEqual("selected", projects.read_json(self.pid, "topics.json", [])[0]["status"])
+        self.assertEqual("invalidated", projects.read_json(self.pid, "outlines/O1.json", {})["status"])
+        draft = projects.read_json(self.pid, "drafts/D1.json", {})
+        self.assertEqual("invalidated", draft["status"])
+        self.assertNotIn("approved_review", draft)
+        self.assertEqual("outline", agent.next_step(self.pid)["stage"])
+
+    def test_format_and_angle_changes_regenerate_from_topics(self) -> None:
+        for path, value in (("/constraints/format", "review"),
+                            ("/constraints/angle_hint", "新的论证角度")):
+            with self.subTest(path=path):
+                self._approved_chain()
+                host_context.apply_to_project(self.pid, {
+                    "schema": "folovo.host-context/2",
+                    "operations": [{"op": "replace", "path": path, "value": value}],
+                })
+                self.assertTrue(all(item["status"] == "invalidated"
+                                    for item in projects.read_json(self.pid, "topics.json", [])))
+                self.assertEqual("invalidated", projects.read_json(self.pid, "outlines/O1.json", {})["status"])
+                self.assertNotIn("approved_review", projects.read_json(self.pid, "drafts/D1.json", {}))
+                self.assertEqual("topics", agent.next_step(self.pid)["stage"])
+
     def test_adapt_fallback_uses_profile_max_not_hardcoded_700(self) -> None:
         body = "这是一段用于测试小红书长度上限的正文。" * 40
         adapted = platforms.adapt_fallback(f"# 标题\n\n{body}", "xiaohongshu", {}, ["AI"])

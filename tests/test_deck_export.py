@@ -1,14 +1,16 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import subprocess
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest import mock
 
-from folovo import agent, deck, generate, intake, projects, review
+from folovo import agent, deck, generate, intake, knowledge, projects, review
 from folovo.normalize import iso, now_utc
 
 
@@ -92,8 +94,19 @@ class DeckExportTest(unittest.TestCase):
 
     def _fake_renderer(self) -> Path:
         root = Path(self.tmp.name) / "fake-myvoice"
-        script = root / "registry" / "render_deck.py"
+        script = root / "tools" / "manifest-selected-renderer.py"
         script.parent.mkdir(parents=True)
+        entry = root / "declarations" / "renderer.txt"
+        entry.parent.mkdir()
+        entry.write_text("manifest declared renderer", encoding="utf-8")
+        (root / "manifest.json").write_text(json.dumps({
+            "schema": "my-voice.modules/1", "version": "6.7.8",
+            "modules": {"document_renderer": {
+                "version": "2.3.4", "entry": "declarations/renderer.txt",
+                "inputs": ["approved_content"], "outputs": ["html", "render_manifest"],
+                "executables": ["tools/manifest-selected-renderer.py"],
+            }},
+        }), encoding="utf-8")
         script.write_text(
             """import argparse, json, pathlib
 p = argparse.ArgumentParser()
@@ -106,7 +119,12 @@ a = p.parse_args()
 brief = json.loads(pathlib.Path(a.brief).read_text(encoding="utf-8"))
 html = "<html><body>" + "".join("<section class=\\"slide\\">" + s["component"] + "</section>" for s in brief["slides"]) + "</body></html>"
 pathlib.Path(a.out).write_text(html, encoding="utf-8")
-pathlib.Path(a.manifest_out).write_text(json.dumps({"slides": len(brief["slides"])}), encoding="utf-8")
+pathlib.Path(a.manifest_out).write_text(json.dumps({
+    "schema": "my-voice.deck-manifest/1",
+    "title": brief["title"], "theme": a.theme or brief.get("theme") or "executive-editorial",
+    "slide_count": len(brief["slides"]), "components": [s["component"] for s in brief["slides"]],
+    "html": str(pathlib.Path(a.out).resolve()),
+}), encoding="utf-8")
 print(json.dumps({"ok": True, "slides": len(brief["slides"]), "html": a.out}))
 """,
             encoding="utf-8",
@@ -156,6 +174,21 @@ print(json.dumps({"ok": True, "slides": len(brief["slides"]), "html": a.out}))
         self.assertTrue(Path(result["notes"]).exists())
         self.assertIsNone(result["html"])
 
+    def test_filename_decoy_does_not_replace_missing_manifest_renderer(self) -> None:
+        self._approved()
+        home = Path(self.tmp.name) / "decoy-myvoice"
+        script = home / "registry" / "render_deck.py"
+        script.parent.mkdir(parents=True)
+        script.write_text("raise RuntimeError('filename guess was used')", encoding="utf-8")
+        (home / "manifest.json").write_text(json.dumps({
+            "schema": "my-voice.modules/1", "version": "1.0.0", "modules": {},
+        }), encoding="utf-8")
+        os.environ["FOLOVO_MYVOICE_HOME"] = str(home)
+        result = deck.export_deck(self.pid, "D1")
+        self.assertFalse(result["ok"])
+        self.assertEqual("missing", result["renderer"])
+        self.assertIsNone(result["html"])
+
     def test_fake_renderer_produces_html_and_next_hint(self) -> None:
         self._approved()
         os.environ["FOLOVO_MYVOICE_HOME"] = str(self._fake_renderer())
@@ -180,6 +213,41 @@ print(json.dumps({"ok": True, "slides": len(brief["slides"]), "html": a.out}))
         brief = deck.build_brief(self.pid, "D1", platform="xiaohongshu")
         self.assertEqual("D1-xiaohongshu", brief["source"]["platform_variant"])
 
+    def test_deck_requires_approval_bound_to_current_canonical_review(self) -> None:
+        self._approved()
+        draft = projects.read_json(self.pid, "drafts/D1.json", {})
+        draft["markdown"] += "\n\n补充一句已重新送审的话。"
+        draft["status"] = "draft_ready"
+        projects.write_json(self.pid, "drafts/D1.json", draft)
+        review.review_draft(self.pid, "D1")
+        draft = projects.read_json(self.pid, "drafts/D1.json", {})
+        draft["status"] = "approved"
+        projects.write_json(self.pid, "drafts/D1.json", draft)
+        with self.assertRaisesRegex(ValueError, "批准|approve"):
+            deck.build_brief(self.pid, "D1", platform="blog")
+
+        review.approve_draft(self.pid, "D1")
+        draft = projects.read_json(self.pid, "drafts/D1.json", {})
+        draft["approved_review"]["content_sha256"] = ""
+        projects.write_json(self.pid, "drafts/D1.json", draft)
+        with self.assertRaisesRegex(ValueError, "批准|approve"):
+            deck.build_brief(self.pid, "D1", platform="blog")
+
+    def test_deck_requires_current_variant_approval_not_base_fallback(self) -> None:
+        self._approved()
+        review.review_draft(self.pid, "D1-xiaohongshu")
+        review.approve_draft(self.pid, "D1-xiaohongshu")
+        variant = projects.read_json(self.pid, "drafts/D1-xiaohongshu.json", {})
+        variant["markdown"] += "\n\n补充一句已重新送审的话。"
+        variant["status"] = "generated"
+        projects.write_json(self.pid, "drafts/D1-xiaohongshu.json", variant)
+        review.review_draft(self.pid, "D1-xiaohongshu")
+        variant = projects.read_json(self.pid, "drafts/D1-xiaohongshu.json", {})
+        variant["status"] = "approved"
+        projects.write_json(self.pid, "drafts/D1-xiaohongshu.json", variant)
+        with self.assertRaisesRegex(ValueError, "批准|approve"):
+            deck.build_brief(self.pid, "D1", platform="xiaohongshu")
+
     def test_export_deck_timeout_is_reported(self) -> None:
         self._approved()
         os.environ["FOLOVO_MYVOICE_HOME"] = str(self._fake_renderer())
@@ -194,10 +262,224 @@ print(json.dumps({"ok": True, "slides": len(brief["slides"]), "html": a.out}))
 
     def test_renderer_identity_is_recorded(self) -> None:
         self._approved()
-        os.environ["FOLOVO_MYVOICE_HOME"] = str(self._fake_renderer())
+        home = self._fake_renderer()
+        os.environ["FOLOVO_MYVOICE_HOME"] = str(home)
         result = deck.export_deck(self.pid, "D1")
-        self.assertTrue(result["renderer_identity"]["fingerprint"].startswith("sha256:"))
-        self.assertEqual("unknown", result["renderer_identity"]["compatibility"])
+        self.assertTrue(result["ok"], result)
+        identity = result["renderer_identity"]
+        executable = home / "tools" / "manifest-selected-renderer.py"
+        entry = home / "declarations" / "renderer.txt"
+        self.assertEqual(str(executable.resolve()), identity["executable"])
+        self.assertEqual("6.7.8", identity["manifest_version"])
+        self.assertEqual("2.3.4", identity["module_version"])
+        self.assertEqual("sha256:" + hashlib.sha256((home / "manifest.json").read_bytes()).hexdigest(),
+                         identity["manifest_sha256"])
+        self.assertEqual("sha256:" + hashlib.sha256(entry.read_bytes()).hexdigest(),
+                         identity["entry_sha256"])
+        self.assertEqual("sha256:" + hashlib.sha256(executable.read_bytes()).hexdigest(),
+                         identity["executable_sha256"])
+        self.assertEqual(identity["executable_sha256"], identity["fingerprint"])
+        self.assertRegex(identity["fingerprint"], r"^sha256:[0-9a-f]{64}$")
+        self.assertEqual("unknown", identity["compatibility"])
+        render_manifest = json.loads(Path(result["render_manifest"]).read_text(encoding="utf-8"))
+        self.assertEqual("my-voice.deck-manifest/1", render_manifest["schema"])
+        self.assertEqual(str(Path(result["html"]).resolve()), render_manifest["html"])
+
+    def test_stale_html_and_render_manifest_are_not_success(self) -> None:
+        self._approved()
+        home = self._fake_renderer()
+        os.environ["FOLOVO_MYVOICE_HOME"] = str(home)
+        package = projects.project_dir(self.pid) / "exports" / "deck-D1"
+        package.mkdir(parents=True)
+        (package / "deck.html").write_text("stale HTML", encoding="utf-8")
+        (package / "render-manifest.json").write_text("stale manifest", encoding="utf-8")
+        completed = subprocess.CompletedProcess(["renderer"], 0, stdout='{"ok": true}', stderr="")
+        with mock.patch.object(deck, "myvoice_home", return_value=home), \
+             mock.patch.object(deck.subprocess, "run", return_value=completed):
+            result = deck.export_deck(self.pid, "D1")
+        self.assertFalse(result["ok"])
+        self.assertEqual("error", result["renderer"])
+        self.assertIsNone(result["html"])
+
+    def test_touch_only_renderer_cannot_revalidate_stale_pair(self) -> None:
+        self._approved()
+        os.environ["FOLOVO_MYVOICE_HOME"] = str(self._fake_renderer())
+        first = deck.export_deck(self.pid, "D1")
+        self.assertTrue(first["ok"], first)
+        package = Path(first["package"])
+        def touch_only(cmd, **kwargs):
+            for name in ("deck.html", "render-manifest.json"):
+                path = package / name
+                stat = path.stat()
+                os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1000000))
+            return subprocess.CompletedProcess(cmd, 0, stdout='{"ok": true}', stderr="")
+        with mock.patch.object(deck.subprocess, "run", side_effect=touch_only):
+            result = deck.export_deck(self.pid, "D1")
+        self.assertFalse(result["ok"])
+        self.assertIsNone(result["html"])
+
+    def test_concurrent_final_write_cannot_complete_noop_invocation(self) -> None:
+        self._approved()
+        os.environ["FOLOVO_MYVOICE_HOME"] = str(self._fake_renderer())
+        first = deck.export_deck(self.pid, "D1")
+        self.assertTrue(first["ok"], first)
+        package = Path(first["package"])
+        def concurrent_noop(cmd, **kwargs):
+            def write_old_destination():
+                (package / "deck.html").write_text("concurrent old-destination write", encoding="utf-8")
+                stat = (package / "render-manifest.json").stat()
+                os.utime(package / "render-manifest.json",
+                         ns=(stat.st_atime_ns, stat.st_mtime_ns + 1000000))
+            writer = threading.Thread(target=write_old_destination)
+            writer.start()
+            writer.join()
+            return subprocess.CompletedProcess(cmd, 0, stdout='{"ok": true}', stderr="")
+        with mock.patch.object(deck.subprocess, "run", side_effect=concurrent_noop):
+            result = deck.export_deck(self.pid, "D1")
+        self.assertFalse(result["ok"])
+        self.assertIsNone(result["html"])
+
+    def test_executable_replacement_after_execution_fails_validation(self) -> None:
+        self._approved()
+        home = self._fake_renderer()
+        os.environ["FOLOVO_MYVOICE_HOME"] = str(home)
+        script = home / "tools" / "manifest-selected-renderer.py"
+        real_run = deck.subprocess.run
+        def replace_after_render(cmd, **kwargs):
+            completed = real_run(cmd, **kwargs)
+            script.write_text("# replaced after renderer execution\n", encoding="utf-8")
+            return completed
+        with mock.patch.object(deck.subprocess, "run", side_effect=replace_after_render):
+            result = deck.export_deck(self.pid, "D1")
+        self.assertFalse(result["ok"])
+        self.assertIsNone(result["html"])
+        self.assertRegex(result.get("error", ""), "executable|变化|changed")
+
+    def test_second_quarantine_failure_restores_previous_pair(self) -> None:
+        self._approved()
+        os.environ["FOLOVO_MYVOICE_HOME"] = str(self._fake_renderer())
+        first = deck.export_deck(self.pid, "D1")
+        self.assertTrue(first["ok"], first)
+        html_path = Path(first["html"])
+        render_manifest = Path(first["render_manifest"])
+        original_html = html_path.read_bytes()
+        original_manifest = render_manifest.read_bytes()
+        original_replace = Path.replace
+
+        def fail_second_quarantine(path, target):
+            if path == render_manifest and Path(target).name == "previous-render-manifest.json":
+                raise OSError("injected second quarantine failure")
+            return original_replace(path, target)
+
+        with mock.patch.object(Path, "replace", new=fail_second_quarantine):
+            result = deck.export_deck(self.pid, "D1")
+        self.assertFalse(result["ok"])
+        self.assertIn("injected second quarantine failure", result["error"])
+        self.assertTrue(html_path.is_file(), "previous HTML was lost after second quarantine failure")
+        self.assertTrue(render_manifest.is_file())
+        self.assertEqual(original_html, html_path.read_bytes())
+        self.assertEqual(original_manifest, render_manifest.read_bytes())
+
+    def test_renderer_success_without_output_is_error(self) -> None:
+        self._approved()
+        os.environ["FOLOVO_MYVOICE_HOME"] = str(self._fake_renderer())
+        completed = subprocess.CompletedProcess(["renderer"], 0, stdout='{"ok": true}', stderr="")
+        with mock.patch.object(deck.subprocess, "run", return_value=completed):
+            result = deck.export_deck(self.pid, "D1")
+        self.assertFalse(result["ok"])
+        self.assertIsNone(result["html"])
+
+    def test_empty_new_html_is_not_success(self) -> None:
+        self._approved()
+        home = self._fake_renderer()
+        os.environ["FOLOVO_MYVOICE_HOME"] = str(home)
+        for content in ("", " \n\t"):
+            with self.subTest(content=repr(content)):
+                def render_empty(cmd, **kwargs):
+                    out = Path(cmd[cmd.index("--out") + 1])
+                    out.write_text(content, encoding="utf-8")
+                    brief = json.loads(Path(cmd[cmd.index("--brief") + 1]).read_text(encoding="utf-8"))
+                    Path(cmd[cmd.index("--manifest-out") + 1]).write_text(json.dumps({
+                        "schema": "my-voice.deck-manifest/1", "title": brief["title"],
+                        "theme": brief["theme"], "slide_count": len(brief["slides"]),
+                        "components": [slide["component"] for slide in brief["slides"]],
+                        "html": str(out.resolve()),
+                    }), encoding="utf-8")
+                    return subprocess.CompletedProcess(cmd, 0, stdout='{"ok": true}', stderr="")
+                with mock.patch.object(deck, "myvoice_home", return_value=home), \
+                     mock.patch.object(deck.subprocess, "run", side_effect=render_empty):
+                    result = deck.export_deck(self.pid, "D1")
+                self.assertFalse(result["ok"])
+                self.assertIsNone(result["html"])
+
+    def test_new_html_without_render_manifest_is_not_success(self) -> None:
+        self._approved()
+        home = self._fake_renderer()
+        os.environ["FOLOVO_MYVOICE_HOME"] = str(home)
+        def render_without_manifest(cmd, **kwargs):
+            Path(cmd[cmd.index("--out") + 1]).write_text("new HTML", encoding="utf-8")
+            return subprocess.CompletedProcess(cmd, 0, stdout='{"ok": true}', stderr="")
+        with mock.patch.object(deck, "myvoice_home", return_value=home), \
+             mock.patch.object(deck.subprocess, "run", side_effect=render_without_manifest):
+            result = deck.export_deck(self.pid, "D1")
+        self.assertFalse(result["ok"])
+        self.assertIsNone(result["html"])
+
+    def test_mismatched_render_manifest_is_not_success(self) -> None:
+        self._approved()
+        home = self._fake_renderer()
+        os.environ["FOLOVO_MYVOICE_HOME"] = str(home)
+        def render_mismatch(cmd, **kwargs):
+            out = Path(cmd[cmd.index("--out") + 1])
+            out.write_text("new HTML", encoding="utf-8")
+            Path(cmd[cmd.index("--manifest-out") + 1]).write_text(json.dumps({
+                "schema": "my-voice.deck-manifest/1", "html": str(out.resolve()),
+                "slide_count": 999, "components": [],
+            }), encoding="utf-8")
+            return subprocess.CompletedProcess(cmd, 0, stdout='{"ok": true}', stderr="")
+        with mock.patch.object(deck, "myvoice_home", return_value=home), \
+             mock.patch.object(deck.subprocess, "run", side_effect=render_mismatch):
+            result = deck.export_deck(self.pid, "D1")
+        self.assertFalse(result["ok"])
+        self.assertIsNone(result["html"])
+
+    def test_real_myvoice_manifest_renderer_when_explicitly_enabled(self) -> None:
+        if os.environ.get("FOLOVO_TEST_REAL_MYVOICE") != "1":
+            self.skipTest("set FOLOVO_TEST_REAL_MYVOICE=1 for real module acceptance")
+        home = Path("/Users/tongxiarui/Documents/AI 工作台/05-工具中心/skills/my-voice")
+        self.assertTrue((home / "manifest.json").is_file(), "gated real My Voice is unavailable")
+        self._approved()
+        os.environ["FOLOVO_MYVOICE_HOME"] = str(home)
+        records = {}
+        for name in ("writing_engine", "creative_direction", "document_renderer"):
+            record = knowledge.load_voice_module(name, home=str(home))
+            self.assertTrue(record["available"], record)
+            self.assertTrue(record["text"].strip())
+            self.assertEqual("2.6.0", record["manifest_version"])
+            self.assertEqual("1.0.0", record["module_version"])
+            self.assertEqual("sha256:" + hashlib.sha256((home / "manifest.json").read_bytes()).hexdigest(),
+                             record["manifest_sha256"])
+            self.assertRegex(record["entry_sha256"], r"^sha256:[0-9a-f]{64}$")
+            records[name] = record
+        pack = generate.prompt_pack(self.pid, "draft")
+        self.assertIn(records["writing_engine"]["text"].strip(), pack["system"])
+        self.assertEqual(records["writing_engine"]["entry_sha256"],
+                         pack["writing_engine"]["entry_sha256"])
+        creative_brief = deck.build_brief(self.pid, "D1", tier="creative")
+        self.assertEqual(records["creative_direction"]["entry_sha256"],
+                         creative_brief["creative"]["module"]["entry_sha256"])
+        self.assertEqual(records["creative_direction"]["text"],
+                         creative_brief["creative"]["instructions"])
+        result = deck.export_deck(self.pid, "D1")
+        self.assertTrue(result["ok"], result)
+        self.assertEqual("my-voice", result["renderer"])
+        self.assertGreater(Path(result["html"]).stat().st_size, 0)
+        self.assertEqual("2.6.0", result["renderer_identity"]["manifest_version"])
+        self.assertEqual("1.0.0", result["renderer_identity"]["module_version"])
+        self.assertRegex(result["renderer_identity"]["executable_sha256"], r"^sha256:[0-9a-f]{64}$")
+        render_manifest = json.loads(Path(result["render_manifest"]).read_text(encoding="utf-8"))
+        self.assertEqual("my-voice.deck-manifest/1", render_manifest["schema"])
+        self.assertEqual(str(Path(result["html"]).resolve()), render_manifest["html"])
 
     def test_next_suggests_optional_deck_before_export(self) -> None:
         self._approved()

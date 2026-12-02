@@ -100,8 +100,9 @@ _OPEN_ACTIONS = {
 
 
 def _draft_next_step(project_id: str, draft: Dict[str, Any]) -> Dict[str, Any]:
+    project = load_project(project_id)
     review = read_json(project_id, "reviews/R1.json", {})
-    if not review or review.get("status") == "invalidated":
+    if not review or not projects.is_current_dependency(project, review):
         return {
             "stage": "review", "project_id": project_id,
             "next_tool": "folovo_review", "requires_user_confirmation": False,
@@ -190,7 +191,7 @@ def _next_step(project_id: str) -> Dict[str, Any]:
         }
 
     draft = read_json(project_id, "drafts/D1.json", {})
-    if draft and draft.get("status") != "invalidated":
+    if draft and projects.is_current_dependency(project, draft):
         return _draft_next_step(project_id, draft)
     if project.get("intent") == "polish" and (project.get("seed") or {}).get("text"):
         return {
@@ -211,7 +212,8 @@ def _next_step(project_id: str) -> Dict[str, Any]:
             "next_command": f"folovo research {project_id} --preview",
         }
 
-    topics = read_json(project_id, "topics.json", [])
+    topics = [topic for topic in read_json(project_id, "topics.json", [])
+              if projects.is_current_dependency(project, topic)]
     if project.get("intent") != "polish" and not topics:
         evidence_gate = research.gate(project_id)
         if evidence_gate["blocked"]:
@@ -257,6 +259,8 @@ def _next_step(project_id: str) -> Dict[str, Any]:
         }
 
     outline = read_json(project_id, "outlines/O1.json", {})
+    if outline and not projects.is_current_dependency(project, outline):
+        outline = {}
     if project.get("intent") != "polish" and not outline:
         return {
             "stage": "outline",

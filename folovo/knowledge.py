@@ -92,6 +92,60 @@ def shared_voice_modules():
     return _load("voice_modules")
 
 
+def voice_identity(record: Dict[str, Any]) -> Dict[str, Any]:
+    version = str(record.get("module_version") or record.get("version") or "")
+    return {
+        "name": str(record.get("name") or ""),
+        "home": str(record.get("home") or ""),
+        "manifest_version": str(record.get("manifest_version") or ""),
+        "module_version": version,
+        "version": version,
+        "entry": str(record.get("entry") or ""),
+        "inputs": list(record.get("inputs") or []),
+        "outputs": list(record.get("outputs") or []),
+        "manifest_sha256": str(record.get("manifest_sha256") or ""),
+        "entry_sha256": str(record.get("entry_sha256") or ""),
+        "executables": [dict(item) for item in record.get("executables") or []
+                        if isinstance(item, dict)],
+    }
+
+
+def load_voice_module(name: str, home: Optional[str] = None) -> Dict[str, Any]:
+    """Load actual module text and identity, with a legacy shared-layer fallback."""
+    selected_home = home or os.environ.get("FOLOVO_MYVOICE_HOME") or None
+    if selected_home and not Path(selected_home).expanduser().is_dir():
+        return {"name": name, "home": selected_home, "text": "", "available": False,
+                "reason": "configured My Voice home is not a directory: %s" % selected_home}
+    module = shared_voice_modules()
+    if module is None:
+        return {"name": name, "home": selected_home or "", "text": "", "available": False,
+                "reason": "ovo_content.voice_modules not importable"}
+    recorder = getattr(module, "load_module_record", None)
+    if callable(recorder):
+        try:
+            record = recorder(name, home=selected_home)
+        except (OSError, ValueError) as exc:
+            return {"name": name, "home": selected_home or "", "text": "", "available": False,
+                    "reason": str(exc)}
+        if isinstance(record, dict) and isinstance(record.get("text"), str):
+            return dict(record, available=True)
+    try:
+        found = module.discover(selected_home)
+        declaration = dict((found.get("modules") or {}).get(name) or {})
+        if not declaration and not (found.get("available") or {}).get(name):
+            return {"name": name, "home": str(found.get("home") or ""), "text": "",
+                    "available": False,
+                    "reason": str(found.get("reason") or "module not declared")}
+        text = module.load_module(name, home=selected_home)
+    except (OSError, ValueError) as exc:
+        return {"name": name, "home": selected_home or "", "text": "", "available": False,
+                "reason": str(exc)}
+    return dict(declaration, name=name, home=str(found.get("home") or ""), text=text,
+                manifest_version=str(found.get("version") or ""),
+                module_version=str(declaration.get("version") or ""),
+                manifest_sha256="", entry_sha256="", executables=[], available=True)
+
+
 def _topic(rule_id: str) -> str:
     parts = str(rule_id).split(".")
     return ".".join(parts[2:]) if len(parts) > 2 else str(rule_id)

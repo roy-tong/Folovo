@@ -1,6 +1,6 @@
 ---
 name: folovo
-description: Folovo 内容生产工作流：从一篇文章、产品、公司、事件、人物、技术、政策或随机文本出发，先由 Agent 引导补齐平台/读者/目标，再扩展研究、建立证据账本、生成选题和大纲；用户确认后按公众号/小红书/知乎/X 等平台写成有引用的成稿。也保留关键词多信源 sweep、SQLite 时间序列、MCP/CLI，以及可选的静态 deck 输出（需 My Voice）。触发词：Folovo、内容生产、选题、大纲、成稿、事件复盘、产品评测、公司观察、平台改写、公众号、小红书、知乎、多信源采集、研究素材、AIHOT 数据。
+description: Folovo 内容生产工作流：从一篇文章、产品、公司、事件、人物、技术、政策或随机文本出发，先由 Agent 引导补齐平台/读者/目标，再扩展研究、建立证据账本、生成选题和大纲；用户确认后按公众号/小红书/知乎/X 等平台写成有引用的成稿。规范场景为 direct-polish（已有文章直接润色）、open-host-collaboration（宿主上下文与语义产物协作）、creative-deck-delivery（已批准稿生成创意静态 HTML，无 PPTX，视觉 QA 待完成）。也保留关键词多信源 sweep、SQLite 时间序列、MCP/CLI（34 个 MCP 工具）和真实盲评入口。触发词：Folovo、直接润色、文章润色、宿主协作、创意 deck、内容生产、选题、大纲、成稿、事件复盘、产品评测、公司观察、平台改写、公众号、小红书、知乎、多信源采集、研究素材、AIHOT 数据。
 ---
 
 # Folovo
@@ -19,8 +19,22 @@ Folovo 是 OVO Lab 产品线的内容生产产品，**用户在自己的 Agent �
 ## 已有材料与宿主委托
 
 - 宿主已经知道读者、平台或产品信息时，用 `context <project> --file context.json`（MCP `folovo_context`，直接传 `context` 对象），不要重复问已知答案。嵌套字段有白名单；目标变化会让受影响的旧稿和审查失效。
-- 宿主完成选题、大纲、成稿或平台改写时，用 `apply <project> <stage> --file response.json`（MCP `folovo_apply`，直接传 `response` 对象）。来源身份可写在 provenance；这不替代质量门。
+- 精确修改用 `folovo.host-context/2`：`operations` 是按顺序执行的数组，每项为 `{"op":"patch|replace|remove","path":"/product/name","value":...}`；`remove` 不带 `value`。`patch /product` 只合并给定字段，`replace /urls` 替换整个数组，`remove /constraints/tone` 删除该约束，`replace` 空字符串也是有效修改。只有有效业务变化增加 revision；旧 revision 或 invalidated 产物必须按 `next` 从最早阶段重新生成，不能 review/approve/export/deck。旧 `/1` 上下文仍可使用。
+- 宿主完成选题、大纲、成稿或平台改写时，用 `apply <project> <stage> --file response.json`（MCP `folovo_apply`，直接传 `response` 对象）。把所用 prompt pack 的 `host_context_revision` 原样放回 response；省略按 0 处理，项目更新后会拒绝旧响应。成稿和平台改写还要原样放回 `prompt_sha256` 与 `writing_engine`；apply 只接受已签发且 stage/platform/revision 匹配的绑定，不在提交时重载模块，没有已验证 prompt 的直接提交不记 Writing Engine 身份。来源身份可写在 provenance；这不替代质量门。
+- 修改后重新 review 不等于重新 approve。export/deck 会核对当前 review ID、草稿/评审/批准内容哈希和批准 revision；变体也必须有自己的批准证据，不会静默退回 canonical。
 - 已有文章只要求润色时，创建 `intent=polish` 项目，确认任务后直接提交 `draft`。`next` 会进入 review，不强迫重新研究、选题和大纲；成稿批准仍由用户完成。
+
+## 场景入口（规范 ID）
+
+先按用户手上的材料选择场景，再调用 `next`；不要为了套完整文章流程而制造研究、选题或大纲。
+
+| 场景 | 什么时候进入 | 第一入口与预期输出 |
+| --- | --- | --- |
+| `direct-polish` | 用户已有文章，只要润色、压缩或按平台改写，不新增事实 | `./scripts/folovo start <article> --project polish --intent polish` → `./scripts/folovo confirm-task polish`；MCP 依次调用 `folovo_start`（设 `intent=polish`）→ `folovo_confirm_task` → `folovo_apply` → `folovo_next`。确认任务后用 `prompt` / `apply` 或 `folovo_apply` 交草稿，`next` 直接进入 review。输出润色稿、原文数字核查与平台审查；最终批准、独立盲评、直接采用和 L2/L3 仍未验收。 |
+| `open-host-collaboration` | 宿主已有读者/产品上下文，或已生成选题、大纲、草稿、平台稿 | `context` / `prompt` / `apply` / `next`；MCP `folovo_context` / `folovo_apply` / `folovo_next`。输出带上下文版本（revision）与来源记录的产物、选择性失效状态和下一步；独立跨宿主真实任务、具名结果验收和 L2/L3 仍未完成。 |
+| `creative-deck-delivery` | 已有批准稿，需要宿主完成创意概念、视觉参考与自由页面 | `deck <project> D1 --tier creative`，再用 `--creative-file`；MCP `folovo_deck` 传 `creative`。输出 `creative-plan.json`、deck brief 和静态 `deck.html`（`pending_visual_qa`）；无 PPTX，独立视觉 QA、真实盲评、采用和 L2/L3 仍未完成。 |
+
+真实比较从 `evaluation prepare` / `folovo_evaluation_prepare` 开始，协议见下文「盲评与真实采用」。准备数据不等于独立评审或通过验收。
 
 ## 什么时候用
 
@@ -91,7 +105,16 @@ Folovo 是 OVO Lab 产品线的内容生产产品，**用户在自己的 Agent �
 
 离线/无模型时加 `--no-model`，会生成**骨架稿**并在草稿里标注；接入宿主模型或 API 后才生成完整长稿。
 
-`deck` 是导出后的可选动作，不是第五道门。结构草稿和专业版读取已批准稿及证据，由 My Voice 组件渲染。`--tier creative` 生成 `creative-plan.json`（业务目标、受众、事实、缺口与分镜按证据填好，概念、母题、艺术指导和 3–5 张视觉参考留 `pending_author`）与不含固定页的 `deck-brief.json`；宿主按 pending 字段写完后提交概念、视觉参考及自由 HTML 页面到 `deck ... --creative-file creative.json`（MCP `folovo_deck` 的 `creative` 对象），生成实际 `deck.html`，状态为 `pending_visual_qa`。数字必须能在材料中找到；功能成功不等于视觉验收。不承诺 PPTX，不把 HTML 说成可编辑演示文件。
+`deck` 是导出后的可选动作，不是第五道门。结构草稿和专业版读取已批准稿及证据，只执行 My Voice `manifest.json` 为 Document Renderer 声明的 executable；本次新生成的非空 HTML 与匹配的有效 `render-manifest.json` 同时存在才算渲染成功。导出记录实际模块与 executable 的完整身份哈希。`--tier creative` 生成 `creative-plan.json`（业务目标、受众、事实、缺口与分镜按证据填好，概念、母题、艺术指导和 3–5 张视觉参考留 `pending_author`）与不含固定页的 `deck-brief.json`；宿主按 pending 字段写完后提交概念、视觉参考及自由 HTML 页面到 `deck ... --creative-file creative.json`（MCP `folovo_deck` 的 `creative` 对象），生成实际 `deck.html`，状态为 `pending_visual_qa`。数字必须能在材料中找到；功能成功不等于视觉验收。不承诺 PPTX，不把 HTML 说成可编辑演示文件。
+
+## 盲评与真实采用
+
+比较内容或视觉候选时，使用同一核心的五个动作：CLI `evaluation prepare|submit|reveal|adopt|report`；MCP `folovo_evaluation_prepare` / `folovo_evaluation_submit` / `folovo_evaluation_reveal` / `folovo_evaluation_adopt` / `folovo_evaluation_report`。
+
+- `prepare` 的每个候选必须同时提供原始 `path` 和单独、已授权的盲化 `review_path`（CLI 用成对的 `--candidate` / `--review`）。缺盲化版本就停止。公开包只含盲化字节、随机不透明 ID 和相对文件名；原始字节、双重 hash 与身份映射留在 `private/`。
+- `submit` 只接受真实独立人类评审人的身份与独立性声明，且在 reveal 前锁定全部候选的评审，并写入独立协调者 hash 链。**不得把生产 Agent 自己的评审当作独立验收**，不得代替人类声明、打分或采用。
+- 视觉验收必须提交实际渲染页的全尺寸图和 contact sheet 的路径及 SHA-256；每张全尺寸图明确声明它描绘当前 packet，contact sheet 明确覆盖所评 page IDs，并记录可用的 render/capture 上下文。缩略图或无关图不算证据；任何 hard failure 都使该候选不可采用。
+- `revealed.json` 只是派生缓存，report/reveal/adopt 都从已验证映射、原始文件和锁定评审重新计算。没有真实评审时保持 `not_run` / `pending_human_review`，分数与未提供值为 `null`。`direct` / `edit_then_use` / `rejected` 只记录真实决定；`direct` 的实际采用文件必须匹配私有映射里的原始候选 hash，而不是盲化版本 hash。
 
 ## Agent 引导协议（必须遵守）
 
@@ -222,4 +245,4 @@ sweep 输出仍在 `runs/<时间>-<关键词>-<短id>/`。
 - 不做定时任务、不做自动发布。
 - 搜索优先用宿主 Agent 能力；不要把搜索 API 当默认依赖。
 - 公众号账号级 URL 只放本地配置，不提交仓库。
-- Folovo 仍在孵化/验证中，不对外宣称“可委托服务”。
+- Folovo 处于 **early preview**，L2/L3 **未通过**，**不是委托服务**；仍在孵化/验证中，不对外宣称“可委托服务”。

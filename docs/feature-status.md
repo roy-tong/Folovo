@@ -1,8 +1,20 @@
 # Feature status
 
-Last updated: 2026-12-01 · Version: 0.11.1
+Last updated: 2026-12-02 · Version: 0.11.1
 
 States: **Available** means exercised end to end and covered by tests. **Preview** means it works but has less mileage or a known gap. **Not yet** means it is designed but not shipped.
+
+Folovo remains in **early preview**. L2/L3 acceptance has not passed and it is not a delegated service. The scenario declarations below are discovery and verification references, not adoption claims.
+
+## Scenario declarations
+
+| Scenario ID | State | Entrypoints and expected output | Test / evidence / status references | Missing acceptance |
+| --- | --- | --- | --- | --- |
+| `direct-polish` | Preview | CLI `start --intent polish` → `confirm-task` → `prompt` / `apply` → `next`; MCP `folovo_start` / `folovo_confirm_task` / `folovo_apply` / `folovo_next`. Reviewed polished draft with original-number checks, without research/topics/outline. | `test_host_open_workflow.py`, `test_review_gates.py`; status: 0.11.1 rerun in Known gaps | Named human final approval, independent blind review, direct-use adoption, L2/L3 |
+| `open-host-collaboration` | Preview | CLI `context` / `prompt` / `apply` / `next`; MCP `folovo_context` / `folovo_apply` / `folovo_next` (there is no MCP prompt tool). Revision-bound artifacts, provenance, selective invalidation and next action. | `test_host_open_workflow.py`, `test_knowledge_bridge.py`; evidence: `docs/02-真实任务验收-20261130.md` | Independent cross-host real-task acceptance, named outcome acceptance, L2/L3 |
+| `creative-deck-delivery` | Preview | CLI `deck --tier creative` / `--creative-file`; MCP `folovo_deck`. Outputs `creative-plan.json`, a brief and host-authored static `deck.html` with `pending_visual_qa`; no PPTX. | `test_deck_tiers.py`, `test_deck_creative_plan.py`, `test_evaluation_surfaces.py`; synthetic fixture only | Independent human visual QA, real blind review, direct/edited adoption, L2/L3 |
+
+The actual evaluation entry is `folovo evaluation prepare` / `folovo_evaluation_prepare`, with submit/reveal/report/adopt documented in `docs/evaluation.md`. It starts at `not_run` / `pending_human_review`; no real blind review or adoption has been supplied.
 
 ## Content workflow
 
@@ -23,8 +35,9 @@ States: **Available** means exercised end to end and covered by tests. **Preview
 | Quality gate (citations, unsupported claims, numbers, diversity, platform) | Preview | Approval binds to the reviewed content hash; every platform variant gets its own fact check; numbers compare value and unit; 21 unit tests |
 | Markdown and HTML export | Preview | HTML uses the local report-html generator when installed |
 | research-to-publish handoff | Preview | Evidence bundle, claims, topic and brief; multi-source case passed |
-| Static HTML deck from an approved draft | Preview | `deck.py` builds a five-page brief from the evidence ledger; My Voice renders it. Keeps evidence IDs and gaps; labels the result a structural draft; designed decks need My Voice Creative Direction; requires My Voice; no PPTX. |
+| Static HTML deck from an approved draft | Preview | `deck.py` builds a five-page brief from the evidence ledger; the executable declared by My Voice `manifest.json` renders it. Success requires fresh non-empty HTML and a matching `render-manifest.json`; full module/executable identities are recorded. Keeps evidence IDs and gaps; labels the result a structural draft; designed decks need My Voice Creative Direction; requires My Voice; no PPTX. |
 | Creative deck tier with real creative planning | Preview | `creative.py` turns the deck brief into `folovo.creative-plan/1`: business goal, audience, fact pack, gaps and the scene plan are filled from the ledger, while concept, motif, art direction and visual references stay `pending_author` — the machine does not write them. Visual QA items are read from My Voice's `qa-scorecard.md` and stay `unchecked`. Host submissions are checked against the same plan (3–5 references per the module contract); the plan, its digest and open fields are stored with the export. Falls back to the professional tier with the reason recorded when the module is unavailable; a synthetic free-form HTML deck has been generated and browser-checked; no real customer creative deck or human signoff has been accepted. |
+| Blind content/visual evaluation | Preview | `evaluation.py` requires separate original/blinded files, prepares relative-name opaque packets, anchors independent human reviews in a coordinator hash chain, derives reveal/report/adoption from verified records, requires per-image/page attestations, and cross-checks canonical-hashed adoption against original hashes. Fixture tests pass; no real blind review or adoption run has been supplied. |
 | Host-mode generation (`prompt` / `apply`) | Available | No API key required; used in three real runs |
 | OpenAI-compatible API mode | Preview | Optional; not required for the product |
 
@@ -33,7 +46,7 @@ States: **Available** means exercised end to end and covered by tests. **Preview
 | Surface | State | Notes |
 | --- | --- | --- |
 | CLI | Available | Most mileage; `next` is the control surface |
-| MCP (stdio, zero dependencies) | Preview | 27 tools; schema and gate parity checked |
+| MCP (stdio, zero dependencies) | Preview | 34 tools; schema and gate parity checked |
 | Skill | Preview | `skills/folovo/SKILL.md`; same package behavior |
 
 ## Sources
@@ -50,7 +63,7 @@ States: **Available** means exercised end to end and covered by tests. **Preview
 
 ## Known gaps
 
-- Four released-product L2 sessions are complete; direct-polish rerun on 0.11.1 reaches `review_passed` and stops at `approve`. No human approval, direct-use adoption, L3 or L4 evidence exists yet.
+- Four released-product sessions reached their L2 review points but did not pass L2 acceptance; the direct-polish rerun on 0.11.1 reaches `review_passed` and stops at `approve`. No named human approval, direct-use adoption, passed L2/L3 acceptance or L4 evidence exists yet.
 - The three real end-to-end topics were produced on v0.6.0. v0.7.0 and v0.7.1 verified the gate and quality fixes separately, not a new full content chain.
 - Evidence items created before v0.7.0 have no `content_excerpt`; number checks fall back to the 300-character summary until the project is researched again.
 - Direct polish no longer requires external independent sources or an outline. Full articles keep the evidence and outline gates; newsletter fallback preserves the full draft and platform length limits still apply.

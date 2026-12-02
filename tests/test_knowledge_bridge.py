@@ -7,7 +7,21 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from folovo import ingest, knowledge, platforms, sources
+from folovo import generate, ingest, knowledge, platforms, projects, sources
+
+
+def _writing_record(home: Path, marker: str = "A"):
+    home.mkdir(parents=True, exist_ok=True)
+    entry = home / "declared" / ("writing-%s.txt" % marker)
+    entry.parent.mkdir(exist_ok=True)
+    entry.write_text("WRITING ENGINE " + marker, encoding="utf-8")
+    return {
+        "name": "writing_engine", "home": str(home), "text": "WRITING ENGINE " + marker,
+        "manifest_version": "8.0.1", "module_version": "4.5.6-" + marker,
+        "entry": str(entry), "manifest_sha256": "sha256:" + "c" * 64,
+        "entry_sha256": "sha256:" + marker.lower() * 64,
+        "executables": [], "inputs": ["task"], "outputs": ["written_artifact"],
+    }
 
 
 class KnowledgeBridgeTest(unittest.TestCase):
@@ -114,6 +128,119 @@ class KnowledgeBridgeTest(unittest.TestCase):
             knowledge.overlay({"xiaohongshu": {"id": "xiaohongshu", "min": 0, "max": 1}})
         self.assertTrue(run.call_count)
         self.assertEqual("xiaohongshu", run.call_args[0][0]["platform"])
+
+    def test_manifest_writing_engine_reaches_prompt_and_draft_identity(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp) / "my-voice"
+            home.mkdir()
+            entry = home / "declared" / "writing.txt"
+            entry.parent.mkdir()
+            entry.write_text("ignored filename", encoding="utf-8")
+            record = {
+                "name": "writing_engine", "home": str(home),
+                "text": "MANIFEST WRITING ENGINE: preserve actual sources",
+                "manifest_version": "8.0.1", "module_version": "4.5.6",
+                "entry": str(entry),
+                "manifest_sha256": "sha256:" + "a" * 64,
+                "entry_sha256": "sha256:" + "b" * 64,
+                "executables": [], "inputs": ["task"], "outputs": ["written_artifact"],
+            }
+            module = mock.Mock()
+            module.load_module_record.return_value = record
+            with mock.patch.dict(os.environ, {
+                "FOLOVO_HOME": str(Path(tmp) / "folovo"),
+                "FOLOVO_MYVOICE_HOME": str(home),
+            }), mock.patch.object(knowledge, "shared_voice_modules", return_value=module):
+                project = projects.create_project("写一份有来源的草稿", title="Writing identity")
+                pack = generate.prompt_pack(project["id"], "draft")
+                self.assertIn(record["text"], pack["system"])
+                self.assertEqual("8.0.1", pack["writing_engine"]["manifest_version"])
+                self.assertEqual("4.5.6", pack["writing_engine"]["module_version"])
+                self.assertEqual(record["entry_sha256"], pack["writing_engine"]["entry_sha256"])
+                draft = generate.apply_response(project["id"], "draft", {
+                    "markdown": "# 草稿\n\n只写输入中已有的事实。",
+                    "host_context_revision": pack["host_context_revision"],
+                    "prompt_sha256": pack.get("prompt_sha256"),
+                    "writing_engine": pack["writing_engine"],
+                })
+            self.assertEqual(pack["writing_engine"], draft["writing_engine"])
+            calls = [call for call in module.load_module_record.call_args_list
+                     if call.args and call.args[0] == "writing_engine"]
+            self.assertTrue(calls)
+            self.assertTrue(all(call.kwargs.get("home") == str(home) for call in calls))
+
+    def test_host_draft_and_variant_without_issued_prompt_stay_unattributed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp) / "my-voice"
+            module = mock.Mock()
+            module.load_module_record.return_value = _writing_record(home)
+            with mock.patch.dict(os.environ, {
+                "FOLOVO_HOME": str(Path(tmp) / "folovo"),
+                "FOLOVO_MYVOICE_HOME": str(home),
+            }), mock.patch.object(knowledge, "shared_voice_modules", return_value=module):
+                project = projects.create_project("直接提交，没有 prompt", title="No prompt")
+                draft = generate.apply_response(project["id"], "draft", {"markdown": "# 直接草稿"})
+                self.assertNotIn("writing_engine", draft)
+                variant = generate.apply_response(project["id"], "platform_adapt", {
+                    "platform": "wechat", "markdown": "# 直接变体",
+                })
+                self.assertNotIn("writing_engine", variant)
+            module.load_module_record.assert_not_called()
+
+    def test_host_draft_binds_prompt_a_when_module_changes_to_b(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp) / "my-voice"
+            record_a = _writing_record(home, "A")
+            record_b = _writing_record(home, "B")
+            module = mock.Mock()
+            module.load_module_record.return_value = record_a
+            with mock.patch.dict(os.environ, {
+                "FOLOVO_HOME": str(Path(tmp) / "folovo"),
+                "FOLOVO_MYVOICE_HOME": str(home),
+            }), mock.patch.object(knowledge, "shared_voice_modules", return_value=module):
+                project = projects.create_project("绑定签发时的模块", title="Prompt A")
+                pack = generate.prompt_pack(project["id"], "draft")
+                module.load_module_record.return_value = record_b
+                response = {
+                    "markdown": "# 使用 prompt A 的草稿",
+                    "host_context_revision": pack["host_context_revision"],
+                    "prompt_sha256": pack.get("prompt_sha256"),
+                    "writing_engine": pack["writing_engine"],
+                }
+                draft = generate.apply_response(project["id"], "draft", response)
+                self.assertEqual(record_a["entry_sha256"], draft["writing_engine"]["entry_sha256"])
+                self.assertTrue(draft.get("writing_prompt_sha256"))
+                self.assertEqual(pack.get("prompt_sha256"), draft["writing_prompt_sha256"])
+                self.assertEqual(1, module.load_module_record.call_count)
+                with self.assertRaisesRegex(ValueError, "prompt|Writing Engine|writing_engine"):
+                    generate.apply_response(project["id"], "draft", dict(
+                        response, writing_engine=knowledge.voice_identity(record_b)))
+
+    def test_host_variant_binds_prompt_a_when_module_changes_to_b(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp) / "my-voice"
+            record_a = _writing_record(home, "A")
+            record_b = _writing_record(home, "B")
+            module = mock.Mock()
+            module.load_module_record.return_value = record_a
+            with mock.patch.dict(os.environ, {
+                "FOLOVO_HOME": str(Path(tmp) / "folovo"),
+                "FOLOVO_MYVOICE_HOME": str(home),
+            }), mock.patch.object(knowledge, "shared_voice_modules", return_value=module):
+                project = projects.create_project("变体也绑定签发模块", title="Variant prompt A")
+                generate.apply_response(project["id"], "draft", {"markdown": "# canonical"})
+                module.load_module_record.reset_mock()
+                pack = generate.prompt_pack(project["id"], "platform_adapt", platform="wechat")
+                module.load_module_record.return_value = record_b
+                variant = generate.apply_response(project["id"], "platform_adapt", {
+                    "platform": "wechat", "markdown": "# 使用 prompt A 的变体",
+                    "host_context_revision": pack["host_context_revision"],
+                    "prompt_sha256": pack.get("prompt_sha256"),
+                    "writing_engine": pack["writing_engine"],
+                })
+                self.assertEqual(record_a["entry_sha256"], variant["writing_engine"]["entry_sha256"])
+                self.assertEqual(pack.get("prompt_sha256"), variant.get("writing_prompt_sha256"))
+                self.assertEqual(1, module.load_module_record.call_count)
 
     def test_ci_has_a_non_skipped_shared_consumer_job(self) -> None:
         workflow = (Path(__file__).resolve().parents[1] / ".github" / "workflows" / "tests.yml").read_text(encoding="utf-8")

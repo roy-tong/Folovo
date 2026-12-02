@@ -351,6 +351,71 @@ def load_project(project_id: str) -> Dict[str, Any]:
     return data
 
 
+def dependency_error(project: Dict[str, Any], artifact: Dict[str, Any], label: str = "artifact") -> str:
+    if not isinstance(artifact, dict) or not artifact:
+        return f"{label} 不存在"
+    if artifact.get("status") == "invalidated":
+        return f"{label} 已因宿主上下文变化而失效；请按 next 重新生成"
+    current = int(project.get("host_context_revision") or 0)
+    revision = int(artifact.get("host_context_revision") or 0)
+    if revision != current:
+        return f"{label} host_context_revision={revision} 已失效，当前为 {current}；请重新生成"
+    return ""
+
+
+def require_current_dependency(project: Dict[str, Any], artifact: Dict[str, Any],
+                               label: str = "artifact") -> None:
+    reason = dependency_error(project, artifact, label)
+    if reason:
+        raise ValueError(reason)
+
+
+def approval_error(project: Dict[str, Any], artifact: Dict[str, Any],
+                   review: Dict[str, Any], label: str = "草稿") -> str:
+    stale = dependency_error(project, artifact, label)
+    if stale:
+        return stale
+    if not review:
+        return f"{label} 缺少审查记录；先运行 review，不能跳过质量门"
+    stale = dependency_error(project, review, "审查记录")
+    if stale:
+        return stale
+    if review.get("verdict") == "FAIL":
+        return f"{label} 质量门未通过，不能导出"
+    if artifact.get("status") != "approved":
+        return f"{label} 尚未批准；先 approve"
+    approval = artifact.get("approved_review") or {}
+    current = int(project.get("host_context_revision") or 0)
+    if int(approval.get("host_context_revision") or 0) != current:
+        return f"{label} 批准上下文版本已失效；请重新 approve"
+    review_hash = str(review.get("content_sha256") or "")
+    approval_hash = str(approval.get("content_sha256") or "")
+    if not review_hash:
+        return f"{label} 审查记录缺少内容哈希；请重新 review 和 approve"
+    artifact_hash = "sha256:" + hashlib.sha256(
+        str(artifact.get("markdown") or "").encode("utf-8")).hexdigest()
+    if review_hash != artifact_hash:
+        return f"{label} 在审查/批准后被修改，原审查已失效；请重新 review 和 approve"
+    if not approval_hash:
+        return f"{label} 批准记录缺少内容哈希；请重新 approve"
+    if approval_hash != artifact_hash or approval_hash != review_hash:
+        return f"{label} 批准内容哈希与当前审查或草稿不匹配；请重新 approve"
+    if not approval.get("review_id") or approval.get("review_id") != review.get("id"):
+        return f"{label} 批准记录与当前审查不匹配；请重新 approve"
+    return ""
+
+
+def require_current_approval(project: Dict[str, Any], artifact: Dict[str, Any],
+                             review: Dict[str, Any], label: str = "草稿") -> None:
+    reason = approval_error(project, artifact, review, label)
+    if reason:
+        raise ValueError(reason)
+
+
+def is_current_dependency(project: Dict[str, Any], artifact: Dict[str, Any]) -> bool:
+    return not dependency_error(project, artifact)
+
+
 def save_project(project: Dict[str, Any]) -> Dict[str, Any]:
     project["updated_at"] = iso(now_utc())
     _write_json(project_dir(project["id"]) / "project.json", project)

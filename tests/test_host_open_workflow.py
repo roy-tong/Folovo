@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from folovo import agent, generate, host_context, intake, mcp, projects, review
+from folovo import agent, cli, generate, host_context, intake, mcp, projects, review
 
 
 class HostOpenWorkflowTest(unittest.TestCase):
@@ -94,9 +94,10 @@ class HostOpenWorkflowTest(unittest.TestCase):
         project = host_context.apply_to_project(self.pid, {"primary_platform": "xiaohongshu"})
         self.assertEqual("invalidated", projects.read_json(self.pid, "drafts/D1.json", {})["status"])
         self.assertEqual("confirmed", projects.read_json(self.pid, "outlines/O1.json", {})["status"])
-        self.assertEqual([{"id": "T1", "status": "proposed"}],
+        self.assertEqual([{"id": "T1", "status": "proposed", "host_context_revision": 1}],
                          projects.read_json(self.pid, "topics.json", []))
         self.assertNotIn("topics.json", project["invalidations"][-1]["affected"])
+        self.assertEqual("draft", agent.next_step(self.pid)["stage"])
 
     def test_mcp_exposes_the_same_host_context_and_semantic_submission(self):
         names = {tool["name"] for tool in mcp.TOOLS}
@@ -108,11 +109,146 @@ class HostOpenWorkflowTest(unittest.TestCase):
         self.assertFalse(applied["isError"])
         submitted = mcp._call_tool("folovo_apply", {
             "project": self.pid, "stage": "draft",
-            "response": {"markdown": "# MCP\n\n宿主成稿"},
+            "response": {"markdown": "# MCP\n\n宿主成稿",
+                         "host_context_revision": projects.load_project(self.pid)["host_context_revision"]},
             "provenance": {"host": "mcp-host"},
         })
         self.assertFalse(submitted["isError"])
         self.assertEqual("review", agent.next_step(self.pid)["stage"])
+
+    def test_v2_product_patch_persists_effective_context_and_reaches_prompt_pack(self):
+        project = host_context.apply_to_project(self.pid, {
+            "schema": "folovo.host-context/2",
+            "operations": [
+                {"op": "patch", "path": "/product", "value": {
+                    "name": "Product X", "description": "研究执行", "url": "https://x.example.com"}},
+            ],
+        })
+        self.assertEqual(1, project["host_context_revision"])
+        self.assertEqual("Product X", project["product"]["name"])
+        self.assertEqual("研究执行", project["host_context"]["product"]["description"])
+        pack = generate.prompt_pack(self.pid, "draft")
+        self.assertEqual(1, pack["host_context_revision"])
+        self.assertEqual("https://x.example.com", json.loads(pack["user"])["product"]["url"])
+
+        project = host_context.apply_to_project(self.pid, {
+            "schema": "folovo.host-context/2",
+            "operations": [{"op": "patch", "path": "/product/name", "value": "Product Y"}],
+        })
+        self.assertEqual(2, project["host_context_revision"])
+        self.assertEqual("Product Y", project["product"]["name"])
+        self.assertEqual("研究执行", project["product"]["description"])
+        self.assertEqual("https://x.example.com", project["product"]["url"])
+
+    def test_v2_replace_remove_and_empty_string_are_effective_and_sequential(self):
+        host_context.apply_to_project(self.pid, {
+            "constraints": {"tone": "冷静", "angle_hint": "保留角度"},
+            "urls": ["https://old.example.com/a", "https://old.example.com/b"],
+        })
+        project = host_context.apply_to_project(self.pid, {
+            "schema": "folovo.host-context/2",
+            "operations": [
+                {"op": "replace", "path": "/urls", "value": ["https://new.example.com"]},
+                {"op": "patch", "path": "/constraints", "value": {"length": 900}},
+                {"op": "remove", "path": "/constraints/tone"},
+                {"op": "replace", "path": "/audience", "value": ""},
+            ],
+        })
+        self.assertEqual(["https://new.example.com"], project["seed"]["urls"])
+        self.assertEqual(900, project["constraints"]["length"])
+        self.assertEqual("保留角度", project["constraints"]["angle_hint"])
+        self.assertNotIn("tone", project["constraints"])
+        self.assertEqual("", project["audience"])
+        self.assertEqual("", project["host_context"]["audience"])
+
+        project = host_context.apply_to_project(self.pid, {
+            "schema": "folovo.host-context/2",
+            "operations": [{"op": "remove", "path": "/urls"}],
+        })
+        self.assertEqual([], project["seed"]["urls"])
+        self.assertEqual([], project["host_context"]["urls"])
+
+    def test_v2_noop_does_not_increment_revision_or_invalidate_again(self):
+        first = host_context.apply_to_project(self.pid, {
+            "schema": "folovo.host-context/2",
+            "operations": [{"op": "replace", "path": "/product/name", "value": "Product X"}],
+        })
+        revision = first["host_context_revision"]
+        invalidations = list(first.get("invalidations") or [])
+        second = host_context.apply_to_project(self.pid, {
+            "schema": "folovo.host-context/2",
+            "operations": [
+                {"op": "replace", "path": "/product/name", "value": "Product X"},
+                {"op": "remove", "path": "/product/category"},
+            ],
+        })
+        self.assertEqual(revision, second["host_context_revision"])
+        self.assertEqual(invalidations, second.get("invalidations") or [])
+
+    def test_v2_rejected_operation_does_not_partially_apply(self):
+        original = host_context.apply_to_project(self.pid, {"product": {"name": "Original"}})
+        with self.assertRaisesRegex(ValueError, "path"):
+            host_context.apply_to_project(self.pid, {
+                "schema": "folovo.host-context/2",
+                "operations": [
+                    {"op": "replace", "path": "/product/name", "value": "Changed"},
+                    {"op": "replace", "path": "/product/credentials", "value": "secret"},
+                ],
+            })
+        current = projects.load_project(self.pid)
+        self.assertEqual("Original", current["product"]["name"])
+        self.assertEqual(original["host_context_revision"], current["host_context_revision"])
+
+    def test_legacy_same_value_is_a_noop(self):
+        project = host_context.apply_to_project(self.pid, {
+            "schema": "folovo.host-context/1", "audience": "技术读者"})
+        self.assertEqual(0, project["host_context_revision"])
+
+    def test_stale_host_response_is_rejected_until_it_matches_current_revision(self):
+        old_pack = generate.prompt_pack(self.pid, "draft")
+        host_context.apply_to_project(self.pid, {
+            "schema": "folovo.host-context/2",
+            "operations": [{"op": "replace", "path": "/product/name", "value": "New product"}],
+        })
+        with self.assertRaisesRegex(ValueError, "revision"):
+            generate.apply_response(self.pid, "draft", {
+                "markdown": "旧上下文稿件", "host_context_revision": old_pack["host_context_revision"]})
+        current = generate.prompt_pack(self.pid, "draft")
+        draft = generate.apply_response(self.pid, "draft", {
+            "markdown": "新上下文稿件", "host_context_revision": current["host_context_revision"]})
+        self.assertEqual(current["host_context_revision"], draft["host_context_revision"])
+
+    def test_old_host_response_without_revision_is_rejected_by_cli_and_mcp(self):
+        response = Path(self.tmp.name) / "old-response.json"
+        response.write_text(json.dumps({"markdown": "未带上下文档位的旧稿件"}), encoding="utf-8")
+        host_context.apply_to_project(self.pid, {
+            "schema": "folovo.host-context/2",
+            "operations": [{"op": "replace", "path": "/product/name", "value": "New product"}],
+        })
+        self.assertEqual(1, projects.load_project(self.pid)["host_context_revision"])
+        self.assertEqual(2, cli.main(["apply", self.pid, "draft", "--file", str(response)]))
+        with self.assertRaisesRegex(ValueError, "revision"):
+            mcp._call_tool("folovo_apply", {
+                "project": self.pid, "stage": "draft", "response": {"markdown": "MCP 旧稿件"}})
+        self.assertFalse(projects.read_json(self.pid, "drafts/D1.json", {}))
+
+    def test_cli_and_mcp_accept_the_same_v2_operations(self):
+        path = Path(self.tmp.name) / "context-v2.json"
+        path.write_text(json.dumps({
+            "schema": "folovo.host-context/2",
+            "operations": [{"op": "replace", "path": "/product/name", "value": "CLI product"}],
+        }), encoding="utf-8")
+        self.assertEqual(0, cli.main(["context", self.pid, "--file", str(path)]))
+        self.assertEqual("CLI product", projects.load_project(self.pid)["product"]["name"])
+        applied = mcp._call_tool("folovo_context", {
+            "project": self.pid,
+            "context": {"schema": "folovo.host-context/2", "operations": [
+                {"op": "replace", "path": "/product/description", "value": ""}]},
+        })
+        self.assertFalse(applied["isError"])
+        project = projects.load_project(self.pid)
+        self.assertEqual("CLI product", project["product"]["name"])
+        self.assertEqual("", project["product"]["description"])
 
 
 if __name__ == "__main__":

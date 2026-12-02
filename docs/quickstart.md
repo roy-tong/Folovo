@@ -2,7 +2,15 @@
 
 > Renamed from Topicovo in v0.8.0. Move `~/.topicovo` to `~/.folovo` and rename `TOPICOVO_*` environment variables to `FOLOVO_*`.
 
-Folovo runs inside your own agent. The CLI is the shortest path to see the whole chain; Skill and MCP expose the same behavior.
+Folovo runs inside your own agent. The CLI is the shortest path to see the whole chain; Skill and MCP expose the same behavior. Folovo is in **early preview**, L2/L3 acceptance has **not passed**, and it is **not a delegated service**.
+
+## Choose a scenario
+
+- `direct-polish`: start with an existing article using `folovo start <article> --project polish --intent polish`, then run `confirm-task`, `prompt` / `apply` and `next`. MCP equivalents are `folovo_start` → `folovo_confirm_task` → `folovo_apply` → `folovo_next`. The expected output is a reviewed polished draft with original-number checks; named approval, independent blind review, direct-use adoption and L2/L3 remain open.
+- `open-host-collaboration`: use `context`, `prompt`, `apply` and `next`, or MCP `folovo_context`, `folovo_apply` and `folovo_next`. Echo the issued revision and writing bindings. Expected outputs are revision-bound host artifacts, provenance and the current next action; independent cross-host acceptance, named outcome acceptance and L2/L3 remain open.
+- `creative-deck-delivery`: after draft approval, run `folovo deck <project> D1 --tier creative`, complete the pending author fields, then submit `--creative-file creative.json`; MCP uses `folovo_deck`. Expect `creative-plan.json`, a brief and static `deck.html` marked `pending_visual_qa`. There is no PPTX; independent visual QA, real blind review, adoption and L2/L3 remain open.
+
+For content or visual comparison, the actual entry is `folovo evaluation prepare` / `folovo_evaluation_prepare`; see [evaluation](evaluation.md). A prepared run is `not_run` / `pending_human_review`, not a passed blind review.
 
 ## 1. Get the code
 
@@ -93,7 +101,7 @@ folovo export-r2p humanoid D1 --platform wechat --out ./r2p-package
 folovo deck humanoid D1 --theme executive-editorial
 ```
 
-`export-draft --format html` uses the local report-html generator when it is available. `deck` writes `deck-brief.json` and `deck.md` even when My Voice is missing; `deck.html` is produced only when `registry/render_deck.py` is found. No PPTX.
+`export-draft --format html` uses the local report-html generator when it is available. `deck` writes `deck-brief.json` and `deck.md` even when My Voice is missing. It executes only the `document_renderer` executable declared in My Voice `manifest.json`; `deck.html` is successful only when that run creates non-empty HTML and a matching `render-manifest.json` at previously absent per-invocation staging paths. The executable is re-resolved/re-hashed after execution, and the validated pair is published under an exclusive lock; metadata-only touches cannot become success. The export records full manifest/module/entry/executable identities. Host-authored creative HTML remains attributed to `renderer: host`. No PPTX.
 
 ## 6. MCP
 
@@ -119,7 +127,7 @@ Copy or symlink `skills/folovo/` into your agent's skills directory. The skill r
 
 Folovo can generate topics, outlines and drafts in two ways:
 
-- **Host mode.** `folovo prompt <project> topics` returns a system prompt, user payload and JSON schema. Your model answers; `folovo apply <project> topics --file response.json` validates and stores it. No API key is needed.
+- **Host mode.** `folovo prompt <project> topics` returns a system prompt, user payload and JSON schema. Your model answers; `folovo apply <project> topics --file response.json` validates and stores it. For `draft` and `platform_adapt`, echo the pack's `prompt_sha256` and `writing_engine` in the response; apply verifies the issued binding and never reloads the module at submission. Direct responses without it remain unattributed. No API key is needed.
 - **API mode.** Set `FOLOVO_MODEL_BASE_URL`, `FOLOVO_MODEL_API_KEY` and `FOLOVO_MODEL_NAME`; Folovo calls an OpenAI-compatible endpoint.
 
 Host mode is the default recommendation because the agent already has a model, search and user context.
