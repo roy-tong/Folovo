@@ -117,6 +117,48 @@ class DeckReviewDocumentTest(unittest.TestCase):
         self.assertEqual(1600, doc["canvas"]["width"])
 
     @unittest.skipUnless(SHARED_DECK, "ovo_content.deck not importable")
+    def test_measured_theme_and_items_feed_claim_and_theme_checks(self) -> None:
+        response = {"deck": {
+            "canvas": {"width": 1600, "height": 900},
+            "type_scale": {"body": 20, "title": 44},
+            "measurements": [
+                {"index": index, "theme": "light" if index % 2 else "dark",
+                 "items": 3 if index == 1 else None,
+                 "top": 0.1, "bottom": 0.8, "left": 0.05, "right": 0.95,
+                 "body_font_px": 20, "overflow": False,
+                 "regions": {"left": {"chars": 80, "body_font_px": 20, "height": 0.7},
+                             "right": {"chars": 80, "body_font_px": 20, "height": 0.7}}}
+                for index in range(1, 7)
+            ],
+        }}
+        slides = [
+            {"title": "7 个产品资产，各自独立验收", "html": "<h2>7 个产品资产</h2>",
+             "claim": "七个资产各自独立验收", "notes": "讲资产", "role": "argument"}
+        ] + [
+            {"title": "第 %d 页" % index, "html": "<p>正文</p>",
+             "claim": "第 %d 页的判断" % index, "notes": "讲这一页", "role": "argument"}
+            for index in range(2, 7)
+        ]
+        doc = deck.build_review_document({"id": "p", "title": "测试"}, response=response,
+                                         slides=slides)
+        self.assertEqual(3, doc["pages"][0]["items"])
+        self.assertEqual("light", doc["pages"][0]["theme"])
+        result = deck.run_deck_review(doc)
+        codes = {item["code"] for item in result.get("findings") or []}
+        self.assertIn("claim_count_mismatch", codes)
+        self.assertIn("theme_alternation", codes)
+
+    @unittest.skipUnless(SHARED_DECK, "ovo_content.deck not importable")
+    def test_claim_without_measured_items_is_unchecked(self) -> None:
+        doc = deck.build_review_document({"id": "p", "title": "测试"}, slides=[
+            {"title": "7 个产品资产", "html": "<h2>7 个产品资产</h2>",
+             "claim": "七个资产各自独立验收", "notes": "讲资产", "role": "argument"},
+        ])
+        result = deck.run_deck_review(doc)
+        self.assertEqual("UNCHECKED", result["verdict"])
+        self.assertIn("claim_counts", result["unchecked"])
+
+    @unittest.skipUnless(SHARED_DECK, "ovo_content.deck not importable")
     def test_claim_mismatch_blocks_until_acknowledged(self) -> None:
         doc = {
             "schema": "ovo.deck-review/1",
