@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from . import __version__, agent, deck, exporting, generate, ingest, intake, models, platforms, projects, research, review as review_mod, routing, store
+from . import __version__, agent, deck, evaluation, exporting, generate, ingest, intake, models, platforms, projects, research, review as review_mod, routing, store
 from .cache import fetch_cached
 from .feeds import describe as describe_feeds, profile_feeds
 from .pipeline import latest_run, load_run, run_sweep
@@ -600,6 +600,17 @@ def cmd_deck(args: argparse.Namespace) -> int:
         print(f"讲者备注：{result['notes']}")
         if result.get("html"):
             print(f"演示稿：{result['html']}（{result['slides']} 页，theme={result['theme']}）")
+        review = result.get("deck_review") or {}
+        if review.get("verdict"):
+            counts = review.get("counts") or {}
+            print("版式审查：%s（%s error / %s warning）"
+                  % (review["verdict"], counts.get("error", 0), counts.get("warning", 0)))
+            if review.get("verdict") == "UNCHECKED":
+                print("未检查：%s" % ", ".join(review.get("unchecked") or []))
+            if result.get("audit_hint"):
+                print(result["audit_hint"])
+            if review.get("status") == "unavailable":
+                print(review.get("reason", "共享层不可用，本次未做完整审查"))
         if result.get("renderer") == "missing":
             print(result.get("hint", "未找到 My Voice 渲染器。"))
         if result.get("error"):
@@ -675,6 +686,39 @@ def cmd_apply(args: argparse.Namespace) -> int:
         provenance={"host": args.host, "model": args.model, "session": args.session})
     print(json.dumps(result, ensure_ascii=False, indent=2)[:2000])
     return 0
+
+def _print_evaluation(result: Dict[str, Any]) -> int:
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    return 0
+
+
+def cmd_evaluation_prepare(args: argparse.Namespace) -> int:
+    rubric = json.loads(Path(args.rubric).expanduser().read_text(encoding="utf-8")) if args.rubric else None
+    return _print_evaluation(evaluation.prepare(
+        args.candidate, args.out, title=args.title or "", rubric=rubric,
+        visual_required=not args.content_only,
+    ))
+
+
+def cmd_evaluation_submit(args: argparse.Namespace) -> int:
+    submission = json.loads(Path(args.file).expanduser().read_text(encoding="utf-8"))
+    return _print_evaluation(evaluation.submit(args.run, submission))
+
+
+def cmd_evaluation_reveal(args: argparse.Namespace) -> int:
+    return _print_evaluation(evaluation.reveal(args.run))
+
+
+def cmd_evaluation_adopt(args: argparse.Namespace) -> int:
+    return _print_evaluation(evaluation.adopt(
+        args.run, args.decision, packet_id=args.packet or None,
+        artifact_path=args.artifact or None, actor=args.actor, reason=args.reason or "",
+    ))
+
+
+def cmd_evaluation_report(args: argparse.Namespace) -> int:
+    return _print_evaluation(evaluation.report(args.run))
+
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
@@ -949,6 +993,40 @@ def build_parser() -> argparse.ArgumentParser:
     apply_cmd.add_argument("--model", default="", help="宿主模型标识")
     apply_cmd.add_argument("--session", default="", help="宿主会话标识")
     apply_cmd.set_defaults(func=cmd_apply)
+
+    evaluation_cmd = sub.add_parser(
+        "evaluation", aliases=["evaluate"],
+        help="盲评候选内容/视觉：prepare → submit → reveal → adopt/report")
+    evaluation_sub = evaluation_cmd.add_subparsers(dest="evaluation_command", required=True)
+    evaluation_prepare = evaluation_sub.add_parser("prepare", help="从已授权输出创建随机不透明的评审包")
+    evaluation_prepare.add_argument("--out", required=True, help="新评估运行目录；不得已存在")
+    evaluation_prepare.add_argument("--candidate", action="append", required=True, help="候选输出文件，可重复")
+    evaluation_prepare.add_argument("--title", default="")
+    evaluation_prepare.add_argument("--rubric", default="", help="评审标准 JSON 文件")
+    evaluation_prepare.add_argument("--content-only", action="store_true", help="仅评内容；默认同时要求实际视觉证据")
+    evaluation_prepare.set_defaults(func=cmd_evaluation_prepare)
+
+    evaluation_submit = evaluation_sub.add_parser("submit", help="锁定独立人类评审；reveal 后拒绝提交")
+    evaluation_submit.add_argument("--run", required=True)
+    evaluation_submit.add_argument("--file", required=True, help="评审提交 JSON")
+    evaluation_submit.set_defaults(func=cmd_evaluation_submit)
+
+    evaluation_reveal = evaluation_sub.add_parser("reveal", help="核验完整性后揭示私有映射并汇总")
+    evaluation_reveal.add_argument("--run", required=True)
+    evaluation_reveal.set_defaults(func=cmd_evaluation_reveal)
+
+    evaluation_adopt = evaluation_sub.add_parser("adopt", help="记录真实采用决定和产物 hash")
+    evaluation_adopt.add_argument("--run", required=True)
+    evaluation_adopt.add_argument("--decision", required=True, choices=list(evaluation.ADOPTION_VALUES))
+    evaluation_adopt.add_argument("--packet", default="", help="direct/edit_then_use 的选中 packet_id")
+    evaluation_adopt.add_argument("--artifact", default="", help="实际采用/编辑后采用的产物")
+    evaluation_adopt.add_argument("--actor", required=True, help="真实决定人身份")
+    evaluation_adopt.add_argument("--reason", default="")
+    evaluation_adopt.set_defaults(func=cmd_evaluation_adopt)
+
+    evaluation_report = evaluation_sub.add_parser("report", help="读取当前验收状态；未执行保持 not_run")
+    evaluation_report.add_argument("--run", required=True)
+    evaluation_report.set_defaults(func=cmd_evaluation_report)
 
     show = sub.add_parser("show", help="查看最近一次运行")
     show.add_argument("--run", default=None, help="指定运行目录")

@@ -8,7 +8,7 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from . import store
+from . import knowledge, store
 from .dedup import cluster_items
 from .normalize import clean_text, iso, now_utc
 from .platforms import fit
@@ -440,6 +440,15 @@ def _review_canonical(
         or official_mismatches
         or checks["risk_flags"]
     )
+    language_review = None
+    language_module = knowledge.shared_language()
+    if language_module is not None:
+        language_review = language_module.audit_text(markdown, profile="business")
+        for item in language_review.get("findings") or []:
+            level = "fail" if item.get("severity") == "error" else "warn"
+            issues.append({"level": level, "message": "表达：" + str(item.get("detail") or "")})
+        fail = fail or any(item.get("severity") == "error" for item in language_review.get("findings") or [])
+        warn = warn or any(item.get("severity") == "warning" for item in language_review.get("findings") or [])
     verdict = "FAIL" if fail else ("PASS_WITH_GAP" if warn else "PASS")
     review = {
         "id": "R1",
@@ -468,6 +477,7 @@ def _review_canonical(
         "number_examples": checks["number_issues"][:5],
         "year_examples": checks["year_issues"][:5],
         "official_support_examples": official_mismatches[:5],
+        "language": language_review,
         "verdict": verdict,
     }
     write_json(project_id, f"reviews/{review['id']}.json", review)

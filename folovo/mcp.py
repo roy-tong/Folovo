@@ -5,7 +5,7 @@ import re
 import sys
 from typing import Any, Dict, List, Optional
 
-from . import __version__, agent, deck, exporting, generate, ingest, intake, platforms, projects, research, review as review_mod, store
+from . import __version__, agent, deck, evaluation, exporting, generate, ingest, intake, platforms, projects, research, review as review_mod, store
 from .feeds import describe as describe_feeds
 from .pipeline import load_run, run_sweep
 from .sources import FEEDS, SOURCE_REGISTRY
@@ -24,6 +24,7 @@ SERVER_INSTRUCTIONS = (
     "Agent-native control: after every user action call folovo_next and follow its next_tool/next_command; do not hardcode the workflow. Use folovo_context for known task context and folovo_apply for host-produced semantic stages. Existing sufficient material may enter directly at the needed stage; polish skips research/topics/outline. "
     "The full article workflow remains folovo_start -> intake/task confirmation -> research -> topics -> outline -> draft -> review -> approve -> export; folovo_deck is optional. Creative deck input is a host-designed free-form response, not fixed component pages. "
     "Human gates are mandatory: never auto-select a topic, auto-confirm an outline, or auto-approve a draft. "
+    "Blind evaluation requires an actual independent human reviewer and stays not_run until locked pre-reveal reviews are supplied; the producing agent must never self-certify review or adoption. "
     "Ask at most 3 questions per turn, explain why, offer defaults/examples, and record assumptions. For discovery, prefer host-agent search: call folovo_search_plan, use the host's WebSearch/WebFetch, then folovo_add_sources; a paid search API is only a headless fallback. "
     "Platform variants may change structure/length/tone but never facts, numbers or quotes. "
     "Sweep tools remain available for standalone collection. "
@@ -296,7 +297,7 @@ TOOLS: List[Dict[str, Any]] = [
     },
     {
         "name": "folovo_deck",
-        "description": "Export an approved draft as a static My Voice presentation (HTML + deck brief + speaker notes). Requires my-voice; no PPTX yet. This is an optional output after export, not a human gate.",
+        "description": "Export an approved draft as a static My Voice presentation (HTML + deck brief + speaker notes). Requires my-voice; no PPTX yet. This is an optional output after export, not a human gate. The result includes layout_audit (local density) and deck_review (ovo.deck-review/1: claim counts vs rendered items, type floor, text budget, theme flips, stage centering, anchor coverage, spine order). A creative submission with error-level findings is refused unless it carries audit_acknowledgement.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -330,6 +331,41 @@ TOOLS: List[Dict[str, Any]] = [
             "properties": {"run_dir": {"type": "string", "description": "sweep 返回的运行目录"}},
             "required": ["run_dir"],
         },
+    },
+    {
+        "name": "folovo_evaluation_prepare",
+        "description": "Prepare opaque randomized reviewer packets from authorized output files. No review or adoption is inferred.",
+        "inputSchema": {"type": "object", "properties": {
+            "candidates": {"type": "array", "items": {"type": "string"}, "minItems": 1},
+            "out": {"type": "string"}, "title": {"type": "string"},
+            "rubric": {"type": "object"}, "visual_required": {"type": "boolean", "default": True},
+        }, "required": ["candidates", "out"]},
+    },
+    {
+        "name": "folovo_evaluation_submit",
+        "description": "Lock a complete independent human review before reveal. The producing agent cannot self-certify.",
+        "inputSchema": {"type": "object", "properties": {
+            "run": {"type": "string"}, "review": {"type": "object"},
+        }, "required": ["run", "review"]},
+    },
+    {
+        "name": "folovo_evaluation_reveal",
+        "description": "Verify packets, sources, private mapping and locked reviews, then reveal candidate identity and scores.",
+        "inputSchema": {"type": "object", "properties": {"run": {"type": "string"}}, "required": ["run"]},
+    },
+    {
+        "name": "folovo_evaluation_adopt",
+        "description": "Record actual direct/edit_then_use/rejected adoption. Direct use requires selected-candidate hash equality.",
+        "inputSchema": {"type": "object", "properties": {
+            "run": {"type": "string"}, "decision": {"type": "string", "enum": list(evaluation.ADOPTION_VALUES)},
+            "packet_id": {"type": "string"}, "artifact_path": {"type": "string"},
+            "actor": {"type": "string"}, "reason": {"type": "string"},
+        }, "required": ["run", "decision", "actor"]},
+    },
+    {
+        "name": "folovo_evaluation_report",
+        "description": "Report evaluation and adoption state. Missing results remain not_run/null, never zero or PASS.",
+        "inputSchema": {"type": "object", "properties": {"run": {"type": "string"}}, "required": ["run"]},
     },
 ]
 
@@ -573,6 +609,35 @@ def _call_tool(name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
 
     if name == "folovo_platforms":
         return _tool_result(json.dumps(platforms.load_profiles(), ensure_ascii=False, indent=2))
+
+    if name == "folovo_evaluation_prepare":
+        result = evaluation.prepare(
+            arguments.get("candidates") or [], str(arguments.get("out") or ""),
+            title=str(arguments.get("title") or ""), rubric=arguments.get("rubric") or None,
+            visual_required=bool(arguments.get("visual_required", True)),
+        )
+        return _tool_result(json.dumps(result, ensure_ascii=False, indent=2))
+
+    if name == "folovo_evaluation_submit":
+        result = evaluation.submit(str(arguments.get("run") or ""), arguments.get("review") or {})
+        return _tool_result(json.dumps(result, ensure_ascii=False, indent=2))
+
+    if name == "folovo_evaluation_reveal":
+        result = evaluation.reveal(str(arguments.get("run") or ""))
+        return _tool_result(json.dumps(result, ensure_ascii=False, indent=2))
+
+    if name == "folovo_evaluation_adopt":
+        result = evaluation.adopt(
+            str(arguments.get("run") or ""), str(arguments.get("decision") or ""),
+            packet_id=arguments.get("packet_id") or None,
+            artifact_path=arguments.get("artifact_path") or None,
+            actor=str(arguments.get("actor") or ""), reason=str(arguments.get("reason") or ""),
+        )
+        return _tool_result(json.dumps(result, ensure_ascii=False, indent=2))
+
+    if name == "folovo_evaluation_report":
+        result = evaluation.report(str(arguments.get("run") or ""))
+        return _tool_result(json.dumps(result, ensure_ascii=False, indent=2))
 
     if name == "folovo_read_run":
         run_dir = str(arguments.get("run_dir", "")).strip()
