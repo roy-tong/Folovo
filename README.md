@@ -31,14 +31,26 @@ Folovo closes that gap by making evidence and human judgement part of the produc
 3. **Propose topics, then an outline.** You get 3–5 evidence-grounded angles with the thesis, the gap and the risk. You pick one. You confirm the outline.
 4. **Draft for the platform.** WeChat, Xiaohongshu, Zhihu, X, blog, newsletter, LinkedIn or video script. Each platform has its own length, structure and paragraph limits; a draft that breaks them fails review instead of shipping.
 5. **Review before publish.** Citation integrity, unsupported claims, number checks against the full source excerpt, source diversity and platform fit. You approve the final draft.
-6. **Turn the approved draft into a deck (optional).** Folovo builds a five-page deck brief from the same evidence ledger and, when My Voice is installed, renders a static HTML deck with a title, fact grid, argument structure, deliverables and takeaway. The brief keeps evidence IDs and gaps; PowerPoint export is not implemented yet. The automatic deck is a **structural draft**: evidence and page order are ready, but visual direction still needs My Voice Creative Direction for external BP, launch or brand material.
+6. **Turn the approved draft into a deck (optional).** Structural and professional tiers use the evidence ledger and My Voice Document Renderer to produce static HTML. The creative tier loads My Voice Creative Direction, while the host authors the concept, visual references and actual HTML. Creative output keeps `pending_visual_qa` until independent visual acceptance. PowerPoint export is not implemented.
+
+## Scenario entries
+
+The public capability manifest and these docs use the same three scenario IDs. Folovo is in **early preview**, L2/L3 acceptance has **not passed**, and it is **not a delegated service**.
+
+| Scenario | Entrypoints | Expected output and missing acceptance |
+| --- | --- | --- |
+| `direct-polish` | CLI `start --intent polish` → `confirm-task` → `prompt` / `apply` → `next`; MCP `folovo_start` → `folovo_confirm_task` → `folovo_apply` → `folovo_next` | A polished draft, original-number checks and platform review without research, topics or an outline. Named final approval, independent blind review, direct-use adoption and L2/L3 are still missing. |
+| `open-host-collaboration` | CLI `context` / `prompt` / `apply` / `next`; MCP `folovo_context`, `folovo_apply`, `folovo_next` | Revision-bound host artifacts, provenance, selective invalidation and the current next action. Independent cross-host real-task acceptance, named outcome acceptance and L2/L3 are still missing. |
+| `creative-deck-delivery` | CLI `deck --tier creative`, then `--creative-file`; MCP `folovo_deck` with `creative` | `creative-plan.json`, a deck brief and host-attributed static `deck.html` marked `pending_visual_qa`. No PPTX. Independent visual QA, real blind review, adoption and L2/L3 are still missing. |
+
+For an actual comparison, use `folovo evaluation prepare` or MCP `folovo_evaluation_prepare`, then follow [the evaluation protocol](docs/evaluation.md). Preparation stays `not_run` / `pending_human_review`; the producing agent cannot supply independent review or adoption.
 
 ## How the gates work
 
 Folovo is deliberately slow at the right moments.
 
 - **Evidence gate.** Before topics, external evidence must reach 4 items and 3 independent sources; company, product and event seeds also need an official source. If the evidence is thin, `next` stops and shows the gaps. You can accept them explicitly with a reason, and they stay visible.
-- **Four human gates.** Task card, topic, outline and final draft each require an explicit confirmation. The agent is instructed never to auto-advance.
+- **Human gates.** A full article confirms the task card, topic, outline and final draft. Direct polish confirms only the task and final draft instead of inventing intermediate candidates. The agent is instructed never to auto-advance.
 - **Platform hard limits.** Exceeding a platform's length or paragraph limit is a failed review, not a warning.
 
 ## Surfaces

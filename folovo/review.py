@@ -8,7 +8,7 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from . import store
+from . import projects, store
 from .dedup import cluster_items
 from .normalize import clean_text, iso, now_utc
 from .platforms import fit
@@ -310,6 +310,7 @@ def _review_variant(
         "platform": platform,
         "content_sha256": content_sha256(markdown),
         "reviewed_at": iso(now_utc()),
+        "host_context_revision": int(project.get("host_context_revision") or 0),
         "checks": {
             "citation_integrity": "fail" if checks["missing"] else "pass",
             "cited_evidence": len(set(checks["cited"])),
@@ -447,6 +448,7 @@ def _review_canonical(
         "draft_id": draft_id,
         "content_sha256": content_sha256(markdown),
         "reviewed_at": iso(now_utc()),
+        "host_context_revision": int(project.get("host_context_revision") or 0),
         "checks": {
             "citation_integrity": "fail" if checks["missing"] else "pass",
             "research_gate": "not_applicable_polish" if polish else "required",
@@ -491,6 +493,7 @@ def review_draft(project_id: str, draft_id: str = "D1") -> Dict[str, Any]:
     draft = read_json(project_id, f"drafts/{draft_id}.json")
     if not draft:
         raise FileNotFoundError(f"draft not found: {draft_id}")
+    projects.require_current_dependency(load_project(project_id), draft, "草稿")
     evidence = _evidence_map(project_id)
     if draft.get("canonical") or draft_id == "D1":
         return _review_canonical(project_id, draft, evidence, draft_id)
@@ -507,16 +510,11 @@ def _review_for_draft(project_id: str, draft: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def check_exportable(project_id: str, draft: Dict[str, Any]) -> Dict[str, Any]:
-    draft_id = draft.get("id") or ""
+    project = load_project(project_id)
     review = _review_for_draft(project_id, draft)
-    if not review:
-        return {"ok": False, "reason": f"{draft_id} 缺少审查记录；先运行 review，不能跳过质量门"}
-    if review.get("verdict") == "FAIL":
-        return {"ok": False, "reason": f"{draft_id} 质量门未通过，不能导出"}
-    if review.get("content_sha256") != content_sha256(draft.get("markdown") or ""):
-        return {"ok": False, "reason": f"{draft_id} 在审查/批准后被修改，原审查已失效；请重新 review 和 approve"}
-    if draft.get("status") != "approved":
-        return {"ok": False, "reason": f"{draft_id} 尚未批准；先 approve"}
+    reason = projects.approval_error(project, draft, review)
+    if reason:
+        return {"ok": False, "reason": reason}
     return {"ok": True, "review": review}
 
 
@@ -524,9 +522,12 @@ def approve_draft(project_id: str, draft_id: str = "D1") -> Dict[str, Any]:
     draft = read_json(project_id, f"drafts/{draft_id}.json")
     if not draft:
         raise FileNotFoundError(f"draft not found: {draft_id}")
+    project = load_project(project_id)
+    projects.require_current_dependency(project, draft, "草稿")
     review = _review_for_draft(project_id, draft)
     if not review:
         raise ValueError("没有找到该草稿的审查记录；先运行 review，不能跳过质量门")
+    projects.require_current_dependency(project, review, "审查记录")
     if review.get("draft_id") != draft_id:
         raise ValueError(f"审查记录属于 {review.get('draft_id')}，与 {draft_id} 不匹配；请重新 review")
     expected = review.get("content_sha256")
@@ -541,8 +542,10 @@ def approve_draft(project_id: str, draft_id: str = "D1") -> Dict[str, Any]:
     draft["approved_review"] = {
         "review_id": review.get("id"),
         "content_sha256": expected,
+        "host_context_revision": int(project.get("host_context_revision") or 0),
         "at": iso(now_utc()),
     }
+    draft["approved_host_context_revision"] = int(project.get("host_context_revision") or 0)
     write_json(project_id, f"drafts/{draft_id}.json", draft)
 
     approved_variants: List[str] = []
@@ -552,13 +555,26 @@ def approve_draft(project_id: str, draft_id: str = "D1") -> Dict[str, Any]:
             variant_doc = read_json(project_id, f"drafts/{variant_id}.json", {})
             if not variant_doc.get("markdown"):
                 continue
+            if projects.dependency_error(project, variant_doc, "平台变体"):
+                continue
             variant_review = _review_for_draft(project_id, variant_doc)
+            if projects.dependency_error(project, variant_review, "变体审查记录"):
+                continue
             if variant_review.get("verdict") == "FAIL":
                 continue
             if variant_review.get("content_sha256") != content_sha256(variant_doc.get("markdown") or ""):
                 continue
+            if variant_review.get("draft_id") != variant_id:
+                continue
             variant_doc["status"] = "approved"
             variant_doc["approved_via"] = draft_id
+            variant_doc["approved_review"] = {
+                "review_id": variant_review.get("id"),
+                "content_sha256": variant_review.get("content_sha256"),
+                "host_context_revision": int(project.get("host_context_revision") or 0),
+                "at": iso(now_utc()),
+            }
+            variant_doc["approved_host_context_revision"] = int(project.get("host_context_revision") or 0)
             write_json(project_id, f"drafts/{variant_id}.json", variant_doc)
             approved_variants.append(variant_id)
         project = load_project(project_id)

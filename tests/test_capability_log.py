@@ -1,10 +1,12 @@
 """能力使用记录：回退要留痕，记不了也不能把主流程变成失败。"""
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import tempfile
 import unittest
+from pathlib import Path
 
 from folovo import capability_log, knowledge
 
@@ -39,6 +41,16 @@ class CapabilityLogTest(unittest.TestCase):
         self.assertEqual(rows[0]["capability"], "demo")
         self.assertEqual(rows[0]["product"], "folovo")
         self.assertEqual(rows[0]["status"], "ok")
+
+    @unittest.skipUnless(capability_log.enabled(), "ovo_acceptance not importable in this environment")
+    def test_report_records_the_actual_loaded_shared_module(self) -> None:
+        module = capability_log._load()
+        body = capability_log.report()
+        identity = body["module"]
+        self.assertEqual(module.__name__, identity["module"])
+        self.assertEqual(str(Path(module.__file__).resolve()), identity["path"])
+        self.assertEqual("sha256:" + hashlib.sha256(Path(module.__file__).read_bytes()).hexdigest(),
+                         identity["source_sha256"])
 
     @unittest.skipUnless(capability_log.enabled(), "ovo_acceptance not importable in this environment")
     def test_fallback_keeps_its_reason(self) -> None:

@@ -5,7 +5,7 @@ import json
 import re
 from typing import Any, Dict, List, Optional
 
-from . import models, projects, research, routing, store
+from . import knowledge, models, projects, research, routing, store
 from .normalize import clean_text, iso, now_utc
 from .platforms import adapt_fallback, fit, load_profiles, title_of
 from .projects import (
@@ -28,6 +28,11 @@ def load_context(project_id: str) -> Dict[str, Any]:
         "coverage": read_json(project_id, "coverage.json", {}),
         "topics": read_json(project_id, "topics.json", []),
     }
+
+
+def _stamp(project: Dict[str, Any], artifact: Dict[str, Any]) -> Dict[str, Any]:
+    artifact["host_context_revision"] = int(project.get("host_context_revision") or 0)
+    return artifact
 
 
 def _evidence_map(items: List[Dict[str, Any]], facts: List[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
@@ -199,8 +204,10 @@ def generate_topics(project_id: str, count: int = 5, use_model: bool = True) -> 
     topics = _model_topics(context, count) if use_model else None
     if not topics:
         topics = _fallback_topics(context, count)
-    write_json(project_id, "topics.json", topics)
     project = context["project"]
+    for topic in topics:
+        _stamp(project, topic)
+    write_json(project_id, "topics.json", topics)
     project["status"] = "topics_ready"
     save_project(project)
     conn = store.connect(None)
@@ -222,6 +229,7 @@ def select_topic(project_id: str, topic_id: str) -> Dict[str, Any]:
     selected = next((topic for topic in topics if topic.get("id") == topic_id), None)
     if not selected:
         raise ValueError(f"topic not found: {topic_id}")
+    projects.require_current_dependency(load_project(project_id), selected, "选题")
     for topic in topics:
         topic["status"] = "selected" if topic.get("id") == topic_id else "proposed"
     write_json(project_id, "topics.json", topics)
@@ -321,11 +329,13 @@ def generate_outline(project_id: str, topic_id: Optional[str] = None, sections: 
     topic = next((item for item in context["topics"] if item.get("id") == topic_id), None)
     if not topic:
         raise ValueError("请先选择选题：folovo select-topic <project> <topic_id>")
+    projects.require_current_dependency(context["project"], topic, "选题")
     outline = _model_outline(context, topic, sections) if use_model else None
     if not outline:
         outline = _fallback_outline(context, topic, sections)
-    write_json(project_id, f"outlines/{outline['id']}.json", outline)
     project = context["project"]
+    _stamp(project, outline)
+    write_json(project_id, f"outlines/{outline['id']}.json", outline)
     project["status"] = "outline_ready"
     save_project(project)
     conn = store.connect(None)
@@ -344,6 +354,7 @@ def confirm_outline(project_id: str, outline_id: str = "O1") -> Dict[str, Any]:
     outline = read_json(project_id, f"outlines/{outline_id}.json")
     if not outline:
         raise FileNotFoundError(f"outline not found: {outline_id}")
+    projects.require_current_dependency(load_project(project_id), outline, "大纲")
     outline["status"] = "confirmed"
     write_json(project_id, f"outlines/{outline_id}.json", outline)
     project = load_project(project_id)
@@ -419,6 +430,18 @@ def _fallback_draft(context: Dict[str, Any], outline: Dict[str, Any], topic: Dic
     }
 
 
+def _writing_engine(system: str) -> tuple:
+    record = knowledge.load_voice_module("writing_engine")
+    if not record.get("available"):
+        return system, {"name": "writing_engine", "available": False,
+                        "reason": str(record.get("reason") or "module unavailable")}
+    identity = knowledge.voice_identity(record)
+    directives = str(record.get("text") or "").strip()
+    if directives:
+        system += "\n\nApply the loaded My Voice Writing Engine instructions:\n" + directives
+    return system, identity
+
+
 def _model_draft(context: Dict[str, Any], outline: Dict[str, Any], topic: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     if not models.available():
         return None
@@ -427,6 +450,7 @@ def _model_draft(context: Dict[str, Any], outline: Dict[str, Any], topic: Dict[s
         "返回 JSON：{\"markdown\":\"...\",\"claim_ledger\":[{\"sentence_id\",\"claim\",\"evidence_ids\",\"status\"}]}。"
         "不要写证据里没有的数字、引语或公司。"
     )
+    system, writing_engine = _writing_engine(system)
     user = json.dumps({"topic": topic, "outline": outline, "facts": context["facts"][:60], "coverage": context["coverage"]}, ensure_ascii=False)
     data = models.call_json(system, user)
     if not data or not data.get("markdown"):
@@ -443,19 +467,21 @@ def _model_draft(context: Dict[str, Any], outline: Dict[str, Any], topic: Dict[s
         "claim_ledger": data.get("claim_ledger") or _sentence_ledger(markdown),
         "word_count": len(re.sub(r"\s", "", markdown)),
         "mode": "model",
+        "writing_engine": writing_engine,
         "status": "draft_ready",
     }
 
 
-def _model_platform(context: Dict[str, Any], markdown: str, platform: str) -> Optional[str]:
+def _model_platform(context: Dict[str, Any], markdown: str, platform: str) -> tuple:
     if not models.available():
-        return None
+        return None, None
     profile = load_profiles().get(platform) or {}
     system = (
         "You are Folovo's platform editor. Adapt the canonical article to the target platform profile. "
         "Never change facts, numbers, quotes or key counterevidence. "
         "Return JSON: {\"markdown\": \"...\"}."
     )
+    system, writing_engine = _writing_engine(system)
     user = json.dumps(
         {
             "platform": profile,
@@ -466,7 +492,7 @@ def _model_platform(context: Dict[str, Any], markdown: str, platform: str) -> Op
         ensure_ascii=False,
     )
     data = models.call_json(system, user)
-    return str((data or {}).get("markdown") or "").strip() or None
+    return (str((data or {}).get("markdown") or "").strip() or None), writing_engine
 
 
 def generate_draft(project_id: str, outline_id: str = "O1", platforms: Optional[List[str]] = None, use_model: bool = True) -> Dict[str, Any]:
@@ -499,6 +525,7 @@ def generate_draft(project_id: str, outline_id: str = "O1", platforms: Optional[
         outline = read_json(project_id, f"outlines/{outline_id}.json")
         if not outline:
             raise FileNotFoundError(f"outline not found: {outline_id}")
+        projects.require_current_dependency(project, outline, "大纲")
         if outline.get("status") != "confirmed":
             raise ValueError("大纲尚未确认：folovo confirm-outline <project> <outline_id>")
         topic = next((item for item in context["topics"] if item.get("id") == outline.get("topic_id")), None) or {}
@@ -506,6 +533,7 @@ def generate_draft(project_id: str, outline_id: str = "O1", platforms: Optional[
         if not draft:
             draft = _fallback_draft(context, outline, topic)
     project = context["project"]
+    _stamp(project, draft)
     selected = platforms or project.get("platforms") or [project.get("primary_platform") or "wechat"]
     evidence_map = _evidence_map(context["items"], context["facts"])
     tags = [entity.get("name", "") for entity in context["entities"][:6]]
@@ -515,7 +543,9 @@ def generate_draft(project_id: str, outline_id: str = "O1", platforms: Optional[
         platform = platform.strip().lower()
         if platform not in load_profiles():
             continue
-        variant_md = _model_platform(context, draft["markdown"], platform) if use_model else None
+        variant_md, writing_engine = _model_platform(
+            context, draft["markdown"], platform) if use_model else (None, None)
+        model_variant = variant_md
         if not variant_md:
             variant_md = adapt_fallback(draft["markdown"], platform, evidence_map, tags)
         variant_id = f"{draft['id']}-{platform}"
@@ -526,6 +556,9 @@ def generate_draft(project_id: str, outline_id: str = "O1", platforms: Optional[
             "fit": fit(variant_md, platform),
             "status": "generated",
         }
+        if model_variant and writing_engine is not None:
+            variant["writing_engine"] = writing_engine
+        _stamp(project, variant)
         variants.append(variant)
         write_json(project_id, f"drafts/{variant_id}.json", variant)
         (projects.project_dir(project_id) / "drafts" / f"{variant_id}.md").write_text(variant_md, encoding="utf-8")
@@ -556,6 +589,7 @@ def prompt_pack(project_id: str, stage: str, platform: Optional[str] = None) -> 
     context = load_context(project_id)
     topic = next((item for item in context["topics"] if item.get("id") == context["project"].get("selected_topic_id")), None) or {}
     outline = read_json(project_id, "outlines/O1.json", {})
+    writing_engine = None
     if stage == "seed_analyze":
         system = "Extract entities, claims, questions and search queries from the seed. Return JSON."
         user = json.dumps({"seed": context["project"].get("seed"), "type": context["project"].get("seed_type")}, ensure_ascii=False)
@@ -580,10 +614,36 @@ def prompt_pack(project_id: str, stage: str, platform: Optional[str] = None) -> 
         schema = {"markdown": ""}
     else:
         raise ValueError(f"unknown stage: {stage}")
-    return {"project_id": project_id, "stage": stage, "system": system, "user": user, "schema": schema}
+    if stage in ("draft", "platform_adapt"):
+        system, writing_engine = _writing_engine(system)
+    user_data = json.loads(user)
+    product = context["project"].get("product") or {}
+    user_data["product"] = product
+    user = json.dumps(user_data, ensure_ascii=False)
+    pack = {"project_id": project_id, "stage": stage, "system": system, "user": user,
+            "schema": schema, "product": product,
+            "host_context_revision": int(context["project"].get("host_context_revision") or 0)}
+    if writing_engine is not None:
+        pack["writing_engine"] = writing_engine
+    if stage in ("draft", "platform_adapt"):
+        prompt_sha256 = "sha256:" + hashlib.sha256(json.dumps(
+            pack, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
+        pack["prompt_sha256"] = prompt_sha256
+        project = context["project"]
+        issued = dict(project.get("issued_prompts") or {})
+        issued[prompt_sha256] = {
+            "stage": stage,
+            "platform": (platform_id if stage == "platform_adapt" else ""),
+            "host_context_revision": pack["host_context_revision"],
+            "writing_engine": writing_engine,
+        }
+        project["issued_prompts"] = issued
+        save_project(project)
+    return pack
 
 
-def _apply_response(project_id: str, stage: str, response: Dict[str, Any]) -> Dict[str, Any]:
+def _apply_response(project_id: str, stage: str, response: Dict[str, Any],
+                    writing_engine: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     if stage == "seed_analyze":
         project = load_project(project_id)
         project.setdefault("seed", {})["entities"] = response.get("entities") or project.get("seed", {}).get("entities", [])
@@ -602,14 +662,15 @@ def _apply_response(project_id: str, stage: str, response: Dict[str, Any]) -> Di
         if len(topics) < 3:
             raise ValueError("topics response needs at least 3 topics")
         normalized = []
+        project = load_project(project_id)
         for index, topic in enumerate(topics, start=1):
             topic = dict(topic)
             topic["id"] = f"T{index}"
             topic["project_id"] = project_id
             topic["status"] = topic.get("status", "proposed")
+            _stamp(project, topic)
             normalized.append(topic)
         write_json(project_id, "topics.json", normalized)
-        project = load_project(project_id)
         project["status"] = "topics_ready"
         save_project(project)
         return {"topics": normalized}
@@ -618,8 +679,9 @@ def _apply_response(project_id: str, stage: str, response: Dict[str, Any]) -> Di
         outline.setdefault("id", "O1")
         outline["project_id"] = project_id
         outline.setdefault("status", "proposed")
-        write_json(project_id, f"outlines/{outline['id']}.json", outline)
         project = load_project(project_id)
+        _stamp(project, outline)
+        write_json(project_id, f"outlines/{outline['id']}.json", outline)
         project["status"] = "outline_ready"
         save_project(project)
         return outline
@@ -641,6 +703,10 @@ def _apply_response(project_id: str, stage: str, response: Dict[str, Any]) -> Di
             "mode": "model",
             "status": "draft_ready",
         }
+        if writing_engine is not None:
+            draft["writing_engine"] = writing_engine
+            draft["writing_prompt_sha256"] = response["prompt_sha256"]
+        _stamp(context["project"], draft)
         write_json(project_id, f"drafts/{draft['id']}.json", draft)
         (projects.project_dir(project_id) / "drafts" / f"{draft['id']}.md").write_text(draft["markdown"], encoding="utf-8")
         platforms_list = context["project"].get("platforms") or [context["project"].get("primary_platform") or "wechat"]
@@ -659,6 +725,7 @@ def _apply_response(project_id: str, stage: str, response: Dict[str, Any]) -> Di
                 "fit": fit(variant_md, platform),
                 "status": "generated",
             }
+            _stamp(context["project"], variant)
             variants.append(variant)
             write_json(project_id, f"drafts/{variant['id']}.json", variant)
             (projects.project_dir(project_id) / "drafts" / f"{variant['id']}.md").write_text(variant_md, encoding="utf-8")
@@ -687,11 +754,44 @@ def _apply_response(project_id: str, stage: str, response: Dict[str, Any]) -> Di
         markdown = str(response.get("markdown") or "").strip()
         if not markdown:
             raise ValueError("platform_adapt response needs markdown")
-        variant = {"id": f"D1-{platform_id}", "platform": platform_id, "markdown": markdown + "\n", "fit": fit(markdown, platform_id), "status": "generated"}
+        variant = {"id": f"D1-{platform_id}", "platform": platform_id, "markdown": markdown + "\n",
+                   "fit": fit(markdown, platform_id), "status": "generated"}
+        if writing_engine is not None:
+            variant["writing_engine"] = writing_engine
+            variant["writing_prompt_sha256"] = response["prompt_sha256"]
+        _stamp(load_project(project_id), variant)
         write_json(project_id, f"drafts/D1-{platform_id}.json", variant)
         (projects.project_dir(project_id) / "drafts" / f"D1-{platform_id}.md").write_text(variant["markdown"], encoding="utf-8")
         return variant
     raise ValueError(f"unknown stage: {stage}")
+
+
+def _response_writing_engine(project: Dict[str, Any], stage: str,
+                             response: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    if stage not in ("draft", "platform_adapt"):
+        return None
+    prompt_sha256 = str(response.get("prompt_sha256") or "")
+    claimed = response.get("writing_engine")
+    if not prompt_sha256 and claimed is None:
+        return None
+    issued = (project.get("issued_prompts") or {}).get(prompt_sha256)
+    if not isinstance(issued, dict):
+        raise ValueError("host response Writing Engine identity has no verified issued prompt binding")
+    if issued.get("stage") != stage:
+        raise ValueError("host response prompt stage does not match the issued prompt")
+    current_revision = int(project.get("host_context_revision") or 0)
+    if int(issued.get("host_context_revision") or 0) != current_revision:
+        raise ValueError("host response prompt identity belongs to a stale context revision")
+    if stage == "platform_adapt":
+        platform_id = response.get("platform") or project.get("primary_platform") or "wechat"
+        if issued.get("platform") != platform_id:
+            raise ValueError("host response prompt platform does not match the issued prompt")
+    expected = issued.get("writing_engine")
+    if claimed != expected:
+        raise ValueError("host response writing_engine does not match the issued prompt")
+    if not expected or expected.get("available") is False:
+        return None
+    return expected
 
 
 def apply_response(project_id: str, stage: str, response: Dict[str, Any],
@@ -701,7 +801,35 @@ def apply_response(project_id: str, stage: str, response: Dict[str, Any],
     The result still goes through the same stage validation and quality gates;
     provenance is an audit record, not an acceptance claim.
     """
-    result = _apply_response(project_id, stage, response)
+    project = load_project(project_id)
+    current_revision = int(project.get("host_context_revision") or 0)
+    supplied_revision = response.get("host_context_revision", 0)
+    try:
+        supplied_revision = int(supplied_revision)
+    except (TypeError, ValueError):
+        raise ValueError("host response host_context_revision must be an integer")
+    if supplied_revision != current_revision:
+        raise ValueError(
+            "host response revision=%s is stale; current host_context_revision=%s" %
+            (supplied_revision, current_revision))
+    if stage == "outline":
+        topic_id = response.get("topic_id") or project.get("selected_topic_id")
+        topic = next((item for item in read_json(project_id, "topics.json", [])
+                      if item.get("id") == topic_id), None)
+        if topic:
+            projects.require_current_dependency(project, topic, "选题")
+    elif stage == "draft":
+        outline = read_json(project_id, "outlines/O1.json", {})
+        if outline:
+            projects.require_current_dependency(project, outline, "大纲")
+    elif stage == "platform_adapt":
+        canonical = read_json(project_id, "drafts/D1.json", {})
+        if canonical:
+            projects.require_current_dependency(project, canonical, "草稿")
+    writing_engine = _response_writing_engine(project, stage, response)
+    prepared = dict(response)
+    _stamp(project, prepared)
+    result = _apply_response(project_id, stage, prepared, writing_engine=writing_engine)
     if provenance:
         project = load_project(project_id)
         digest = "sha256:" + hashlib.sha256(

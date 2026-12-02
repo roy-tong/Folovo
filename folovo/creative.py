@@ -207,10 +207,16 @@ def build_plan(
         "schema": SCHEMA,
         "module": {
             "name": MODULE,
-            "version": _text((module or {}).get("version"), 40),
+            "version": _text((module or {}).get("module_version") or (module or {}).get("version"), 40),
+            "manifest_version": _text((module or {}).get("manifest_version"), 40),
+            "module_version": _text((module or {}).get("module_version") or (module or {}).get("version"), 40),
             "entry": str((module or {}).get("entry") or ""),
             "inputs": list((module or {}).get("inputs") or []),
             "outputs": list((module or {}).get("outputs") or []),
+            "manifest_sha256": str((module or {}).get("manifest_sha256") or ""),
+            "entry_sha256": str((module or {}).get("entry_sha256") or ""),
+            "executables": [dict(row) for row in (module or {}).get("executables") or []
+                            if isinstance(row, dict)],
         },
         "inputs": {
             "business_goal": {"value": _text(business_goal), "status": "filled"},

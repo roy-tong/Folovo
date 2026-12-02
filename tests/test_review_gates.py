@@ -10,7 +10,7 @@ import re
 import tempfile
 import unittest
 
-from folovo import agent, platforms, projects, research, review
+from folovo import agent, deck, generate, host_context, platforms, projects, research, review
 from folovo.normalize import iso, now_utc
 
 FILLER = "这一段是补充背景说明，用来满足平台的最小长度限制，不包含新的事实主张。"
@@ -114,6 +114,77 @@ class ReviewGateTest(unittest.TestCase):
         }
         self.write_draft(variant)
         return variant
+
+    def test_old_revision_draft_is_blocked_at_review_approve_export_and_deck(self) -> None:
+        self.write_draft(self.canonical_draft())
+        reviewed = review.review_draft(self.pid, "D1")
+        approved = review.approve_draft(self.pid, "D1")
+        self.assertEqual(0, reviewed["host_context_revision"])
+        self.assertEqual(0, approved["draft"]["approved_review"]["host_context_revision"])
+
+        project = host_context.apply_to_project(self.pid, {
+            "schema": "folovo.host-context/2",
+            "operations": [{"op": "replace", "path": "/constraints/length", "value": 1200}],
+        })
+        self.assertEqual(1, project["host_context_revision"])
+        stale = projects.read_json(self.pid, "drafts/D1.json", {})
+        self.assertNotIn("approved_review", stale)
+        for call in (
+            lambda: review.review_draft(self.pid, "D1"),
+            lambda: review.approve_draft(self.pid, "D1"),
+            lambda: review.export_draft(self.pid, "D1"),
+            lambda: deck.build_brief(self.pid, "D1"),
+        ):
+            with self.assertRaisesRegex(ValueError, "失效|revision"):
+                call()
+
+        regenerated = generate.apply_response(self.pid, "draft", {
+            "markdown": self.canonical, "host_context_revision": 1})
+        self.assertEqual(1, regenerated["host_context_revision"])
+        regenerated = dict(regenerated, platform="x", variants=[])
+        self.write_draft(regenerated)
+        current_review = review.review_draft(self.pid, "D1")
+        self.assertEqual(1, current_review["host_context_revision"])
+        review.approve_draft(self.pid, "D1")
+        self.assertTrue(review.export_draft(self.pid, "D1")["path"])
+
+    def test_export_requires_approval_bound_to_current_canonical_review(self) -> None:
+        self.write_draft(self.canonical_draft())
+        review.review_draft(self.pid, "D1")
+        review.approve_draft(self.pid, "D1")
+        changed = dict(self.canonical_draft(self.canonical + "\n\n补充一句已重新送审的话。"))
+        self.write_draft(changed)
+        review.review_draft(self.pid, "D1")
+        legacy_approved = dict(projects.read_json(self.pid, "drafts/D1.json", {}), status="approved")
+        self.write_draft(legacy_approved)
+        with self.assertRaisesRegex(ValueError, "批准|approve"):
+            review.export_draft(self.pid, "D1")
+
+        review.approve_draft(self.pid, "D1")
+        approved = projects.read_json(self.pid, "drafts/D1.json", {})
+        approved["approved_review"]["content_sha256"] = ""
+        self.write_draft(approved)
+        with self.assertRaisesRegex(ValueError, "批准|approve"):
+            review.export_draft(self.pid, "D1")
+
+    def test_variant_export_requires_its_own_current_approval_evidence(self) -> None:
+        clean = pad("# Product X 体验\n\n只讨论产品体验，不引入新的数字主张。\n\n#AI #科技 #产品")
+        self.write_variant(clean)
+        self.write_draft(self.canonical_draft(variants=[{
+            "platform": "xiaohongshu", "draft_id": "D1-xiaohongshu", "status": "generated"}]))
+        review.review_draft(self.pid, "D1")
+        review.approve_draft(self.pid, "D1")
+        approved = projects.read_json(self.pid, "drafts/D1-xiaohongshu.json", {})
+        self.assertEqual("R-D1-xiaohongshu", approved["approved_review"]["review_id"])
+        self.assertTrue(approved["approved_review"]["content_sha256"])
+
+        changed = dict(approved, markdown=clean + "\n\n补一句重新送审但尚未批准的话。", status="generated")
+        self.write_draft(changed)
+        review.review_draft(self.pid, "D1-xiaohongshu")
+        legacy_approved = dict(projects.read_json(self.pid, "drafts/D1-xiaohongshu.json", {}), status="approved")
+        self.write_draft(legacy_approved)
+        with self.assertRaisesRegex(ValueError, "批准|approve"):
+            review.export_draft(self.pid, "D1", platform="xiaohongshu")
 
     def test_approve_requires_review_record(self) -> None:
         self.write_draft(self.canonical_draft())

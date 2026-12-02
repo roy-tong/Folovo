@@ -31,14 +31,26 @@ Folovo 把证据和人的判断放进生产线，而不是留到成稿之后再�
 3. **提选题，再搭大纲。** 给出 3–5 个有证据支撑的角度，附判断、缺口和风险。你选一个，再确认大纲。
 4. **按平台成稿。** 公众号、小红书、知乎、X、博客、Newsletter、LinkedIn 或视频脚本。每个平台有自己的长度、结构和段落上限；不合规的稿子会被质量门拦下。
 5. **发布前过质量门。** 引用完整性、无依据陈述、全文数字核对、来源多样性、平台适配。你批准后才导出。
-6. **把已批准稿变成演示稿（可选）。** Folovo 用同一份证据账本生成五页 deck brief；装了 My Voice 时再渲染成静态 HTML：封面、事实网格、论证结构、交付物和结论。brief 保留证据编号和缺口；PPTX 尚未实现。自动 deck 是**结构草稿**：证据和页序已就位，但对外 BP、发布会或品牌材料仍需 My Voice 的 Creative Direction 重做视觉。
+6. **把已批准稿变成演示稿（可选）。** 结构草稿和专业版根据证据账本，通过 My Voice Document Renderer 生成静态 HTML。创意版加载 My Voice Creative Direction，概念、视觉参考和实际 HTML 由宿主创作。创意输出在独立视觉验收前保持 `pending_visual_qa`。PPTX 尚未实现。
+
+## 三个场景入口
+
+公开能力清单与文档使用同一组场景 ID。Folovo 处于 **early preview**，L2/L3 **未通过**，**不是委托服务**。
+
+| 场景 | 入口 | 预期输出与尚未完成的验收 |
+| --- | --- | --- |
+| `direct-polish` | CLI `start --intent polish` → `confirm-task` → `prompt` / `apply` → `next`；MCP `folovo_start` → `folovo_confirm_task` → `folovo_apply` → `folovo_next` | 不重复研究、选题和大纲，交付润色稿、原文数字核查与平台审查。具名最终批准、独立盲评、直接采用和 L2/L3 仍未完成。 |
+| `open-host-collaboration` | CLI `context` / `prompt` / `apply` / `next`；MCP `folovo_context`、`folovo_apply`、`folovo_next` | 上下文版本（revision）绑定的宿主产物、来源记录、下游选择性失效和当前下一步。独立跨宿主真实任务、具名结果验收和 L2/L3 仍未完成。 |
+| `creative-deck-delivery` | CLI `deck --tier creative`，再交 `--creative-file`；MCP `folovo_deck` 的 `creative` 对象 | `creative-plan.json`、deck brief 和标记 `pending_visual_qa` 的宿主静态 `deck.html`。没有 PPTX；独立视觉 QA、真实盲评、采用和 L2/L3 仍未完成。 |
+
+需要真实比较时，用 `folovo evaluation prepare` 或 MCP `folovo_evaluation_prepare`，再按[评测协议](docs/evaluation.md)执行。准备阶段保持 `not_run` / `pending_human_review`；生产 Agent 不能代替独立评审或记录采用。
 
 ## 门是怎么卡的
 
 Folovo 在该慢的地方故意慢。
 
 - **证据门。** 进入选题前，外部证据至少 4 条、独立来源至少 3 个；公司、产品、事件题材还需要一手来源。证据不够时 `next` 会停下来展示缺口。你可以写明理由后显式接受，缺口仍会留在 coverage 和 review 里。
-- **四道人的门。** 任务卡、选题、大纲、成稿都需要明确确认。协议要求 agent 不得自动推进。
+- **人的确认门。** 完整文章确认任务卡、选题、大纲和成稿；直接润色只确认任务与成稿，不制造中间候选。协议要求 agent 不得自动推进。
 - **平台硬约束。** 超过平台长度或段落上限，是质量门失败，不是一条 warning。
 
 ## 三种形态

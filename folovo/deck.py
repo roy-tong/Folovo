@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+import fcntl
 import hashlib
 import json
-import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
+from contextlib import contextmanager
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -78,26 +81,15 @@ def design_system(home: str) -> Dict[str, Any]:
 
 
 def _discover_direction() -> Dict[str, Any]:
-    module = knowledge.shared_voice_modules()
-    if module is None:
-        return {"available": False, "home": "",
-                "reason": "共享层不可用：无法确认 My Voice Creative Direction 是否存在"}
-    try:
-        found = module.discover()
-    except Exception as exc:  # noqa: BLE001 发现失败不能把导出变成失败
-        return {"available": False, "home": "", "reason": f"能力发现失败：{exc}"}
-    available = found.get("available") or {}
-    home = str(found.get("home") or "")
-    if not available.get("creative_direction"):
+    record = knowledge.load_voice_module("creative_direction")
+    home = str(record.get("home") or "")
+    if not record.get("available"):
+        reason = str(record.get("reason") or "找到 My Voice，但没有 creative_direction 模块")
         return {"available": False, "home": home,
-                "reason": "找到 My Voice，但没有 creative_direction 模块"}
-    instructions = ""
-    loader = getattr(module, "load_module", None)
-    if callable(loader):
-        instructions = loader("creative_direction")
+                "reason": "My Voice Creative Direction 不可用：" + reason}
     return {"available": True, "home": home, "design_system": design_system(home),
-            "module": (found.get("modules") or {}).get("creative_direction") or {},
-            "instructions": instructions}
+            "module": knowledge.voice_identity(record),
+            "instructions": str(record.get("text") or "")}
 
 
 def creative_direction() -> Dict[str, Any]:
@@ -121,36 +113,25 @@ def creative_direction() -> Dict[str, Any]:
     return body
 
 
-def myvoice_home() -> Optional[Path]:
-    """Locate the My Voice skill that owns the presentation renderer.
+def document_renderer() -> Dict[str, Any]:
+    record = knowledge.load_voice_module("document_renderer")
+    if not record.get("available"):
+        return record
+    if not record.get("executables"):
+        return dict(record, available=False, text="",
+                    reason="My Voice document_renderer declares no executable")
+    return record
 
-    Folovo does not vendor the design system. The renderer is an optional local
-    adapter: when it is absent, Folovo still writes a valid deck brief and says
-    so instead of pretending to have produced a deck.
-    """
-    env = os.environ.get("FOLOVO_MYVOICE_HOME")
-    if env:
-        path = Path(env).expanduser()
-        return path if (path / "registry" / "render_deck.py").exists() else None
-    candidates = [
-        Path(__file__).resolve().parents[4] / "05-工具中心" / "skills" / "my-voice",
-        Path.home() / "Documents" / "AI 工作台" / "05-工具中心" / "skills" / "my-voice",
-        Path.home() / ".agents" / "skills" / "my-voice",
-    ]
-    for path in candidates:
-        if (path / "registry" / "render_deck.py").exists():
-            return path
-    return None
+
+def myvoice_home() -> Optional[Path]:
+    """Return the home of the manifest-declared renderer, if it is executable."""
+    record = document_renderer()
+    return Path(str(record.get("home"))) if record.get("available") else None
 
 
 def _approved_platform_variant(project_id: str, draft: Dict[str, Any],
                                platform: str) -> Optional[Dict[str, Any]]:
-    """Return the approved platform variant for this platform, if one exists.
-
-    A generated variant is not enough: it must be approved and its review hash
-    must still match the variant markdown. Otherwise the base draft stays the
-    source and the caller reports `base` instead of pretending the variant ran.
-    """
+    """Return the addressed variant; the shared validator rejects stale approval."""
     for item in draft.get("variants") or []:
         if not isinstance(item, dict):
             continue
@@ -160,34 +141,26 @@ def _approved_platform_variant(project_id: str, draft: Dict[str, Any],
         if not variant_id:
             continue
         variant = read_json(project_id, f"drafts/{variant_id}.json", {})
-        if not variant or str(variant.get("platform") or "") != platform:
-            continue
-        if variant.get("status") != "approved":
-            continue
-        review = _review_for(project_id, variant_id)
-        digest = review_mod.content_sha256(str(variant.get("markdown") or ""))
-        if review.get("content_sha256") and review["content_sha256"] != digest:
-            continue
-        return variant
+        if variant and str(variant.get("platform") or "") == platform:
+            return variant
     return None
 
 
-def renderer_identity(home: Optional[Path]) -> Dict[str, str]:
-    """A versioned renderer identity; unknown is recorded, never guessed."""
-    if not home:
-        return {"version": "missing", "fingerprint": "", "compatibility": "missing"}
-    script = home / "registry" / "render_deck.py"
-    try:
-        digest = hashlib.sha256(script.read_bytes()).hexdigest()
-    except OSError:
-        digest = ""
-    version = "unknown"
-    version_file = home / "VERSION"
-    if version_file.is_file():
-        version = version_file.read_text(encoding="utf-8").strip() or "unknown"
+def renderer_identity(record: Dict[str, Any]) -> Dict[str, str]:
+    identity = knowledge.voice_identity(record)
+    executable = (identity.get("executables") or [{}])[0]
     return {
-        "version": version,
-        "fingerprint": ("sha256:" + digest[:16]) if digest else "",
+        "name": "document_renderer",
+        "home": identity["home"],
+        "manifest_version": identity["manifest_version"],
+        "module_version": identity["module_version"],
+        "version": identity["module_version"] or "unknown",
+        "entry": identity["entry"],
+        "manifest_sha256": identity["manifest_sha256"],
+        "entry_sha256": identity["entry_sha256"],
+        "executable": str(executable.get("path") or ""),
+        "executable_sha256": str(executable.get("sha256") or ""),
+        "fingerprint": str(executable.get("sha256") or ""),
         "compatibility": "unknown",
     }
 
@@ -325,6 +298,7 @@ def build_brief(
     draft = read_json(project_id, f"drafts/{draft_id}.json", {})
     if not draft:
         raise FileNotFoundError(f"draft not found: {draft_id}")
+    projects.require_current_dependency(project, draft, "草稿")
     if draft.get("status") != "approved":
         raise ValueError("草稿尚未批准；先 review 再 approve")
     platform = (platform or draft.get("platform") or project.get("primary_platform") or "wechat").strip()
@@ -334,9 +308,8 @@ def build_brief(
         draft = variant
         variant_state = str(variant.get("id") or platform)
     review = _review_for(project_id, str(draft.get("id") or draft_id))
+    projects.require_current_approval(project, draft, review)
     markdown = str(draft.get("markdown") or "")
-    if review.get("content_sha256") and review["content_sha256"] != review_mod.content_sha256(markdown):
-        raise ValueError("草稿在批准后被修改；先重新 review 和 approve")
 
     outline_id = str(draft.get("outline_id") or "O1")
     outline = read_json(project_id, f"outlines/{outline_id}.json", {})
@@ -775,6 +748,7 @@ def apply_creative(project_id: str, draft_id: str, response: Dict[str, Any],
             row["status"] = "passed"  # 只代表数字都能回到材料里，不代表来源真实
     qa["mechanical"] = mechanical
     direction = {"concept": concept, "visual_references": references,
+                 "module": plan.get("module") or {},
                  "slides": [{"title": str(slide.get("title") or ""),
                              "mode": str(slide.get("mode") or "Custom")} for slide in slides],
                  "contract": checked.get("filled") or {},
@@ -806,6 +780,7 @@ def apply_creative(project_id: str, draft_id: str, response: Dict[str, Any],
         "source": brief.get("source"), "creative": {
             "design_tier": "creative", "status": "pending_visual_qa",
             "concept": concept, "review": {"status": "pending_human_signoff"},
+            "module": plan.get("module") or {},
             "plan": str(plan_path), "plan_digest": plan_digest,
             "module_version": (plan.get("module") or {}).get("version"),
             "open_fields": checked.get("open_fields") or [],
@@ -834,6 +809,101 @@ def apply_creative(project_id: str, draft_id: str, response: Dict[str, Any],
             "creative_status": "pending_visual_qa", "visual_qa": "required",
             "open_fields": checked.get("open_fields") or [],
             "boundary": manifest["boundary"]}
+
+
+def _validate_render_output(html_path: Path, render_manifest: Path,
+                            brief: Dict[str, Any]) -> tuple:
+    if not html_path.is_file():
+        return None, "渲染器返回成功但没有生成本次 deck.html"
+    try:
+        html_bytes = html_path.read_bytes()
+    except OSError as exc:
+        return None, "deck.html 不可读：%s" % exc
+    if not html_bytes.strip():
+        return None, "渲染器生成了空 deck.html"
+    if not render_manifest.is_file():
+        return None, "渲染器返回成功但没有生成本次 render-manifest.json"
+    try:
+        rendered_manifest = json.loads(render_manifest.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        return None, "render-manifest.json 无效：%s" % exc
+    if not isinstance(rendered_manifest, dict):
+        return None, "render-manifest.json 必须是对象"
+    expected = {
+        "schema": "my-voice.deck-manifest/1",
+        "title": brief.get("title") or "",
+        "theme": brief.get("theme") or "executive-editorial",
+        "slide_count": len(brief.get("slides") or []),
+        "components": [slide.get("component") for slide in brief.get("slides") or []],
+        "html": str(html_path.resolve()),
+    }
+    for key, value in expected.items():
+        actual = rendered_manifest.get(key)
+        if key == "html" and actual:
+            actual = str(Path(str(actual)).expanduser().resolve())
+        if actual != value:
+            return None, "render-manifest.json 与本次 brief/output 不匹配：%s" % key
+    return rendered_manifest, ""
+
+
+def _executable_change_error(renderer: Dict[str, Any]) -> str:
+    expected = (renderer.get("executables") or [{}])[0]
+    try:
+        path = Path(str(expected.get("path") or "")).resolve(strict=True)
+        digest = "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()
+    except OSError as exc:
+        return "renderer executable 执行后不可复读：%s" % exc
+    if str(path) != str(expected.get("path") or "") or digest != expected.get("sha256"):
+        return "renderer executable changed during rendering; output rejected"
+    return ""
+
+
+@contextmanager
+def _render_publication_lock(package: Path):
+    lock_path = package / ".render-publish.lock"
+    with lock_path.open("a+b") as lock:
+        fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
+
+
+def _publish_render_output(staging: Path, html_path: Path, render_manifest: Path,
+                           rendered_manifest: Dict[str, Any]) -> Dict[str, Any]:
+    published = dict(rendered_manifest, html=str(html_path.resolve()))
+    staged_manifest = staging / "render-manifest.json"
+    staged_html = staging / "deck.html"
+    staged_manifest.write_text(json.dumps(published, ensure_ascii=False, indent=2), encoding="utf-8")
+    previous_html = staging / "previous.html"
+    previous_manifest = staging / "previous-render-manifest.json"
+    with _render_publication_lock(html_path.parent):
+        html_quarantined = False
+        manifest_quarantined = False
+        html_published = False
+        manifest_published = False
+        try:
+            if html_path.exists():
+                html_path.replace(previous_html)
+                html_quarantined = True
+            if render_manifest.exists():
+                render_manifest.replace(previous_manifest)
+                manifest_quarantined = True
+            staged_html.replace(html_path)
+            html_published = True
+            staged_manifest.replace(render_manifest)
+            manifest_published = True
+        except OSError:
+            if html_published:
+                html_path.unlink()
+            if manifest_published:
+                render_manifest.unlink()
+            if html_quarantined:
+                previous_html.replace(html_path)
+            if manifest_quarantined:
+                previous_manifest.replace(render_manifest)
+            raise
+    return published
 
 
 def export_deck(
@@ -892,55 +962,79 @@ def export_deck(
             "再提交自由页面；不自动套固定模板"
         )
     elif render:
-        home = myvoice_home()
-        if not home:
+        renderer = document_renderer()
+        if not renderer.get("available"):
             result["renderer"] = "missing"
             result["hint"] = (
-                "未找到 My Voice 渲染器。安装 my-voice 或设置 FOLOVO_MYVOICE_HOME 指向包含 "
-                "registry/render_deck.py 的目录；deck-brief.json 已生成，可直接交给 my-voice 渲染。"
+                "未找到 manifest 声明且带 executable 的 My Voice document_renderer。"
+                "安装 my-voice 或设置 FOLOVO_MYVOICE_HOME；deck-brief.json 已生成，可交给 My Voice 渲染。"
             )
+            if renderer.get("reason"):
+                result["error"] = str(renderer["reason"])
             result["ok"] = False
         else:
-            result["renderer_identity"] = renderer_identity(home)
+            result["renderer_identity"] = renderer_identity(renderer)
+            executable = str(renderer["executables"][0]["path"])
+            staging = Path(tempfile.mkdtemp(prefix=".render-", dir=str(package)))
+            staged_brief = staging / "deck-brief.json"
+            staged_html = staging / "deck.html"
+            staged_manifest = staging / "render-manifest.json"
+            staged_brief.write_text(json.dumps(brief, ensure_ascii=False, indent=2), encoding="utf-8")
             cmd = [
                 sys.executable,
-                str(home / "registry" / "render_deck.py"),
+                executable,
                 "--brief",
-                str(brief_path),
+                str(staged_brief),
                 "--out",
-                str(html_path),
+                str(staged_html),
                 "--manifest-out",
-                str(render_manifest),
+                str(staged_manifest),
                 "--json",
             ]
             if brief.get("theme"):
                 cmd.extend(["--theme", str(brief["theme"])])
             try:
-                completed = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
-            except subprocess.TimeoutExpired:
-                completed = None
-                result["ok"] = False
-                result["renderer"] = "timeout"
-                result["error"] = (
-                    "渲染器 180 秒内未返回；deck-brief.json 和讲者备注已保留，可重试或手动渲染")
-            if completed is not None:
-                if completed.returncode != 0:
+                try:
+                    completed = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
+                except subprocess.TimeoutExpired:
+                    completed = None
                     result["ok"] = False
-                    result["renderer"] = "error"
-                    result["error"] = (completed.stderr or completed.stdout or "renderer failed")[-1200:]
-                else:
-                    try:
-                        rendered = json.loads(completed.stdout.strip() or "{}")
-                    except ValueError:
-                        rendered = {}
-                    if not html_path.exists():
+                    result["renderer"] = "timeout"
+                    result["error"] = (
+                        "渲染器 180 秒内未返回；deck-brief.json 和讲者备注已保留，可重试或手动渲染")
+                if completed is not None:
+                    if completed.returncode != 0:
                         result["ok"] = False
                         result["renderer"] = "error"
-                        result["error"] = "渲染器返回成功但没有生成 deck.html"
+                        result["error"] = (completed.stderr or completed.stdout or "renderer failed")[-1200:]
                     else:
-                        result["renderer"] = "my-voice"
-                        result["html"] = str(html_path)
-                        result["render"] = rendered
+                        try:
+                            rendered = json.loads(completed.stdout.strip() or "{}")
+                        except ValueError:
+                            rendered = {}
+                        error = _executable_change_error(renderer)
+                        checked_manifest = None
+                        if not error:
+                            checked_manifest, error = _validate_render_output(
+                                staged_html, staged_manifest, brief)
+                        if not error:
+                            try:
+                                checked_manifest = _publish_render_output(
+                                    staging, html_path, render_manifest, checked_manifest)
+                            except OSError as exc:
+                                error = "渲染输出发布失败：%s" % exc
+                        if error:
+                            result["ok"] = False
+                            result["renderer"] = "error"
+                            result["error"] = error
+                        else:
+                            result["renderer"] = "my-voice"
+                            result["html"] = str(html_path)
+                            result["render_manifest"] = str(render_manifest)
+                            result["render"] = rendered
+                            result["rendered_manifest"] = checked_manifest
+            finally:
+                shutil.rmtree(staging, ignore_errors=True)
 
     _note_render(result.get("renderer") or "skipped", result.get("ok") is True,
                  str(result.get("error") or ""))
@@ -960,6 +1054,7 @@ def export_deck(
         "brief": str(brief_path),
         "notes": str(notes_path),
         "html": result.get("html"),
+        "render_manifest": result.get("render_manifest"),
         "renderer": result.get("renderer"),
         "renderer_identity": result.get("renderer_identity"),
         "generated_at": iso(now_utc()),
@@ -972,9 +1067,11 @@ def export_deck(
         "html": result.get("html"),
         "brief": str(brief_path),
         "manifest": str(manifest_path),
+        "render_manifest": result.get("render_manifest"),
         "theme": brief.get("theme"),
         "slide_count": len(brief.get("slides") or []),
         "renderer": result.get("renderer"),
+        "renderer_identity": result.get("renderer_identity"),
         "generated_at": manifest["generated_at"],
     }
     projects.save_project(project)
