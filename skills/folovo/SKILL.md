@@ -91,7 +91,20 @@ Folovo 是 OVO Lab 产品线的内容生产产品，**用户在自己的 Agent �
 
 离线/无模型时加 `--no-model`，会生成**骨架稿**并在草稿里标注；接入宿主模型或 API 后才生成完整长稿。
 
-`deck` 是导出后的可选动作，不是第五道门。结构草稿和专业版读取已批准稿及证据，由 My Voice 组件渲染。`--tier creative` 生成 `creative-plan.json`（业务目标、受众、事实、缺口与分镜按证据填好，概念、母题、艺术指导和 3–5 张视觉参考留 `pending_author`）与不含固定页的 `deck-brief.json`；宿主按 pending 字段写完后提交概念、视觉参考及自由 HTML 页面到 `deck ... --creative-file creative.json`（MCP `folovo_deck` 的 `creative` 对象），生成实际 `deck.html`，状态为 `pending_visual_qa`。数字必须能在材料中找到；功能成功不等于视觉验收。不承诺 PPTX，不把 HTML 说成可编辑演示文件。
+`deck` 是导出后的可选动作，不是第五道门。结构草稿和专业版读取已批准稿及证据，由 My Voice 组件渲染。`--tier creative` 生成 `creative-plan.json`（业务目标、受众、事实、缺口与分镜按证据填好，概念、母题、艺术指导和 3–5 张视觉参考留 `pending_author`）与不含固定页的 `deck-brief.json`；宿主按 pending 字段写完后提交概念、视觉参考及自由 HTML 页面到 `deck ... --creative-file creative.json`（MCP `folovo_deck` 的 `creative` 对象），生成实际 `deck.html`，状态为 `pending_visual_qa`。数字必须能在材料中找到；功能成功不等于视觉验收。不承诺 PPTX，不把 HTML 说成可编辑演示文件。导出结果同时包含 `layout_audit`（过密、过空、连续重复组件、缺失讲者备注）和 `deck_review`（`ovo.deck-review/1`：标题承诺数量与页面条目对账、字号下限、每页文字预算、深浅主题翻转、舞台居中与安全边距、源材料要点覆盖、主线小节页序，以及证据边界只能出现在最后一页且不超过一页）。正文页讲结论和论证，不逐页重复“未验证/不证明/缺口”；证据边界统一放在最后一页。创意档提交带 error 级问题时会被拒绝；确需放行时在提交里写 `audit_acknowledgement` 说明理由，理由会随稿留档。改版前先跑 `python3 -m ovo_content deck diff 旧.json 新.json`，确认没有删掉上一版的页面、主张或证据。
+
+宿主提交自由页面时，建议同时提交 `deck` 合同：`canvas`、`type_scale`、`anchors`（源材料里必须被承接的要点）、`spine`（小节 → 判断 → 页序）、`narrative`（BP 用 investor 十节：问题/客户/方案/证据/市场/竞争/模型/进展/团队/融资；产品叙事用七节点）；每页可声明 `section`、`role`、`theme`、`claim`、`items`、`claim_items`、`covers`、`visual`、`notes`、`min_font_px`、`geometry`。只交 HTML 也能导出，但审查只能看到页面本身；声明越完整，越能在渲染前发现「标题写 7 个、页面只排 3 个」「深浅逐页交替」「内容掉出安全边距」这类问题。
+
+字号与版心无法从静态 HTML 判定。只交 HTML 时 `deck_review` 会返回 `UNCHECKED` 并列出 `unchecked` 维度，**不会给 PASS**。要看这两项：用浏览器打开 `deck.html`，读取 `window.__deckLayout`（每页 `top/bottom/left/right`、`body_font_px`、`overflow`、左右栏 `regions`、`card_gap`、`footer_top`、`broken_media`；`?audit=1` 会在控制台打印表格），作为 `deck.measurements` 重新提交。正文低于 18px（1600 宽画布）、整页内容不足画布 50%、某一栏不足 50%、卡片中部空白超过 55%、正文压到页脚、图片加载失败或越出画布都会判 `FAIL`；`window.__deckLayout` 同时给出左右栏的字号与版心，避免整页平均掩盖「右栏很小、右下角空着」。
+
+## 盲评与真实采用
+
+比较内容或视觉候选时，使用同一核心的五个动作：CLI `evaluation prepare|submit|reveal|adopt|report`；MCP `folovo_evaluation_prepare` / `folovo_evaluation_submit` / `folovo_evaluation_reveal` / `folovo_evaluation_adopt` / `folovo_evaluation_report`。
+
+- `prepare` 只接收用户已授权的输出文件。评审包使用随机不透明 ID，原始路径和身份映射留在 `private/`；不要把私有映射交给评审人。
+- `submit` 只接受真实独立人类评审人的身份与独立性声明，且在 reveal 前锁定全部候选的评审。**不得把生产 Agent 自己的评审当作独立验收**，不得代替人类声明、打分或采用。
+- 视觉验收必须提交实际渲染页的全尺寸图和 contact sheet 的路径及 SHA-256；任何 hard failure 都使该候选不可采用。功能生成成功不等于视觉通过。
+- 没有真实评审时保持 `not_run` / `pending_human_review`，分数与未提供值为 `null`。`reveal` 后才能记录 `direct` / `edit_then_use` / `rejected`；`direct` 必须提供实际采用文件，且其 hash 与选中候选完全一致。
 
 ## Agent 引导协议（必须遵守）
 
@@ -185,6 +198,8 @@ Folovo 是 agent 产品，优先用宿主 Agent 的搜索：
 - 风险表述：涉嫌/据传/未证实/绝对化。
 
 verdict：`PASS` / `PASS_WITH_GAP` / `FAIL`。FAIL 不能 `approve`。
+
+**业务语言**：先写谁做什么、结果是什么；标题写判断不写主题。删掉「赋能 / 助力 / 打造 / 闭环 / 抓手 / 全链路 / 端到端 / 生态 / 护城河 / 无缝 / 一站式 / 强大 / 领先」，不用「基于…通过…实现…」「对于…而言」「在…方面」「进行了…」「实现了…的提升」。`review` 会附带共享层的 `language` 检查：内部术语算 fail，空话和翻译腔算 warn。
 
 ## 关键词 sweep（保留）
 

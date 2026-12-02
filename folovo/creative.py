@@ -224,7 +224,7 @@ def build_plan(
             "scenes": scene_body["scenes"],
             "warnings": scene_body["warnings"],
             "slide_count": scene_body["slide_count"],
-            "note": "分镜从既有页序推出，不改页序；每场落地判断仍由宿主写",
+            "note": "分镜从既有页序推出，不改页序；每场落地判断仍由宿主写；证据边界只放最后一页",
         },
         "closing": {"value": _text(closing_statement), "status": "filled" if _text(closing_statement) else "pending_author"},
         "visual_qa_contract": visual_qa_contract(home),

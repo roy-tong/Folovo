@@ -103,7 +103,7 @@ class DeckTierTest(unittest.TestCase):
         self.assertIn("roadmap.milestone-story", components)
         # 每节一页；大纲默认 5 节
         argument_pages = [s for s in brief["slides"]
-                          if str((s.get("data") or {}).get("eyebrow", "")).startswith("论证 ")]
+                          if str((s.get("data") or {}).get("eyebrow", "")).startswith(("第 ", "论证 "))]
         self.assertEqual(len(argument_pages), 5)
         # 议程页覆盖每一节
         agenda = next(s for s in brief["slides"] if s["component"] == "roadmap.milestone-story")
@@ -115,7 +115,7 @@ class DeckTierTest(unittest.TestCase):
     def test_section_page_without_evidence_says_so(self) -> None:
         brief = deck.build_brief(self.pid, "D1", tier="professional")
         argument_pages = [s for s in brief["slides"]
-                          if str((s.get("data") or {}).get("eyebrow", "")).startswith("论证 ")]
+                          if str((s.get("data") or {}).get("eyebrow", "")).startswith(("第 ", "论证 "))]
         flagged = [fact for page in argument_pages for fact in page["data"]["facts"]
                    if fact["source"] == "本节未标证据"]
         for fact in flagged:
@@ -229,6 +229,10 @@ class DeckTierTest(unittest.TestCase):
         self.assertEqual(result["design_tier"], "professional")
         self.assertEqual(result["tier_requested"], "professional")
         self.assertGreater(result["slides"], 5)
+        self.assertEqual("ovo.deck-review/1", result["deck_review"]["schema"])
+        self.assertEqual("reviewed", result["deck_review"]["status"])
+        manifest = json.loads(Path(result["manifest"]).read_text(encoding="utf-8"))
+        self.assertIn("deck_review", manifest)
 
 
 if __name__ == "__main__":
