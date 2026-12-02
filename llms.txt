@@ -7,7 +7,7 @@ Folovo is built for personal research and content work. Input can be an article,
 ## Surfaces
 
 - CLI: `folovo` (`next`, `start`, `intake`, `answer`, `task-card`, `confirm-task`, `research`, `coverage`, `accept-gap`, `topics`, `select-topic`, `outline`, `confirm-outline`, `draft`, `review`, `approve`, `export-draft`, `deck`, `status`, `platforms`; plus `sweep`, `feeds`, `history`, `trend`, `export`)
-- MCP: `folovo-mcp` (34 stdio tools: content, sweep, `folovo_context`, `folovo_apply`, `folovo_deck`, `folovo_evaluation_prepare`, `folovo_evaluation_submit`, `folovo_evaluation_reveal`, `folovo_evaluation_adopt`, `folovo_evaluation_report`)
+- MCP: `folovo-mcp` (35 stdio tools: content, sweep, `folovo_context`, `folovo_apply`, `folovo_deck`, `folovo_delivery`, `folovo_evaluation_prepare`, `folovo_evaluation_submit`, `folovo_evaluation_reveal`, `folovo_evaluation_adopt`, `folovo_evaluation_report`)
 - Skill: `skills/folovo/SKILL.md`
 
 ## Scenario entries
