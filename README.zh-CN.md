@@ -39,8 +39,8 @@ Folovo 把证据和人的判断放进生产线，而不是留到成稿之后再�
 
 | 场景 | 入口 | 预期输出与尚缺验收 |
 | --- | --- | --- |
-| `direct-polish` | CLI `start --intent polish` → `confirm-task` → `prompt` / `apply` → `next`；MCP `folovo_start` → `folovo_confirm_task` → `folovo_apply` → `folovo_next` | 润色稿、原文数字检查和平台审查，不重复研究、选题或大纲。仍缺具名终审、独立盲评、直接采用和 L2/L3。 |
-| `open-host-collaboration` | CLI `context` / `prompt` / `apply` / `next`；MCP `folovo_context`、`folovo_apply`、`folovo_next` | 绑定修订号的宿主产物、来源、选择性失效和当前下一步。仍缺独立跨宿主真实任务验收、具名结果验收和 L2/L3。 |
+| `direct-polish` | CLI `start --intent polish` → `confirm-task` → `prompt` / `apply` → `next`；MCP `folovo_start` → `folovo_confirm_task` → `folovo_apply` → `folovo_next` | 润色稿、原文数字检查和平台审查，不重复研究、选题或大纲。仍缺具名批准、独立盲评、直接采用和 L2/L3。 |
+| `open-host-collaboration` | CLI `context` / `prompt` / `apply` / `next`；MCP `folovo_context`、`folovo_apply`、`folovo_next` | 绑定 revision 的宿主产物、来源记录、选择性失效和当前下一步。仍缺独立跨宿主真实任务验收、具名结果验收和 L2/L3。 |
 | `creative-deck-delivery` | CLI `deck --tier creative`、`--creative-file`；MCP `folovo_deck` 的 `creative` | `creative-plan.json`、deck brief 和归属宿主的静态 `deck.html`，状态 `pending_visual_qa`；无 PPTX。仍缺独立视觉 QA、真实盲评、采用和 L2/L3。 |
 
 真实比较使用 `folovo evaluation prepare` 或 MCP `folovo_evaluation_prepare`，并按[评测协议](docs/evaluation.md)执行。准备阶段保持 `not_run` / `pending_human_review`；生产 Agent 不能自填独立评审或采用。

@@ -1,6 +1,6 @@
 # Feature status
 
-Last updated: 2026-12-02 · Version: 0.11.1
+Last updated: 2026-12-03 · Version: 0.13.0
 
 States: **Available** means exercised end to end and covered by tests. **Preview** means it works but has less mileage or a known gap. **Not yet** means it is designed but not shipped.
 
