@@ -6,6 +6,8 @@ from unittest import mock
 from folovo import deck, knowledge
 from folovo.deck import audit_brief
 
+SHARED_DECK = knowledge.shared_deck() is not None
+
 
 def slide(component: str, data: dict, notes: str = "讲这一页") -> dict:
     return {"component": component, "data": data, "notes": notes}
@@ -114,6 +116,7 @@ class DeckReviewDocumentTest(unittest.TestCase):
         self.assertEqual(["A1"], doc["pages"][0]["covers"])
         self.assertEqual(1600, doc["canvas"]["width"])
 
+    @unittest.skipUnless(SHARED_DECK, "ovo_content.deck not importable")
     def test_claim_mismatch_blocks_until_acknowledged(self) -> None:
         doc = {
             "schema": "ovo.deck-review/1",

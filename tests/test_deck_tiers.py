@@ -224,6 +224,7 @@ class DeckTierTest(unittest.TestCase):
              self.assertRaisesRegex(ValueError, "12345"):
             deck.apply_creative(self.pid, "D1", response)
 
+    @unittest.skipUnless(knowledge.shared_deck() is not None, "ovo_content.deck not importable")
     def test_export_records_the_tier_it_used(self) -> None:
         result = deck.export_deck(self.pid, "D1", render=False, tier="professional")
         self.assertEqual(result["design_tier"], "professional")

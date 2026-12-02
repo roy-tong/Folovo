@@ -254,6 +254,7 @@ class CreativePlanTest(unittest.TestCase):
         manifest = json.loads((Path(result["package"]) / "manifest.json").read_text(encoding="utf-8"))
         self.assertEqual(direction["plan"]["digest"], manifest["creative"]["plan_digest"])
 
+    @unittest.skipUnless(knowledge.shared_deck() is not None, "ovo_content.deck not importable")
     def test_creative_submission_with_a_false_count_is_refused(self) -> None:
         # 「3 个并发任务」来自已批准稿，数字门通过；数量对账仍应拦住。
         slides = [{"title": "3 个并发任务", "mode": "Custom", "role": "argument",
