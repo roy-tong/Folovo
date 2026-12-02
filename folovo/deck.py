@@ -893,6 +893,12 @@ def _apply_measurements(pages: List[Dict[str, Any]], measurements: Any) -> None:
         font = row.get("body_font_px")
         if isinstance(font, (int, float)) and font > 0:
             page["body_font_px"] = int(round(float(font)))
+        theme = str(row.get("theme") or "").lower()
+        if theme in ("light", "dark"):
+            page["theme"] = theme
+        items = row.get("items")
+        if isinstance(items, int) and not isinstance(items, bool) and items > 0:
+            page["items"] = items
         if row.get("overflow") is True:
             page["overflow"] = True
         for key in ("footer_top", "card_gap", "empty_blocks", "broken_media"):
@@ -1194,6 +1200,34 @@ html,body{margin:0;height:100%;background:#0d0f0e;color:#f5f3ec;font-family:syst
     });
     return {gap:+largest.toFixed(2),empty:emptyBlocks};
   }
+  function slideTheme(slide){
+    var declared=(slide.getAttribute('data-theme')||'').toLowerCase();
+    if(declared==='light'||declared==='dark'){return declared;}
+    var background=window.getComputedStyle(slide).backgroundColor||'';
+    var rgb=/rgba?\\((\\d+),\\s*(\\d+),\\s*(\\d+)/.exec(background);
+    if(!rgb){return null;}
+    var luminance=0.2126*Number(rgb[1])+0.7152*Number(rgb[2])+0.0722*Number(rgb[3]);
+    return luminance>140?'light':'dark';
+  }
+  function countItems(slide){
+    var marked=slide.querySelectorAll('[data-deck-item]');
+    if(marked.length){return marked.length;}
+    var groups=slide.querySelectorAll('[data-deck-items]');
+    var best=0;
+    for(var i=0;i<groups.length;i++){
+      var count=0;
+      for(var node=groups[i].firstElementChild;node;node=node.nextElementSibling){
+        if(node.nodeType!==1){continue;}
+        var style=window.getComputedStyle(node);
+        if(style.display==='none'||style.visibility==='hidden'){continue;}
+        var rect=node.getBoundingClientRect();
+        if(rect.width<40||rect.height<30){continue;}
+        if((node.textContent||'').replace(/\\s/g,'')||node.querySelector('img,svg,canvas,video')){count+=1;}
+      }
+      if(count>best){best=count;}
+    }
+    return best>=2?best:null;
+  }
   function measure(){
     var layout=[];
     slides.forEach(function(slide,index){
@@ -1224,6 +1258,8 @@ html,body{margin:0;height:100%;background:#0d0f0e;color:#f5f3ec;font-family:syst
       slide.style.display=previous;
       layout.push({
         index:index+1,
+        theme:slideTheme(slide),
+        items:countItems(slide),
         top:frame?+(frame.top/height).toFixed(3):null,
         bottom:frame?+(frame.bottom/height).toFixed(3):null,
         left:frame?+(frame.left/width).toFixed(3):null,
