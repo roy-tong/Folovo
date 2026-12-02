@@ -83,8 +83,18 @@ def shared_documents():
     return _load("documents")
 
 
+def shared_deck():
+    """Return ``ovo_content.deck`` (the deterministic deck reviewer), else ``None``."""
+    return _load("deck")
+
+
 def shared_acquisition():
     return _load("acquisition")
+
+
+def shared_language():
+    """Return ``ovo_content.language`` (business-language review), else ``None``."""
+    return _load("language")
 
 
 def shared_voice_modules():

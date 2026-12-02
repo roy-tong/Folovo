@@ -4,9 +4,9 @@
 
 **From signal to folio.**
 
-Folovo is agent-native content and document production. Bring an article, a product, a company, an event, or a half-formed thought. Your agent uses Folovo to find the evidence, propose topics, build an outline, and draft for the platform you actually publish on. The same evidence ledger can become a static HTML deck; reports and PPTX are next.
+Folovo is agent-native professional information and content operations. Bring an article, a product, a company, an event, or a half-formed thought. Your agent uses Folovo to find the evidence, propose topics, build an outline, and draft for the platform you actually publish on. The same evidence ledger can become a static HTML deck; reports and PPTX are next.
 
-It is not a prompt wrapper that writes faster. It keeps an evidence ledger, stops when the evidence is thin, and asks you to confirm the task, the topic, the outline and the final draft.
+It is not a generic writing tool or a prompt wrapper that writes faster. It keeps an evidence ledger, stops when the evidence is thin, and asks you to confirm the task, the topic, the outline and the final draft.
 
 [OVO Lab unified website](https://roy-tong.github.io/ovo/) · [Folovo product page](https://roy-tong.github.io/ovo/folovo/) · [Quickstart](docs/quickstart.md) · [Feature status](docs/feature-status.md)
 
@@ -31,7 +31,7 @@ Folovo closes that gap by making evidence and human judgement part of the produc
 3. **Propose topics, then an outline.** You get 3–5 evidence-grounded angles with the thesis, the gap and the risk. You pick one. You confirm the outline.
 4. **Draft for the platform.** WeChat, Xiaohongshu, Zhihu, X, blog, newsletter, LinkedIn or video script. Each platform has its own length, structure and paragraph limits; a draft that breaks them fails review instead of shipping.
 5. **Review before publish.** Citation integrity, unsupported claims, number checks against the full source excerpt, source diversity and platform fit. You approve the final draft.
-6. **Turn the approved draft into a deck (optional).** Folovo builds a five-page deck brief from the same evidence ledger and, when My Voice is installed, renders a static HTML deck with a title, fact grid, argument structure, deliverables and takeaway. The brief keeps evidence IDs and gaps; PowerPoint export is not implemented yet. The automatic deck is a **structural draft**: evidence and page order are ready, but visual direction still needs My Voice Creative Direction for external BP, launch or brand material.
+6. **Turn the approved draft into a deck (optional).** Folovo builds a five-page deck brief from the same evidence ledger and, when My Voice is installed, renders a static HTML deck with a title, argument structure, deliverables, takeaway and one compact evidence-boundary page at the end. The brief keeps evidence IDs and gaps; the export returns two checks: a local `layout_audit` (dense, sparse or repeated pages) and a shared `deck_review` (`ovo.deck-review/1`) that reconciles promised item counts with rendered ones, enforces a type-size floor and a per-page text budget, measures light/dark flip rate, checks the stage is centered inside its safe area, reports per-column type and fill, card mid-gaps, footer overlap and broken media, verifies that declared source anchors and spine sections actually made it onto a page, and rejects a boundary page that appears before the closing pages, appears more than once, or grows past one compact page. The same review accepts a narrative contract (investor ten beats or the product seven-node chain) and flags missing beats, long decks without charts and pages whose body text is still full of AI filler or internal jargon; `python3 -m ovo_content deck diff` lists removed, added and changed pages between revisions. A creative deck submitted without browser measurements is reported as `UNCHECKED`, not `PASS`; the shell exposes per-page measurements on `window.__deckLayout`, and a submission with error-level findings is refused unless the host records an `audit_acknowledgement`. PowerPoint export is not implemented yet. The automatic deck is a **structural draft**: evidence and page order are ready, but visual direction still needs My Voice Creative Direction for external BP, launch or brand material.
 
 ## How the gates work
 
@@ -125,7 +125,7 @@ The same run exposed real defects — a missing evidence gate, sentence-length s
 
 ## Status and boundaries
 
-Folovo is an **early preview** and the fourth product in the OVO Lab product line, still in local incubation.
+Folovo is an **early preview** and OVO Lab’s professional information and content operations direction, still in local incubation.
 
 - v0.8.0 renames the product from Topicovo to Folovo. The internal real-task runs and the multi-source research-to-publish handoff were verified on v0.6–v0.7; the rename does not change behavior.
 - v0.9.0 adds an optional deck output: an approved draft becomes a five-page deck brief plus a static HTML deck rendered by My Voice. It keeps evidence IDs and gaps, labels the output as a structural draft, and does not produce PPTX or a report yet. If My Voice is not installed, Folovo writes the brief and reports the missing renderer instead of faking a deck.
