@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.13.0 — 2026-12-03
+
+### Added
+
+- **Professional delivery loop.** `folovo delivery` adds content coverage, independent `coverage-gold` comparison, narrative spine/page intents, production-path selection, design requests, product-side browser measurement, design checks, PDF checks, Ready/Accepted and false-Ready. Ordinary articles and one-off drafts are not forced through the deck loop.
+- **Hardened blind evaluation.** Every candidate now requires a separate authorized original and blinded rendition. Public packets use neutral relative names; originals, dual hashes and mapping stay private. Reviews are coordinator-anchored before reveal, visual evidence is copied and revalidated from private storage, reveal/report/adoption derive from verified records, and direct adoption compares the used artifact with the verified original hash.
+- **Explicit host-context mutations and dependency invalidation.** `/2` supports whitelisted `patch` / `replace` / `remove`; product fields enter prompt packs, effective changes increment a revision, stale responses and approvals are rejected, and `next` returns to the earliest affected generation stage.
+- **Actual My Voice identity.** Writing Engine, Creative Direction and Document Renderer are resolved through the manifest, with full module/entry/executable hashes. Renderer output must be newly created, non-empty, manifest-matched and re-hashed after execution.
+
+### Changed
+
+- Direct polish confirms only the task and final draft; it does not invent research, topics or an outline.
+- MCP now exposes 35 tools, adding `folovo_delivery` alongside the existing evaluation and deck surfaces.
+- Creative HTML remains host-attributed and `pending_visual_qa`; no PPTX is shipped.
+
+### Verification
+
+- 196 tests, CLI/MCP smoke, `twine check`, isolated wheel smoke, website declaration gates and a real My Voice 2.6.0 integration pass. The repository-level blind-review harness remains `not_run` without an actual independent reviewer and adopted artifact.
+
 ## 0.12.0 — 2026-12-02
 
 ### Added
