@@ -600,6 +600,17 @@ def cmd_deck(args: argparse.Namespace) -> int:
         print(f"讲者备注：{result['notes']}")
         if result.get("html"):
             print(f"演示稿：{result['html']}（{result['slides']} 页，theme={result['theme']}）")
+        review = result.get("deck_review") or {}
+        if review.get("verdict"):
+            counts = review.get("counts") or {}
+            print("版式审查：%s（%s error / %s warning）"
+                  % (review["verdict"], counts.get("error", 0), counts.get("warning", 0)))
+            if review.get("verdict") == "UNCHECKED":
+                print("未检查：%s" % ", ".join(review.get("unchecked") or []))
+            if result.get("audit_hint"):
+                print(result["audit_hint"])
+            if review.get("status") == "unavailable":
+                print(review.get("reason", "共享层不可用，本次未做完整审查"))
         if result.get("renderer") == "missing":
             print(result.get("hint", "未找到 My Voice 渲染器。"))
         if result.get("error"):
@@ -972,18 +983,16 @@ def build_parser() -> argparse.ArgumentParser:
     prompt.add_argument("--out", default=None)
     prompt.set_defaults(func=cmd_prompt)
 
-    context_cmd = sub.add_parser("context", help="应用宿主业务上下文；/2 支持 patch/replace/remove")
+    context_cmd = sub.add_parser("context", help="应用宿主已有业务上下文，避免重复询问")
     context_cmd.add_argument("project")
-    context_cmd.add_argument("--file", required=True,
-                             help="宿主上下文 JSON；/2 使用 operations:[{op,path,value}]，remove 不带 value")
+    context_cmd.add_argument("--file", required=True, help="宿主上下文 JSON")
     context_cmd.add_argument("--json", action="store_true")
     context_cmd.set_defaults(func=cmd_context)
 
     apply_cmd = sub.add_parser("apply", help="写入模型返回的 JSON（host 模式）")
     apply_cmd.add_argument("project")
     apply_cmd.add_argument("stage", choices=["seed_analyze", "topics", "outline", "draft", "platform_adapt"])
-    apply_cmd.add_argument("--file", required=True,
-                           help="宿主响应 JSON；必须带回 prompt pack 的 host_context_revision（revision 0 旧项目可省略）")
+    apply_cmd.add_argument("--file", required=True)
     apply_cmd.add_argument("--host", default="", help="宿主名称，只记来源不做验收")
     apply_cmd.add_argument("--model", default="", help="宿主模型标识")
     apply_cmd.add_argument("--session", default="", help="宿主会话标识")

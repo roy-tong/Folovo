@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.12.0 — 2026-12-02
+
+### Added
+
+- **Deck quality contract.** Deck export now returns a shared `ovo.deck-review/1` report and writes `deck-review.json`: claim counts vs rendered items, type-size floor, per-page text budget, light/dark flip rate, stage centering and safe area, measured page/column fill, card mid-gaps, footer overlap, broken media, narrative beats (investor ten beats / product seven-node chain), chart coverage, source-anchor coverage, spine order and evidence-boundary placement.
+- **Measured layout.** The creative shell owns a fixed 16:9 canvas and a centered stage; after load it exposes `window.__deckLayout` with per-page content box, weighted body font, overflow, left/right region stats, card gaps and footer position. A creative deck without measurements is `UNCHECKED`, never `PASS`.
+- **Deck revision diff.** `ovo_content deck diff old.json new.json` (CLI) lists removed, added and changed pages, claims, roles and item counts between two revisions.
+- **Blind evaluation.** `folovo/evaluation.py` implements prepare / submit / reveal / adopt / report for authorized artifacts: opaque packets, shuffled order, hash-bound reviews and a private mapping; CLI and MCP expose the same lifecycle. A producing agent cannot certify its own output.
+- **Business language in generation and review.** Draft generation prompts and review now apply the shared business-language rules; internal artefact names fail review, while AI filler, translationese and slogans are reported.
+
+### Changed
+
+- The evidence boundary is one compact page at the end; body pages carry the argument instead of repeating “未验证 / 不证明”.
+- Creative deck submissions with error-level findings are refused unless the host records an `audit_acknowledgement`; the reason is stored with the deck.
+- MCP exposes the evaluation tools and the deck review summary alongside the existing deck tool.
+
+### Fixed
+
+- Deck overflow is measured while the page is laid out, not after it is hidden; pages that are taller than the canvas are reported instead of passing silently.
+- A creative deck with no measurements no longer receives a free PASS; the result names the unchecked dimensions and how to measure them.
+
+### Verification
+
+- 136 unit tests and MCP `tools/list` pass. A synthetic shell was measured in Chrome: region fonts, card gaps, footer overlap, broken media and overflow were reported as designed. A previously rejected 34-page BP replayed as `FAIL` on measured typography and fill; that replay is a capability check, not a customer acceptance.
+
+### Boundary
+
+- The deck review is mechanical. It does not judge composition, narrative quality or whether a claim is true; PASS is not a design review.
+- Blind evaluation requires an actual independent human reviewer; no such review has been run for a real customer artifact in this release.
+- No customer adoption, payment or external acceptance is claimed.
+
 ## 0.11.1 — 2026-12-01
 
 ### Fixed

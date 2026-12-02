@@ -8,7 +8,7 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from . import projects, store
+from . import knowledge, projects, store
 from .dedup import cluster_items
 from .normalize import clean_text, iso, now_utc
 from .platforms import fit

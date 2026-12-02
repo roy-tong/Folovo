@@ -105,7 +105,7 @@ Folovo 是 OVO Lab 产品线的内容生产产品，**用户在自己的 Agent �
 
 离线/无模型时加 `--no-model`，会生成**骨架稿**并在草稿里标注；接入宿主模型或 API 后才生成完整长稿。
 
-`deck` 是导出后的可选动作，不是第五道门。结构草稿和专业版读取已批准稿及证据，只执行 My Voice `manifest.json` 为 Document Renderer 声明的 executable；本次新生成的非空 HTML 与匹配的有效 `render-manifest.json` 同时存在才算渲染成功。导出记录实际模块与 executable 的完整身份哈希。`--tier creative` 生成 `creative-plan.json`（业务目标、受众、事实、缺口与分镜按证据填好，概念、母题、艺术指导和 3–5 张视觉参考留 `pending_author`）与不含固定页的 `deck-brief.json`；宿主按 pending 字段写完后提交概念、视觉参考及自由 HTML 页面到 `deck ... --creative-file creative.json`（MCP `folovo_deck` 的 `creative` 对象），生成实际 `deck.html`，状态为 `pending_visual_qa`。数字必须能在材料中找到；功能成功不等于视觉验收。不承诺 PPTX，不把 HTML 说成可编辑演示文件。
+`deck` 是导出后的可选动作，不是第五道门。结构草稿和专业版读取已批准稿及证据，只执行 My Voice `manifest.json` 为 Document Renderer 声明的 executable；本次新生成的非空 HTML 与匹配的有效 `render-manifest.json` 同时存在才算渲染成功。导出记录实际模块与 executable 的完整身份哈希。`--tier creative` 生成 `creative-plan.json`（业务目标、受众、事实、缺口与分镜按证据填好，概念、母题、艺术指导和 3–5 张视觉参考留 `pending_author`）与不含固定页的 `deck-brief.json`；宿主按 pending 字段写完后提交概念、视觉参考及自由 HTML 页面到 `deck ... --creative-file creative.json`（MCP `folovo_deck` 的 `creative` 对象），生成实际 `deck.html`，状态为 `pending_visual_qa`。数字必须能在材料中找到；功能成功不等于视觉验收。不承诺 PPTX，不把 HTML 说成可编辑演示文件。导出同时返回 `layout_audit` 和 `deck_review`（`ovo.deck-review/1`：标题承诺数量与页面条目对账、字号下限、每页文字预算、深浅主题翻转、舞台居中与安全区、实测页/栏版心、卡片中部空洞、页脚重叠、破图、叙事节拍、图表与源锚点覆盖、主线页序、证据边界页位置）。创意档没有浏览器 measurements 时是 `UNCHECKED`，不是 `PASS`；error 级问题须写明 `audit_acknowledgement` 才可放行。改版前跑 `python3 -m ovo_content deck diff 旧.json 新.json`。
 
 ## 盲评与真实采用
 

@@ -298,7 +298,7 @@ TOOLS: List[Dict[str, Any]] = [
     },
     {
         "name": "folovo_deck",
-        "description": "Export an approved draft as static HTML plus deck brief and speaker notes. Structural/professional tiers use the My Voice Document Renderer; creative tier accepts host-authored free-form HTML and keeps it pending_visual_qa. Requires My Voice Creative Direction for creative planning; no PPTX. Optional output, not a human gate.",
+        "description": "Export an approved draft as static HTML plus deck brief and speaker notes. Structural/professional tiers use the My Voice Document Renderer; creative tier accepts host-authored free-form HTML and keeps it pending_visual_qa. The result includes layout_audit and deck_review (ovo.deck-review/1) for measured layout, narrative and boundary checks; error-level creative findings require an audit_acknowledgement. Requires My Voice Creative Direction for creative planning; no PPTX. Optional output, not a human gate.",
         "inputSchema": {
             "type": "object",
             "properties": {

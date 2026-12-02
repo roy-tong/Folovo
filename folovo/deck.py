@@ -20,6 +20,8 @@ from .projects import load_project, project_dir, read_json, read_jsonl
 
 DECK_SCHEMA = "folovo.deck/1"
 BRIEF_SCHEMA = "my-voice.deck-brief/1"
+#: 共享层的确定性审查合同；本文件只负责组文档与执行，规则正本在 ovo_content.deck。
+REVIEW_SCHEMA = "ovo.deck-review/1"
 
 # 三档生产路径：结构草稿 → 专业版 → 创意版。
 # 档位决定页序、是否绑定设计令牌、以及能不能对外；它不是排版主题。
@@ -38,11 +40,11 @@ CREATIVE_ACCEPTANCE = (
 
 TIER_NOTES = {
     DRAFT_TIER: (
-        "结构草稿：证据、页序与缺口已就位，但未经过 My Voice 的 Creative Direction、"
+        "结构草稿：材料、页序与缺口已就位，但未经过 My Voice 的 Creative Direction、"
         "视觉参考和 4 页原型评审。对外 BP/发布会/品牌材料请用 My Voice 重做视觉。"
     ),
     "professional": (
-        "专业版：议程、逐节论证、证据附录与讲者备注已铺满，用 My Voice 现有组件直接渲染。"
+        "专业版：阅读顺序、逐节展开、材料附录与讲者备注已铺满，用 My Voice 现有组件直接渲染。"
         "未经 Creative Direction 与视觉参考评审，可内部或客户讨论用，不算品牌级创意稿。"
     ),
     "creative": (
@@ -255,7 +257,7 @@ def _gap_text(project: Dict[str, Any], coverage: Dict[str, Any]) -> str:
         if accepted:
             text += "（已接受，原因见项目记录）"
         return text
-    return "未记录覆盖缺口；这不等于没有缺口，发布前仍需人工复核。"
+    return "未记录覆盖缺口；完整清单见证据附录。"
 
 
 def _outline_steps(outline: Dict[str, Any]) -> List[Dict[str, Any]]:
@@ -274,7 +276,7 @@ def _outline_steps(outline: Dict[str, Any]) -> List[Dict[str, Any]]:
                 "title": heading,
                 "desc": desc,
                 "detail": detail,
-                "output": " · ".join(evidence) if evidence else "未标证据",
+                "output": " · ".join(evidence) if evidence else "待补",
             }
         )
     return steps
@@ -344,10 +346,15 @@ def build_brief(
     claim = clean_text(topic.get("thesis") or "", 160)
     if claim in fact_statements:
         claim = ""
-    thesis = claim or f"基于 {len(items)} 条证据 / {int(coverage.get('independent_sources') or 0)} 个独立来源的内容演示；结论与缺口见稿。"
+    thesis = claim or f"基于 {len(items)} 条证据 / {int(coverage.get('independent_sources') or 0)} 个独立来源的论证；结论与下一步见正文。"
     closing_statement = claim or title
     verdict = str(review.get("verdict") or "UNREVIEWED")
-    verdict_short = verdict.replace("PASS_WITH_GAP", "PASS*")
+    verdict_short = {
+        "PASS": "复核通过",
+        "PASS_WITH_GAP": "复核通过，有未覆盖缺口",
+        "FAIL": "复核未通过",
+        "UNREVIEWED": "未复核",
+    }.get(verdict, verdict)
     evidence_count = len(items)
     fact_count = len(facts)
     independent = int(coverage.get("independent_sources") or 0)
@@ -359,7 +366,7 @@ def build_brief(
     hero = {
         "component": "brand.hero-statement",
         "data": {
-            "eyebrow": "FOLOVO / EVIDENCE TO DECK",
+            "eyebrow": "FOLOVO / 内容演示",
             "statement": title,
             "lede": thesis,
             "proof_points": [
@@ -369,49 +376,49 @@ def build_brief(
             ],
             "brand": "FOLOVO / DECK",
             "meta": [platform_name, today, verdict_short],
-            "source": f"来源：Folovo 证据账本；{evidence_count} 条证据 / {independent} 个独立来源",
+            "source": f"来源：Folovo 材料账本；{evidence_count} 条材料 / {independent} 个独立来源",
             "motif": "rings",
         },
         "notes": "开场只讲一句：这篇稿子基于哪些证据，结论是什么。不要补页面上没有的数字。",
     }
-    evidence = {
+    boundary = {
         "component": "evidence.fact-grid",
         "data": {
-            "eyebrow": "证据 / EVIDENCE",
-            "title": "支撑判断的事实，与仍未覆盖的缺口",
-            "lede": "每条事实保留证据编号、来源和原文；缺口不补记忆。",
-            "facts": fact_rows,
+            "eyebrow": "证据边界",
+            "title": ("2 条事实支持判断，" + str(len(gaps)) + " 个缺口未验证") if gaps else "事实已列出，未记录新的覆盖缺口",
+            "lede": "只列影响结论的材料与缺口；完整清单见导出附录。",
+            "facts": fact_rows[:2],
             "gap": _gap_text(project, coverage),
-            "variant": "lead",
-            "source": "来源：Folovo 证据账本；事实与引语见导出附录",
+            "variant": "compact",
+            "source": "来源：Folovo 材料账本；完整事实与引语见导出附录",
         },
-        "notes": "逐条讲事实，再讲缺口；不要把相关性说成因果。",
+        "notes": "最后再讲这一页：一句事实、一句缺口、一句下一步；不要在正文每页重复。",
     }
     steps = _outline_steps(outline)
     def _step_weight(step: Dict[str, Any]) -> int:
-        return len([item for item in str(step.get("output") or "").split(" · ") if item and item != "未标证据"])
+        return len([item for item in str(step.get("output") or "").split(" · ") if item and item != "待补"])
     active_step = max(steps, key=_step_weight)["no"] if steps else ""
     structure = {
         "component": "workflow.animated-flow",
         "data": {
-            "eyebrow": "论证结构 / ARGUMENT",
-            "title": "文章的五步论证，每步都有证据",
-            "lede": "按已确认大纲展开；没有证据的段落退回补料。",
+            "eyebrow": "文章怎么展开",
+            "title": "文章按五步展开，每步都有依据",
+            "lede": "按已确认大纲展开；没有材料的段落退回补料。",
             "steps": steps,
             "output_label": "本节证据",
             "variant": "focus",
             "active_step": active_step,
             "note_left": f"大纲 {outline_id} · {len(steps)} 节",
-            "note_right": f"质量门：{verdict}",
-            "source": "来源：Folovo 已确认大纲与证据账本",
+            "note_right": f"复核：{verdict_short}",
+            "source": "来源：Folovo 已确认大纲与材料账本",
         },
-        "notes": "按节讲论证链；某节没有证据编号时，明确说这是待补项。",
+        "notes": "按节讲文章怎么展开；某节没有来源编号时，明确说这是待补项。",
     }
     deliverables = {
         "component": "product.business-bento",
         "data": {
-            "eyebrow": "交付 / DELIVERABLES",
-            "title": "一篇成稿，四种可交付形态",
+            "eyebrow": "交付内容",
+            "title": "一份成稿，四种交付方式",
             "lede": "同一套事实，按用途拆开；不改变数字和引语。",
             "variant": "hero",
             "items": [
@@ -451,29 +458,30 @@ def build_brief(
     closing = {
         "component": "brand.hero-statement",
         "data": {
-            "eyebrow": "结论 / TAKEAWAY",
+            "eyebrow": "结论",
             "statement": closing_statement,
-            "lede": "证据、限制和平台变体都在导出包中；发布前由人确认缺口。",
+            "lede": "把结论落到一个可执行的下一步。",
             "proof_points": [
-                {"value": verdict_short, "label": "质量门"},
-                {"value": str(len(gaps)), "label": "个未覆盖缺口"},
+                {"value": str(word_count), "label": "字成稿"},
                 {"value": str(variants), "label": "个平台变体"},
+                {"value": str(len(outline.get("sections") or [])), "label": "个章节"},
             ],
             "brand": "FOLOVO / DECK",
             "meta": [platform_name, today],
-            "source": "来源：Folovo 质量门与覆盖记录；本页不新增事实",
+            "source": "来源：Folovo 已批准稿与大纲；本页不新增事实",
             "motif": "line",
         },
-        "notes": "收束到结论和下一步；如果 verdict 是 PASS_WITH_GAP，明确说出缺口。",
+        "notes": "收束到结论和下一步；证据边界放到最后一页，不在正文重复。",
     }
-    slides: List[Dict[str, Any]] = [hero, evidence, structure, deliverables, closing]
+    slides: List[Dict[str, Any]] = [hero, structure, deliverables, closing, boundary]
     if tier_state != DRAFT_TIER:
-        body = [hero, _agenda_page(outline, outline_id, verdict_short), evidence, structure]
+        body = [hero, _agenda_page(outline, outline_id, verdict_short), structure]
         body.extend(_section_pages(project_id, outline))
+        body.extend([deliverables, closing])
         appendix = _appendix_page(project_id, topic, outline, shown=len(fact_rows))
         if appendix is not None:
             body.append(appendix)
-        body.extend([deliverables, closing])
+        body.append(boundary)
         slides = body
     deliverables["data"]["items"][3]["value"] = f"{len(slides)} 页"
 
@@ -564,23 +572,23 @@ def _section_pages(project_id: str, outline: Dict[str, Any]) -> List[Dict[str, A
         for point in (section.get("key_points") or [])[:max(0, 3 - len(rows))]:
             text = clean_text(point, 140)
             if text:
-                rows.append({"id": "—", "claim": text, "source": "本节未标证据",
+                rows.append({"id": "—", "claim": text, "source": "待补",
                              "date": "", "status": "unverified"})
         if not rows:
-            rows = [{"id": "—", "claim": "本节还没有可用事实，属于待补项。",
-                     "source": "本节未标证据", "date": "", "status": "unverified"}]
+            rows = [{"id": "—", "claim": "本节内容待补。",
+                     "source": "待补", "date": "", "status": "unverified"}]
         pages.append(
             {
                 "component": "evidence.fact-grid",
                 "data": {
-                    "eyebrow": f"论证 {index:02d} / ARGUMENT",
+                    "eyebrow": f"第 {index} 节",
                     "title": heading,
                     "lede": purpose,
                     "facts": rows,
                     "variant": "lead",
-                    "source": "来源：Folovo 证据账本与已确认大纲；未标证据的条目不得当作事实引用",
+                    "source": "来源：Folovo 材料账本与已确认大纲",
                 },
-                "notes": "先讲本节主张，再逐条给出证据编号；「本节未标证据」要在嘴上说明是待补项。",
+                "notes": "先讲本节主张，再给出证据编号；待补项留到最后一页统一说明。",
             }
         )
     return pages
@@ -596,21 +604,21 @@ def _agenda_page(outline: Dict[str, Any], outline_id: str, verdict_short: str) -
                 "phase": f"{index:02d}",
                 "name": clean_text(section.get("heading") or f"第 {index} 节", 40),
                 "desc": clean_text(section.get("purpose") or "本节按大纲展开。", 80),
-                "evidence": ("本节证据：" + " · ".join(evidence)) if evidence else "本节未标证据",
+                "evidence": ("本节证据：" + " · ".join(evidence)) if evidence else "待补",
                 "now": index == 1,
             }
         )
     return {
         "component": "roadmap.milestone-story",
         "data": {
-            "eyebrow": "议程 / AGENDA",
-            "title": "接下来按这条论证线走",
-            "lede": "每节都有对应的证据编号；没有证据的节，当场标出来。",
+            "eyebrow": "阅读顺序",
+            "title": "接下来按这条线展开",
+            "lede": "按确认的大纲展开，不新增事实。",
             "milestones": milestones,
             "source": f"来源：Folovo 已确认大纲 {outline_id}",
-            "focus": f"质量门：{verdict_short}；缺口在证据页单列。",
+            "focus": f"复核：{verdict_short}；证据边界在最后一页。",
         },
-        "notes": "这页只报议程和节次，不新增事实；讲完直接进证据页。",
+        "notes": "这页只报议程和节次，不新增事实；讲完直接进正文论证。",
     }
 
 
@@ -623,15 +631,328 @@ def _appendix_page(project_id: str, topic: Dict[str, Any], outline: Dict[str, An
     return {
         "component": "evidence.fact-grid",
         "data": {
-            "eyebrow": "附录 / APPENDIX",
-            "title": "其余事实仍在账本里",
+            "eyebrow": "附录",
+            "title": "其余材料与来源",
             "lede": "正文没引用的证据不丢；回答提问时从这里取。",
             "facts": rest[:12],
             "variant": "compact",
-            "source": "来源：Folovo 证据账本附录；编号与日期保留",
+            "source": "来源：Folovo 材料账本附录；编号与日期保留",
         },
         "notes": "附录不逐条讲，只说明「还有这些」；被追问时再翻。",
     }
+
+
+def audit_brief(brief: Dict[str, Any]) -> Dict[str, Any]:
+    """Check a deck brief for density and layout variety before rendering.
+
+    This is advisory, not a gate: it catches the two failures that make a
+    static deck feel either empty or unreadable. The renderer still owns the
+    final visual decision.
+    """
+    slides = [slide for slide in brief.get("slides") or [] if isinstance(slide, dict)]
+    issues: List[Dict[str, Any]] = []
+    previous = ""
+    run = 0
+    for index, slide in enumerate(slides, start=1):
+        component = str(slide.get("component") or "")
+        data = slide.get("data") or {}
+        title = clean_text(data.get("title") or data.get("statement") or component, 48)
+        counts = {
+            "evidence.fact-grid": len([item for item in data.get("facts") or [] if isinstance(item, dict)]),
+            "workflow.animated-flow": len([item for item in data.get("steps") or [] if isinstance(item, dict)]),
+            "product.business-bento": len([item for item in data.get("items") or [] if isinstance(item, dict)]),
+            "roadmap.milestone-story": len([item for item in data.get("milestones") or [] if isinstance(item, dict)]),
+            "brand.hero-statement": len([item for item in data.get("proof_points") or [] if isinstance(item, dict)]),
+        }
+        count = counts.get(component)
+        limits = {
+            "evidence.fact-grid": (2, 6),
+            "workflow.animated-flow": (3, 6),
+            "product.business-bento": (2, 4),
+            "roadmap.milestone-story": (3, 6),
+            "brand.hero-statement": (0, 3),
+        }
+        if count is not None and component in limits:
+            low, high = limits[component]
+            if count < low:
+                issues.append({"slide": index, "kind": "sparse", "component": component,
+                               "title": title, "count": count,
+                               "detail": f"{component} 只有 {count} 个内容单元，页面可能过空"})
+            elif count > high:
+                issues.append({"slide": index, "kind": "dense", "component": component,
+                               "title": title, "count": count,
+                               "detail": f"{component} 有 {count} 个内容单元，超过建议上限 {high}"})
+        if not str(slide.get("notes") or "").strip():
+            issues.append({"slide": index, "kind": "missing-notes", "component": component,
+                           "title": title, "detail": "缺少演讲备注，现场容易照读页面"})
+        if component and component == previous:
+            run += 1
+        else:
+            previous = component
+            run = 1
+        if run == 3:
+            issues.append({"slide": index, "kind": "repetition", "component": component,
+                           "title": title, "count": run,
+                           "detail": f"连续 3 页使用同一组件 {component}，建议插入图表、对比或分隔页"})
+    return {
+        "issues": issues,
+        "count": len(issues),
+        "ok": not issues,
+    }
+
+
+def _brief_slide_title(slide: Dict[str, Any]) -> str:
+    data = slide.get("data") or {}
+    return clean_text(data.get("title") or data.get("statement") or "", 120)
+
+
+def _brief_visible_text(slide: Dict[str, Any]) -> str:
+    """What a reader must read: title, lede/claim, gap and item labels."""
+    data = slide.get("data") or {}
+    parts: List[str] = [_brief_slide_title(slide)]
+    for key in ("lede", "claim", "statement", "gap"):
+        value = data.get(key)
+        if isinstance(value, str):
+            parts.append(value)
+    for key in ("facts", "items", "steps", "milestones", "proof_points"):
+        for row in data.get(key) or []:
+            if not isinstance(row, dict):
+                continue
+            for field in ("claim", "label", "name", "desc", "text", "title"):
+                value = row.get(field)
+                if isinstance(value, str):
+                    parts.append(value)
+    return "\n".join(parts)
+
+
+def _brief_text_chars(slide: Dict[str, Any]) -> int:
+    return len(re.sub(r"\s", "", _brief_visible_text(slide)))
+
+
+def _brief_role(index: int, total: int, component: str, eyebrow: str) -> str:
+    composition = f"{component} {eyebrow}".lower()
+    if index == 1:
+        return "cover"
+    if "agenda" in composition or "议程" in eyebrow:
+        return "agenda"
+    if "appendix" in composition or "附录" in eyebrow:
+        return "appendix"
+    if index == total:
+        return "decision"
+    if "fact-grid" in composition or composition.startswith("evidence"):
+        return "evidence"
+    if "chart" in composition or "metric" in composition:
+        return "chart"
+    return "argument"
+
+
+def _brief_spine(brief: Dict[str, Any], pages: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Rebuild the argument spine from the confirmed outline, without inventing it.
+
+    Sections come from the outline; page ranges come from the ``论证 NN``
+    eyebrow the professional tier already writes. Cover, agenda and closing
+    pages become the opening/closing scenes instead of being left outside.
+    """
+    outline = (brief.get("material") or {}).get("outline") or {}
+    sections = [row for row in outline.get("sections") or [] if isinstance(row, dict)][:6]
+    if not sections:
+        return []
+    numbered: Dict[int, List[int]] = {}
+    for page in pages:
+        eyebrow = str(page.get("section") or "")
+        for number in range(1, len(sections) + 1):
+            if eyebrow.startswith("第 %d 节" % number) or eyebrow.startswith("论证 %02d" % number):
+                numbered.setdefault(number, []).append(int(page["index"]))
+    if not numbered:
+        # 结构草稿没有逐节论证页；不拿封面/议程硬凑一条「主线」。
+        return []
+    first = min(min(rows) for rows in numbered.values())
+    last = max(max(rows) for rows in numbered.values())
+    fallback = clean_text(brief.get("subtitle") or brief.get("title") or "", 200)
+    spine: List[Dict[str, Any]] = []
+    opening = [page["index"] for page in pages if page["index"] < first]
+    if opening and first <= len(pages):
+        spine.append({"section": "开场", "takeaway": fallback, "pages": opening})
+    for number, section in enumerate(sections, start=1):
+        rows = numbered.get(number) or []
+        if not rows:
+            continue
+        spine.append({
+            "section": clean_text(section.get("heading") or "第 %d 节" % number, 60),
+            "takeaway": clean_text(section.get("purpose") or section.get("heading") or fallback, 200),
+            "pages": rows,
+        })
+    closing = [page["index"] for page in pages if page["index"] > last]
+    if closing and last:
+        spine.append({"section": "收尾", "takeaway": fallback, "pages": closing})
+    return spine
+
+
+def build_review_document(brief: Dict[str, Any], response: Optional[Dict[str, Any]] = None,
+                          slides: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
+    """Turn a deck brief or a host creative submission into ``ovo.deck-review/1``.
+
+    The host may declare ``canvas``, ``type_scale``, ``anchors`` and ``spine``
+    under ``response["deck"]``; pages carry the same declarations per slide.
+    Nothing is invented here: a missing declaration stays missing and the
+    reviewer reports it instead of filling a default that looks verified.
+    """
+    contract = (response or {}).get("deck") or {}
+    pages: List[Dict[str, Any]] = []
+    if slides is not None:
+        for index, slide in enumerate(slides, start=1):
+            parser = _VisibleText()
+            parser.feed(str(slide.get("html") or ""))
+            visible = re.sub(r"\s", "", "".join(parser.parts))
+            page = {
+                "index": index,
+                "title": clean_text(slide.get("title") or "", 120),
+                "component": str(slide.get("mode") or "Custom"),
+                "role": str(slide.get("role") or (
+                    "cover" if index == 1 else
+                    "decision" if index == len(slides) else "argument")),
+                "text_chars": len(visible),
+                "text": visible[:400],
+            }
+            for key in ("section", "theme", "claim", "notes", "min_font_px",
+                        "title_font_px", "items", "claim_items", "covers", "geometry", "visual"):
+                if slide.get(key) not in (None, "", [], {}):
+                    page[key] = slide[key]
+            if slide.get("boundary") is True:
+                page["boundary"] = True
+                page["role"] = "appendix"
+            pages.append(page)
+    else:
+        brief_slides = [slide for slide in brief.get("slides") or [] if isinstance(slide, dict)]
+        for index, slide in enumerate(brief_slides, start=1):
+            data = slide.get("data") or {}
+            eyebrow = str(data.get("eyebrow") or "")
+            component = str(slide.get("component") or "")
+            page = {
+                "index": index,
+                "title": _brief_slide_title(slide),
+                "component": component,
+                "role": _brief_role(index, len(brief_slides), component, eyebrow),
+                "text_chars": _brief_text_chars(slide),
+                "text": _brief_visible_text(slide)[:400],
+                "notes": str(slide.get("notes") or ""),
+            }
+            claim = clean_text(data.get("lede") or data.get("statement") or "", 200)
+            if claim:
+                page["claim"] = claim
+            if eyebrow:
+                page["section"] = eyebrow
+            if "证据边界" in eyebrow or "证据边界" in page["title"]:
+                page["boundary"] = True
+                page["role"] = "appendix"
+            pages.append(page)
+    if slides is not None:
+        _apply_measurements(pages, contract.get("measurements"))
+    doc: Dict[str, Any] = {
+        "schema": REVIEW_SCHEMA,
+        "mode": "creative" if slides is not None else "brief",
+        "deck_id": clean_text(brief.get("id") or "", 120),
+        "title": clean_text(brief.get("title") or "", 160),
+        "canvas": contract.get("canvas") or {"width": 1600, "height": 900},
+        "pages": pages,
+    }
+    for key in ("type_scale", "anchors", "spine", "narrative"):
+        if contract.get(key):
+            doc[key] = contract[key]
+    if response is None and not doc.get("spine"):
+        spine = _brief_spine(brief, pages)
+        if spine:
+            doc["spine"] = spine
+    return doc
+
+
+def _apply_measurements(pages: List[Dict[str, Any]], measurements: Any) -> None:
+    """Merge browser measurements (``window.__deckLayout``) into review pages.
+
+    The shell can measure what static HTML cannot: actual content box, weighted
+    body font size and overflow. Missing measurements stay missing — the
+    reviewer then reports UNCHECKED instead of a PASS it did not earn.
+    """
+    if not isinstance(measurements, list):
+        return
+    rows = {int(row["index"]): row for row in measurements
+            if isinstance(row, dict) and str(row.get("index") or "").isdigit()}
+    for page in pages:
+        row = rows.get(int(page["index"]))
+        if not row:
+            continue
+        try:
+            top, bottom = float(row["top"]), float(row["bottom"])
+            left, right = float(row["left"]), float(row["right"])
+        except (KeyError, TypeError, ValueError):
+            top = bottom = left = right = None
+        if None not in (top, bottom, left, right):
+            if right > left and bottom > top:
+                page["geometry"] = {"x": round(left, 4), "y": round(top, 4),
+                                    "w": round(right - left, 4), "h": round(bottom - top, 4)}
+        font = row.get("body_font_px")
+        if isinstance(font, (int, float)) and font > 0:
+            page["body_font_px"] = int(round(float(font)))
+        if row.get("overflow") is True:
+            page["overflow"] = True
+        for key in ("footer_top", "card_gap", "empty_blocks", "broken_media"):
+            if row.get(key) is not None:
+                page[key] = row[key]
+        regions = row.get("regions")
+        if isinstance(regions, dict):
+            page["regions"] = {name: value for name, value in regions.items()
+                               if isinstance(value, dict)}
+
+
+def run_deck_review(doc: Dict[str, Any]) -> Dict[str, Any]:
+    """Run the shared reviewer; when the shared layer is absent, say so plainly."""
+    module = knowledge.shared_deck()
+    if module is None:
+        return {
+            "schema": REVIEW_SCHEMA,
+            "status": "unavailable",
+            "ok": None,
+            "verdict": "UNCHECKED",
+            "reason": "ovo_content.deck 不可导入；只跑了本地密度与重复检查",
+            "findings": [],
+            "counts": {"error": 0, "warning": 0},
+        }
+    try:
+        result = module.review(doc)
+    except Exception as exc:  # noqa: BLE001 - 共享层异常不能变成「已通过」
+        return {
+            "schema": REVIEW_SCHEMA,
+            "status": "error",
+            "ok": None,
+            "verdict": "INDETERMINATE",
+            "reason": f"{type(exc).__name__}: {exc}",
+            "findings": [],
+            "counts": {"error": 0, "warning": 0},
+        }
+    result["status"] = "reviewed"
+    return result
+
+
+def enforce_deck_review(review_doc: Dict[str, Any],
+                        response: Dict[str, Any]) -> Dict[str, Any]:
+    """Review a host submission and refuse mechanically provable defects.
+
+    A host may still ship a deck with an acknowledged defect; the reason is
+    recorded rather than silently dropped. The shared layer being absent is
+    not a defect — it returns UNCHECKED and does not block.
+    """
+    review = run_deck_review(review_doc)
+    acknowledgement = clean_text(response.get("audit_acknowledgement") or "", 240)
+    if review.get("verdict") == "FAIL" and not acknowledgement:
+        errors = [item for item in review.get("findings") or []
+                  if item.get("severity") == "error"][:4]
+        raise ValueError(
+            "deck 未通过版式与对账检查：%s；修好后重提；确需放行时在 "
+            "response.audit_acknowledgement 写明理由"
+            % "；".join("p%s %s" % (item.get("page") or "-", item["detail"])
+                       for item in errors))
+    review["acknowledgement"] = acknowledgement
+    return review
 
 
 def _write_notes(brief: Dict[str, Any], path: Path) -> None:
@@ -648,7 +969,9 @@ def _write_notes(brief: Dict[str, Any], path: Path) -> None:
         lines.extend([brief["subtitle"], ""])
     source = brief.get("source") or {}
     lines.append(
-        f"- 项目：{source.get('project_id')}｜草稿：{source.get('draft_id')}｜质量门：{source.get('review_verdict')}"
+        f"- 项目：{source.get('project_id')}｜草稿：{source.get('draft_id')}｜复核结果："
+        + {"PASS": "通过", "PASS_WITH_GAP": "通过，有未覆盖缺口", "FAIL": "未通过", "UNREVIEWED": "未复核"}.get(
+            str(source.get("review_verdict") or ""), str(source.get("review_verdict") or "未复核"))
     )
     lines.append(f"- 证据：{source.get('evidence_count')} 条｜事实：{source.get('fact_count')} 条｜独立来源：{source.get('independent_sources')}")
     if source.get("gaps"):
@@ -713,6 +1036,232 @@ def _creative_text(slides: List[Dict[str, Any]]) -> str:
     return "\n".join(parser.parts)
 
 
+def _creative_shell(title: str, css: str, slides: List[Dict[str, Any]],
+                    canvas: Dict[str, Any]) -> str:
+    """A fixed 16:9 stage: centered, scaled to fit, one page at a time.
+
+    The previous shell used ``min-height:100vh`` per slide, so page geometry
+    depended on the viewport and any absolutely positioned content drifted.
+    This one owns the stage: the canvas never reflows, and the host's page
+    markup sits inside a bounded box.
+    """
+    from html import escape
+
+    width = int(canvas.get("width") or 1600)
+    height = int(canvas.get("height") or 900)
+    sections = "\n".join(
+        '<section class="slide" data-index="%d"%s aria-label="%s">%s</section>'
+        % (index,
+           ' data-theme="%s"' % escape(str(slide.get("theme") or "dark")) if slide.get("theme") else "",
+           escape(str(slide.get("title") or "Slide %d" % index), quote=True),
+           slide["html"])
+        for index, slide in enumerate(slides, start=1))
+    shell = """<!doctype html><html lang="zh"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>@@TITLE@@</title>
+<style>
+html,body{margin:0;height:100%;background:#0d0f0e;color:#f5f3ec;font-family:system-ui,-apple-system,"PingFang SC",sans-serif;overflow:hidden}
+.deck-stage{position:absolute;left:50%;top:50%;width:@@WIDTH@@px;height:@@HEIGHT@@px;transform:translate(-50%,-50%) scale(var(--deck-zoom,1));transform-origin:center center;background:#0d0f0e;overflow:hidden}
+.slide{position:absolute;inset:0;box-sizing:border-box;overflow:hidden;padding:64px 72px;display:none;background:#0d0f0e;color:#f5f3ec}
+.slide[data-active="true"]{display:block}
+.slide[data-theme="light"]{background:#f4f2eb;color:#191e1b}
+.slide[data-theme="dark"]{background:#0d0f0e;color:#f5f3ec}
+.deck-counter{position:fixed;right:18px;bottom:14px;font:12px/1 ui-monospace,monospace;color:#8a918c;pointer-events:none}
+@@CSS@@
+@page{size:@@WIDTH@@px @@HEIGHT@@px;margin:0}
+@media print{html,body{overflow:visible;background:#fff}.deck-stage{position:static;transform:none;width:auto;height:auto}.slide{display:block!important;position:relative;inset:auto;width:@@WIDTH@@px;height:@@HEIGHT@@px;page-break-after:always}.deck-counter{display:none}}
+</style>
+</head><body>
+<div class="deck-stage" id="deck-stage">
+@@SLIDES@@
+</div>
+<div class="deck-counter" aria-hidden="true">1 / @@TOTAL@@</div>
+<script>
+(function(){
+  var stage=document.getElementById('deck-stage');
+  var slides=[].slice.call(stage.querySelectorAll('.slide'));
+  var total=slides.length,current=0;
+  function fit(){
+    var scale=Math.min(window.innerWidth/@@WIDTH@@,window.innerHeight/@@HEIGHT@@);
+    document.documentElement.style.setProperty('--deck-zoom',String(scale));
+  }
+  function show(next){
+    current=Math.max(0,Math.min(total-1,next));
+    slides.forEach(function(slide,index){slide.setAttribute('data-active',index===current?'true':'false');});
+    var counter=document.querySelector('.deck-counter');
+    if(counter){counter.textContent=(current+1)+' / '+total;}
+    try{history.replaceState(null,'',current?'#p='+(current+1):location.pathname+location.search);}catch(error){}
+  }
+  window.addEventListener('resize',fit);fit();
+  window.addEventListener('keydown',function(event){
+    var key=event.key;
+    if(key==='ArrowRight'||key==='PageDown'||key===' '){event.preventDefault();show(current+1);}
+    else if(key==='ArrowLeft'||key==='PageUp'){event.preventDefault();show(current-1);}
+    else if(key==='Home'){show(0);}
+    else if(key==='End'){show(total-1);}
+  });
+  var match=/p=(\\d+)/.exec(location.hash);
+  show(match?parseInt(match[1],10)-1:0);
+  function contentRows(root,box){
+    var rows=[];
+    var elements=root.querySelectorAll('*');
+    for(var i=0;i<elements.length;i++){
+      var element=elements[i];
+      if(element.closest('.chrome-top,.chrome-bottom,.deck-counter,.grid-bg')){continue;}
+      var style=window.getComputedStyle(element);
+      if(style.display==='none'||style.visibility==='hidden'){continue;}
+      var rect=element.getBoundingClientRect();
+      if(rect.width*rect.height<=0){continue;}
+      var hasText=false;
+      for(var node=element.firstChild;node;node=node.nextSibling){
+        if(node.nodeType===3&&node.textContent.trim()){hasText=true;break;}
+      }
+      var media=element.tagName==='IMG'||element.tagName==='SVG'||element.tagName==='CANVAS'||element.tagName==='VIDEO';
+      if(!hasText&&!media){continue;}
+      rows.push({element:element,rect:rect,hasText:hasText,media:media,
+                 font:parseFloat(style.fontSize),
+                 chars:hasText?element.textContent.replace(/\s/g,'').length:0});
+    }
+    return rows;
+  }
+  function medianFont(rows){
+    var fonts=rows.filter(function(row){return row.hasText&&row.chars;})
+                   .map(function(row){return [row.font,row.chars];})
+                   .sort(function(a,b){return a[0]-b[0];});
+    var total=0;fonts.forEach(function(row){total+=row[1];});
+    if(!total){return null;}
+    var acc=0;
+    for(var i=0;i<fonts.length;i++){acc+=fonts[i][1];if(acc>=total/2){return +fonts[i][0].toFixed(1);}}
+    return null;
+  }
+  function unionBox(rows,box){
+    if(!rows.length){return null;}
+    var top=Infinity,left=Infinity,bottom=-Infinity,right=-Infinity;
+    rows.forEach(function(row){
+      top=Math.min(top,row.rect.top-box.top);left=Math.min(left,row.rect.left-box.left);
+      bottom=Math.max(bottom,row.rect.bottom-box.top);right=Math.max(right,row.rect.right-box.left);
+    });
+    return {top:top,left:left,bottom:bottom,right:right};
+  }
+  function region(rows,box,height,width){
+    var shape=unionBox(rows,box);
+    if(!shape){return {chars:0,body_font_px:null,top:null,bottom:null,height:null};}
+    return {
+      chars:rows.reduce(function(sum,row){return sum+row.chars;},0),
+      body_font_px:medianFont(rows),
+      top:+(shape.top/height).toFixed(3),
+      bottom:+(shape.bottom/height).toFixed(3),
+      height:+((shape.bottom-shape.top)/height).toFixed(3)
+    };
+  }
+  function cardGap(slide){
+    var candidates=[],elements=slide.querySelectorAll('*');
+    for(var i=0;i<elements.length;i++){
+      var element=elements[i];
+      if(element.closest('.chrome-top,.chrome-bottom,.deck-counter,.grid-bg')){continue;}
+      var style=window.getComputedStyle(element);
+      if(style.display==='none'||style.visibility==='hidden'){continue;}
+      var rect=element.getBoundingClientRect();
+      if(rect.width<140||rect.height<120){continue;}
+      var borders=0;
+      ['Top','Right','Bottom','Left'].forEach(function(side){
+        if(parseFloat(style['border'+side+'Width'])){borders+=1;}
+      });
+      var filled=style.backgroundColor&&style.backgroundColor!=='rgba(0, 0, 0, 0)'&&style.backgroundColor!=='transparent';
+      if(borders<2&&!filled){continue;}
+      candidates.push({element:element,rect:rect,inner:contentRows(element,rect)});
+    }
+    var deepest=candidates.filter(function(candidate){
+      return !candidates.some(function(other){
+        return other!==candidate&&candidate.element.contains(other.element);
+      });
+    });
+    var largest=0,emptyBlocks=0;
+    deepest.forEach(function(candidate){
+      if(!candidate.inner.length){
+        var pseudo=window.getComputedStyle(candidate.element,'::before').content;
+        if(!pseudo||pseudo==='none'||pseudo==='normal'||pseudo==='""'){emptyBlocks+=1;}
+        return;
+      }
+      var bands=candidate.inner.map(function(row){
+        return [row.rect.top-candidate.rect.top,row.rect.bottom-candidate.rect.top];
+      }).sort(function(a,b){return a[0]-b[0];});
+      var gap=0,end=bands[0][1];
+      for(var j=1;j<bands.length;j++){
+        if(bands[j][0]>end){gap=Math.max(gap,bands[j][0]-end);}
+        end=Math.max(end,bands[j][1]);
+      }
+      largest=Math.max(largest,gap/(candidate.rect.height||1));
+    });
+    return {gap:+largest.toFixed(2),empty:emptyBlocks};
+  }
+  function measure(){
+    var layout=[];
+    slides.forEach(function(slide,index){
+      var previous=slide.style.display;
+      slide.style.display='block';
+      var box=slide.getBoundingClientRect();
+      var height=box.height||1,width=box.width||1;
+      var rows=contentRows(slide,box);
+      var frame=unionBox(rows,box);
+      var footer=slide.querySelector('.chrome-bottom,footer,.footer');
+      var footerTop=null;
+      if(footer){
+        var footerRect=footer.getBoundingClientRect();
+        var footerOffset=footerRect.top-box.top;
+        if(footerOffset>height*0.6&&footerOffset<=height){footerTop=+(footerOffset/height).toFixed(3);}
+      }
+      var midX=box.left+width/2,midY=box.top+height/2;
+      var leftRows=rows.filter(function(row){return (row.rect.left+row.rect.right)/2<midX;});
+      var rightRows=rows.filter(function(row){return (row.rect.left+row.rect.right)/2>=midX;});
+      var topRows=rows.filter(function(row){return (row.rect.top+row.rect.bottom)/2<midY;});
+      var bottomRows=rows.filter(function(row){return (row.rect.top+row.rect.bottom)/2>=midY;});
+      var cards=cardGap(slide);
+      var broken=0;
+      slide.querySelectorAll('img').forEach(function(image){
+        if(image.complete&&image.naturalWidth===0){broken+=1;}
+      });
+      var overflowed=slide.scrollHeight>slide.clientHeight+2;
+      slide.style.display=previous;
+      layout.push({
+        index:index+1,
+        top:frame?+(frame.top/height).toFixed(3):null,
+        bottom:frame?+(frame.bottom/height).toFixed(3):null,
+        left:frame?+(frame.left/width).toFixed(3):null,
+        right:frame?+(frame.right/width).toFixed(3):null,
+        body_font_px:medianFont(rows),
+        overflow:overflowed,
+        footer_top:footerTop,
+        regions:{left:region(leftRows,box,height,width),right:region(rightRows,box,height,width)},
+        top_chars:topRows.reduce(function(sum,row){return sum+row.chars;},0),
+        bottom_chars:bottomRows.reduce(function(sum,row){return sum+row.chars;},0),
+        card_gap:cards.gap,
+        empty_blocks:cards.empty,
+        broken_media:broken
+      });
+    });
+    window.__deckLayout=layout;
+    try{document.documentElement.setAttribute('data-deck-layout',JSON.stringify(layout));}catch(error){}
+    var overflow=layout.filter(function(row){return row.overflow;}).map(function(row){return row.index;});
+    if(overflow.length){
+      document.documentElement.setAttribute('data-deck-overflow',overflow.join(','));
+      if(typeof console!=='undefined'){console.warn('Folovo deck: pages overflow '+overflow.join(','));}
+    }
+    if(window.location.search.indexOf('audit=1')>=0&&typeof console!=='undefined'&&console.table){console.table(layout);}
+  }
+  measure();
+  window.addEventListener('load',measure);
+  if(document.fonts&&document.fonts.ready&&document.fonts.ready.then){document.fonts.ready.then(measure);}
+})();
+</script>
+</body></html>"""
+    for token, value in (("@@TITLE@@", escape(title or "Folovo Creative Deck")),
+                         ("@@WIDTH@@", str(width)), ("@@HEIGHT@@", str(height)),
+                         ("@@CSS@@", css), ("@@SLIDES@@", sections),
+                         ("@@TOTAL@@", str(len(slides)))):
+        shell = shell.replace(token, value)
+    return shell
+
+
 def apply_creative(project_id: str, draft_id: str, response: Dict[str, Any],
                    *, out: str = "") -> Dict[str, Any]:
     """Render a host-designed creative deck without prescribing its pages."""
@@ -732,10 +1281,18 @@ def apply_creative(project_id: str, draft_id: str, response: Dict[str, Any],
     if unsupported:
         raise ValueError("creative deck contains numbers absent from source material: %s" %
                          ", ".join(unsupported))
+    review_doc = build_review_document(brief, response=response, slides=slides)
+    deck_review = enforce_deck_review(review_doc, response)
+    acknowledgement = deck_review.get("acknowledgement") or ""
     package = Path(out).expanduser() if out else project_dir(project_id) / "exports" / f"deck-{draft_id}"
     package.mkdir(parents=True, exist_ok=True)
     brief_path = package / "deck-brief.json"
     brief_path.write_text(json.dumps(brief, ensure_ascii=False, indent=2), encoding="utf-8")
+    # 审查文档与结论一起留档：换机器重放时，看到的规则和当时的声明是一样的。
+    review_path = package / "deck-review.json"
+    review_path.write_text(json.dumps(
+        {"document": review_doc, "result": deck_review,
+         "acknowledgement": acknowledgement}, ensure_ascii=False, indent=2), encoding="utf-8")
     # 创意规划随稿件一起留档：谁按哪版模块、哪些字段是宿主写的、哪些仍然空着。
     plan_path = package / "creative-plan.json"
     plan_path.write_text(json.dumps(plan, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -760,14 +1317,8 @@ def apply_creative(project_id: str, draft_id: str, response: Dict[str, Any],
     (package / "creative-direction.json").write_text(
         json.dumps(direction, ensure_ascii=False, indent=2), encoding="utf-8")
     css = str(response.get("css") or "")
-    sections = "\n".join(
-        '<section class="slide" aria-label="%s">%s</section>' %
-        (str(slide.get("title") or "Slide %d" % index).replace('"', "&quot;"), slide["html"])
-        for index, slide in enumerate(slides, start=1))
-    html = """<!doctype html><html lang="zh"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>%s</title>
-<style>html,body{margin:0;background:#111;color:#fff}body{font-family:system-ui,sans-serif}.slide{box-sizing:border-box;min-height:100vh;padding:5vw;overflow:hidden;position:relative}%s</style>
-</head><body>%s</body></html>""" % (brief.get("title") or "Folovo Creative Deck", css, sections)
+    canvas = review_doc.get("canvas") or {"width": 1600, "height": 900}
+    html = _creative_shell(str(brief.get("title") or "Folovo Creative Deck"), css, slides, canvas)
     html_path = package / "deck.html"
     html_path.write_text(html, encoding="utf-8")
     notes_path = package / "deck.md"
@@ -787,6 +1338,12 @@ def apply_creative(project_id: str, draft_id: str, response: Dict[str, Any],
         },
         "brief": str(brief_path), "plan": str(plan_path),
         "notes": str(notes_path), "html": str(html_path),
+        "deck_review": {"path": str(review_path),
+                        "verdict": deck_review.get("verdict"),
+                        "status": deck_review.get("status"),
+                        "counts": deck_review.get("counts"),
+                        "unchecked": deck_review.get("unchecked") or [],
+                        "acknowledgement": acknowledgement},
         "renderer": "host", "generated_at": iso(now_utc()),
         "boundary": "宿主已生成实际 HTML；视觉质量、事实复核和负责人签核仍是独立验收",
     }
@@ -808,6 +1365,11 @@ def apply_creative(project_id: str, draft_id: str, response: Dict[str, Any],
             "renderer": "host", "slides": len(slides), "design_tier": "creative",
             "creative_status": "pending_visual_qa", "visual_qa": "required",
             "open_fields": checked.get("open_fields") or [],
+            "deck_review": deck_review, "deck_review_path": str(review_path),
+            "audit_hint": ("" if deck_review.get("verdict") != "UNCHECKED" else
+                           "版式审查未完成：缺 %s。用浏览器打开 deck.html 后读取 window.__deckLayout，"
+                           "作为 deck.measurements 重新提交，字号与版心才会被判定。"
+                           % ", ".join(deck_review.get("unchecked") or [])),
             "boundary": manifest["boundary"]}
 
 
@@ -929,6 +1491,8 @@ def export_deck(
     render_manifest = package / "render-manifest.json"
     brief_path.write_text(json.dumps(brief, ensure_ascii=False, indent=2), encoding="utf-8")
     _write_notes(brief, notes_path)
+    layout_audit = audit_brief(brief)
+    deck_review = run_deck_review(build_review_document(brief))
 
     result: Dict[str, Any] = {
         "ok": True,
@@ -946,6 +1510,8 @@ def export_deck(
         "tier_requested": (brief.get("creative") or {}).get("requested"),
         # 这次导出按哪一版平台口径生成：知识包升级后可复现当时的判断依据。
         "knowledge": platforms.knowledge_source(),
+        "layout_audit": layout_audit,
+        "deck_review": deck_review,
     }
     if render and (brief.get("creative") or {}).get("status") == "awaiting_host_design":
         # 创意规划先落盘：宿主拿到的是「哪些字段已按证据填好、哪些还得自己写」，
@@ -1051,6 +1617,8 @@ def export_deck(
         "components": [slide.get("component") for slide in brief.get("slides") or []],
         "source": brief.get("source"),
         "creative": brief.get("creative"),
+        "layout_audit": layout_audit,
+        "deck_review": deck_review,
         "brief": str(brief_path),
         "notes": str(notes_path),
         "html": result.get("html"),
