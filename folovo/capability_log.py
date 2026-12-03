@@ -49,7 +49,7 @@ def _candidate_roots() -> list:
     if env:
         roots.append(Path(env).expanduser())
     for parent in Path(__file__).resolve().parents:
-        for name in ("ovo-lab", "ovo-acceptance"):
+        for name in ("ovo-lab",):
             candidate = parent / name
             if (candidate / "ovo_acceptance" / "capability_usage.py").is_file():
                 roots.append(candidate)

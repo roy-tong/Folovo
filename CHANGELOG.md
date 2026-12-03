@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.15.0 — 2026-12-03
+
+### Added
+
+- **Design plan before rendering.** `delivery request` now writes `theme` and `design_plan` (`folovo.design-plan/1`) into `design_request.json`: 4–8 design primitives selected from `folovo/design_primitives.json`, a named My Voice theme, renderer-specific degradation and motion limits. DOCX/PDF plans exclude motion; only HTML may use a sticky primitive, capped at 1.5 viewports.
+- **Page contract at creative planning time.** `creative-plan.json` now states the three fields every page must carry into review: printed `label`, `metrics` (value, unit, label, scope, source) and measured `blocks`. This is a request to the host, not a post-hoc rejection.
+- **Organisation-table review.** The quality gate calls the shared `ovo.table-review/1` when `ovo_content.tables` is installed: vendor, platform, account and competitor tables need a role column and a source/link column, with a fixed role vocabulary.
+- **Deck review can name the page the reader sees.** Measured `label` values, text-block rectangles and metric bindings survive into `ovo.deck-review/1`; text collisions, printed labels and metric scope are checked instead of inferred from array indexes.
+- **Per-finding waivers and revision diff.** Findings have stable IDs; `audit_waivers` must name the finding and a reason. `deck diff` reports resolved, persisting and new findings, and distinguishes moved pages from removed pages.
+
+### Fixed
+
+- My Voice creative briefs accept the six named themes plus legacy `light/dark` aliases, and write the named root theme into `data-theme`. Per-page `light/dark` overrides still work without replacing the root tokens.
+- `render_creative.py` now has `--manifest-out` and `--theme`, writes `my-voice.creative-manifest/1`, and is listed as a document-renderer executable. Folovo selects it for pure creative briefs and keeps `render_deck.py` for mixed decks.
+- Mixed decks no longer fail when a standard page leaves `theme` blank; blank inherits the root theme. The creative manifest records `custom` page modes and the final HTML path instead of the staging path.
+- The Folovo host fallback shell uses My Voice theme tokens when available instead of hard-coded dark colors; it remains an explicit fallback.
+
+### Verification
+
+- 232 offline tests pass (one skip): 21 delivery tests, page-contract/label/block/waiver tests, six-theme rendering, pure and mixed creative paths, design-plan format and fallback checks.
+- Pure creative uses `render_creative.py` with `page_modes=["custom"]`; mixed decks use `render_deck.py` with `["standard","custom"]`; both write a manifest whose HTML path points at the final file.
+- `python3 -m ovo_content boundary check` and `language check` pass for the research report that documents this round.
+
 ## 0.14.1 — 2026-12-03
 
 ### Fixed
