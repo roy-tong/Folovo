@@ -33,6 +33,7 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from . import projects
+from . import design as design_mod
 from .normalize import iso, now_utc
 
 COVERAGE_SCHEMA = "folovo.content-coverage/1"
@@ -418,6 +419,8 @@ def apply_measurements(result: Dict[str, Any], measurement: Dict[str, Any]) -> D
             "card_gap": row.get("card_gap"),
             "empty_blocks": row.get("empty_blocks"),
             "broken_media": row.get("broken_media"),
+            "label": row.get("label"),
+            "blocks": row.get("blocks"),
         }
     result["measurement_source"] = measurement.get("source") or {}
     return result
@@ -722,6 +725,10 @@ def build_design_request(project_id: str, references_path: str = "") -> Dict[str
     coverage = projects.read_json(project_id, COVERAGE_FILE, {}) or build_coverage(project_id)
     spine = projects.read_json(project_id, SPINE_FILE, {}) or build_spine(project_id)
     path = select_path(project_id)
+    platform_hint = str(project.get("primary_platform") or "")
+    format_hint = "html-deck" if platform_hint in ("bp-deck", "deck", "pitch", "investor-bp") \
+        else str((project.get("constraints") or {}).get("format") or platform_hint or "html-deck")
+    design_plan = design_mod.plan_for_project(project, format_name=format_hint)
     creative_plan = {}
     last = project.get("last_deck") or {}
     if last.get("plan"):
@@ -754,6 +761,8 @@ def build_design_request(project_id: str, references_path: str = "") -> Dict[str
         "audience": _text(project.get("audience") or "", 160),
         "path": path["path"],
         "path_reason": path["reason"],
+        "theme": design_plan.get("theme") or "executive-editorial",
+        "design_plan": design_plan,
         "thesis": spine.get("thesis") or "",
         "coverage": {
             "summary": coverage.get("summary") or {},
@@ -784,7 +793,7 @@ def build_design_request(project_id: str, references_path: str = "") -> Dict[str
             "must_not": ["不得编造数据、客户或业绩", "不得用图片暗示未证明的因果"],
         },
         "status": "ready_for_host" if cleaned else "pending_author",
-        "boundary": "请求只定义要证明什么、用什么参考、走哪条路径；具体页面由宿主或共享 renderer 产出。",
+        "boundary": "请求只定义要证明什么、用什么参考、走哪条路径；design_plan 是设计起点，不是审美结论，具体页面仍由宿主或共享 renderer 产出。",
     }
     data["digest"] = _sha({key: value for key, value in data.items() if key != "digest"})
     _write(project_id, REQUEST_FILE, data)
@@ -834,6 +843,20 @@ def check_design_result(project_id: str, result_path: str, measure: bool = False
                 page.setdefault("intent", _intent_from_role(str(page.get("role") or "")))
                 page.setdefault("takeaway", page.get("claim") or "")
                 page.setdefault("coverage_ids", _coverage_ids_for_page(page))
+    plan = request.get("design_plan") if isinstance(request.get("design_plan"), dict) else {}
+    declared_theme = design_mod.normalize_theme(str(result.get("theme") or ""))
+    planned_theme = design_mod.normalize_theme(str(plan.get("theme") or ""))
+    if plan and declared_theme and declared_theme != planned_theme:
+        findings.append({"code": "design_theme_mismatch", "severity": "warning",
+                         "detail": "结果声明主题 %s，但 design_plan 选的是 %s" % (
+                             declared_theme, planned_theme)})
+    declared_primitives = [str(row) for row in result.get("design_primitives") or [] if str(row)]
+    if plan and declared_primitives:
+        planned = {str(row.get("id")) for row in plan.get("primitives") or [] if isinstance(row, dict)}
+        unknown = [row for row in declared_primitives if row not in planned]
+        if unknown:
+            findings.append({"code": "design_primitive_unplanned", "severity": "warning",
+                             "detail": "结果使用了计划外原语：%s" % ", ".join(unknown)})
     references = [row for row in result.get("references") or [] if isinstance(row, dict)]
     if not references:
         references = [row for row in request.get("references") or [] if isinstance(row, dict)]

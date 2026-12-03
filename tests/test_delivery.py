@@ -123,7 +123,9 @@ class DeliveryTest(unittest.TestCase):
                 "pages": [
                     {"index": i, "title": SECTIONS[i - 1][0], "role": "argument",
                      "theme": "dark", "text_chars": 120, "claim": SECTIONS[i - 1][1],
-                     "body_font_px": 20,
+                     "body_font_px": 20, "label": str(i),
+                     "blocks": [{"role": "text", "text": "正文", "font": 20,
+                                                 "rect": {"x": 0.08, "y": 0.12, "w": 0.84, "h": 0.72}}],
                      "geometry": {"x": 0.08, "y": 0.12, "w": 0.84, "h": 0.72}}
                     for i in range(1, 9)
                 ],

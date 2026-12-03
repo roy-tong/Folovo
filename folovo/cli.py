@@ -675,8 +675,11 @@ def cmd_delivery(args: argparse.Namespace) -> int:
         elif action == "path":
             print("路径：%s（%s）" % (result.get("path"), result.get("reason")))
         elif action == "request":
-            print("设计请求：%s；参考 %s 条；状态 %s" % (
-                result.get("path"), len(result.get("references") or []), result.get("status")))
+            plan = result.get("design_plan") or {}
+            print("设计请求：%s；主题 %s；原语 %s 个；参考 %s 条；状态 %s" % (
+                result.get("path"), result.get("theme") or plan.get("theme") or "未定",
+                len(plan.get("primitives") or []), len(result.get("references") or []),
+                result.get("status")))
         elif action == "measure":
             print("测量：%s 页 → %s" % (len(result.get("pages") or []), result.get("source", {}).get("html", "")))
         elif action == "pdf-check":
