@@ -21,6 +21,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
+      - name: Install shared professional layer
+        run: python -m pip install --no-deps ovo-lab==0.10.1
       - name: Compile
         run: python -m py_compile folovo/*.py
       - name: Unit tests
