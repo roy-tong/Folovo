@@ -232,6 +232,7 @@ def overlay(profiles: Dict[str, Dict[str, Any]], *, intent: str = INTENT) -> Dic
         "digest": "",
         "platforms": [],
         "overridden": 0,
+        "applied_rules": [],
         "boundary": BOUNDARY,
         "compatible": None,
         "compatibility": {"state": "unknown",
@@ -289,6 +290,8 @@ def overlay(profiles: Dict[str, Dict[str, Any]], *, intent: str = INTENT) -> Dic
         if not _apply(profile, _topic(rule_id), rule.get("value") or {}):
             continue
         report["overridden"] += 1
+        if rule_id not in report["applied_rules"]:
+            report["applied_rules"].append(rule_id)
         if platform not in report["platforms"]:
             report["platforms"].append(platform)
     _last_report = report
@@ -304,6 +307,7 @@ def last_report() -> Dict[str, Any]:
         "digest": "",
         "platforms": [],
         "overridden": 0,
+        "applied_rules": [],
         "boundary": BOUNDARY,
         "reason": "knowledge pack not resolved yet",
     }

@@ -335,7 +335,9 @@ TOOLS: List[Dict[str, Any]] = [
                 "actor": {"type": "string"},
                 "reject": {"type": "boolean"},
                 "reason": {"type": "string"},
-                "artifact": {"type": "string"}
+                "artifact": {"type": "string"},
+                "modified": {"type": "boolean", "description": "action=accept: user changed the artifact"},
+                "exception": {"type": "boolean", "description": "action=accept: explicit human exception, requires reason"}
             },
             "required": ["action"]
         }
@@ -659,7 +661,9 @@ def _call_tool(name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
         elif action == "accept":
             result = delivery.record_acceptance(
                 project, not bool(arguments.get("reject", False)), str(arguments.get("actor") or ""),
-                reason=str(arguments.get("reason") or ""), artifact=str(arguments.get("artifact") or ""))
+                reason=str(arguments.get("reason") or ""), artifact=str(arguments.get("artifact") or ""),
+                modified=bool(arguments.get("modified", False)),
+                allow_exception=bool(arguments.get("exception", False)))
         else:
             return _tool_result("未知 delivery action：%s" % action, is_error=True)
         return _tool_result(json.dumps(result, ensure_ascii=False, indent=2))
