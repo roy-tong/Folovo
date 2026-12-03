@@ -12,7 +12,9 @@ decide whether a draft is good, and it does not grant a platform permission.
 """
 from __future__ import annotations
 
+import hashlib
 import importlib
+import json
 import os
 import sys
 from pathlib import Path
@@ -120,6 +122,87 @@ def voice_identity(record: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
+MYVOICE_MANIFEST_SCHEMA = "my-voice.modules/1"
+MYVOICE_MODULES = ("voice_profile", "writing_engine", "creative_direction", "document_renderer")
+
+
+def _voice_home(selected_home: Optional[str]) -> Optional[Path]:
+    if selected_home:
+        path = Path(selected_home).expanduser()
+        if path.is_dir():
+            return path
+    return None
+
+
+def _declared_file(home: Path, value: Any, kind: str) -> Path:
+    if not str(value or "").strip():
+        raise ValueError("module %s is required" % kind)
+    root = home.resolve()
+    path = (home / str(value)).resolve()
+    if root != path and root not in path.parents:
+        raise ValueError("module %s must stay inside My Voice home" % kind)
+    if not path.is_file():
+        raise ValueError("module %s does not exist: %s" % (kind, value))
+    return path
+
+
+def _sha256(data: bytes) -> str:
+    return "sha256:" + hashlib.sha256(data).hexdigest()
+
+
+def _local_voice_record(name: str, home: Path) -> Dict[str, Any]:
+    """Read one module directly when ``ovo_content`` is not installed.
+
+    Same schema and path/hash checks as the shared reader, so a standalone
+    Folovo install does not silently ignore a valid local My Voice manifest.
+    """
+    if name not in MYVOICE_MODULES:
+        raise ValueError("unknown My Voice module: %s" % name)
+    manifest_path = home / "manifest.json"
+    manifest_bytes = manifest_path.read_bytes()
+    manifest = json.loads(manifest_bytes)
+    if not isinstance(manifest, dict) or manifest.get("schema") != MYVOICE_MANIFEST_SCHEMA:
+        raise ValueError("My Voice manifest schema must be %s" % MYVOICE_MANIFEST_SCHEMA)
+    if not str(manifest.get("version") or "").strip():
+        raise ValueError("My Voice manifest version is required")
+    modules = manifest.get("modules")
+    if not isinstance(modules, dict):
+        raise ValueError("My Voice manifest modules must be an object")
+    spec = modules.get(name)
+    if not isinstance(spec, dict):
+        raise ValueError("My Voice module %s is unavailable: not declared" % name)
+    for key in ("version", "entry"):
+        if not str(spec.get(key) or "").strip():
+            raise ValueError("module %s is required" % key)
+    for key in ("inputs", "outputs"):
+        if not isinstance(spec.get(key), list):
+            raise ValueError("module %s must be an array" % key)
+    entry = _declared_file(home, spec["entry"], "entry")
+    entry_bytes = entry.read_bytes()
+    declarations = spec.get("executables") or []
+    if not isinstance(declarations, list):
+        raise ValueError("module executables must be an array")
+    executables = []
+    for declaration in declarations:
+        path = _declared_file(home, declaration, "executable")
+        executables.append({"path": str(path), "sha256": _sha256(path.read_bytes())})
+    return {
+        "name": name,
+        "home": str(home.resolve()),
+        "text": entry_bytes.decode("utf-8"),
+        "manifest_path": str(manifest_path),
+        "manifest_version": str(manifest["version"]),
+        "module_version": str(spec["version"]),
+        "version": str(spec["version"]),
+        "entry": str(entry),
+        "inputs": list(spec["inputs"]),
+        "outputs": list(spec["outputs"]),
+        "manifest_sha256": _sha256(manifest_bytes),
+        "entry_sha256": _sha256(entry_bytes),
+        "executables": executables,
+    }
+
+
 def load_voice_module(name: str, home: Optional[str] = None) -> Dict[str, Any]:
     """Load actual module text and identity, with a legacy shared-layer fallback."""
     selected_home = home or os.environ.get("FOLOVO_MYVOICE_HOME") or None
@@ -128,8 +211,15 @@ def load_voice_module(name: str, home: Optional[str] = None) -> Dict[str, Any]:
                 "reason": "configured My Voice home is not a directory: %s" % selected_home}
     module = shared_voice_modules()
     if module is None:
-        return {"name": name, "home": selected_home or "", "text": "", "available": False,
-                "reason": "ovo_content.voice_modules not importable"}
+        root = _voice_home(selected_home)
+        if root is None:
+            return {"name": name, "home": selected_home or "", "text": "",
+                    "available": False, "reason": "My Voice home not found"}
+        try:
+            return dict(_local_voice_record(name, root), available=True)
+        except (OSError, ValueError) as exc:
+            return {"name": name, "home": str(root), "text": "", "available": False,
+                    "reason": str(exc)}
     recorder = getattr(module, "load_module_record", None)
     if callable(recorder):
         try:
