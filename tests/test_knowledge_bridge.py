@@ -109,6 +109,17 @@ class KnowledgeBridgeTest(unittest.TestCase):
         finally:
             knowledge.shared_platforms = original
 
+    def test_shared_rules_are_actually_applied_and_traceable(self) -> None:
+        module = knowledge.shared_platforms()
+        if module is None:
+            self.skipTest("ovo_content not importable in this environment")
+        profiles = {"xiaohongshu": {"id": "xiaohongshu", "max": 1, "min": 0}}
+        report = knowledge.overlay(profiles)
+        self.assertGreater(report["overridden"], 0)
+        self.assertTrue(report["applied_rules"])
+        self.assertTrue(all(rule_id.startswith("folovo.") for rule_id in report["applied_rules"]))
+        self.assertIn("xiaohongshu", report["platforms"])
+
     def test_overlay_only_consumes_own_product_rules(self) -> None:
         module = knowledge.shared_platforms()
         if module is None:

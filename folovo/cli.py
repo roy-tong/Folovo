@@ -646,7 +646,9 @@ def cmd_delivery(args: argparse.Namespace) -> int:
         result = delivery.mark_ready(args.project, design_check_path=args.design_check or "")
     elif action == "accept":
         result = delivery.record_acceptance(
-            args.project, not args.reject, args.actor, reason=args.reason or "", artifact=args.artifact or "")
+            args.project, not args.reject, args.actor, reason=args.reason or "",
+            artifact=args.artifact or "", modified=bool(getattr(args, "modified", False)),
+            allow_exception=bool(getattr(args, "exception", False)))
     elif action == "false-ready":
         result = delivery.false_ready_summary()
     else:
@@ -1110,6 +1112,10 @@ def build_parser() -> argparse.ArgumentParser:
     d_accept.add_argument("--reject", action="store_true")
     d_accept.add_argument("--reason", default="")
     d_accept.add_argument("--artifact", default="")
+    d_accept.add_argument("--modified", action="store_true",
+                          help="用户做了实质修改后采用；不计为直接采用")
+    d_accept.add_argument("--exception", action="store_true",
+                          help="人工例外接受（未 Ready 或哈希不符）；必须同时写 --reason")
     d_accept.add_argument("--json", action="store_true")
     d_accept.set_defaults(func=cmd_delivery)
     d_false = delivery_sub.add_parser("false-ready", help="统计 Ready 后被用户拒绝的比例")

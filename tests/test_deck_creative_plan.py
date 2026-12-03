@@ -263,8 +263,9 @@ class CreativePlanTest(unittest.TestCase):
         self.assertIn("density_curve", direction["open_fields"])
         self.assertTrue(direction["plan"]["digest"].startswith("sha256:"))
         self.assertEqual("1.4.0", direction["plan"]["module_version"])
-        # 机械比对计入记录，但验收条目仍是 unchecked
-        self.assertEqual("passed", direction["visual_qa_contract"]["mechanical"][0]["status"])
+        # 机械比对计入记录，但验收条目仍是 unchecked；没有结构化事实时只算存在性检查
+        self.assertEqual("passed_existence_only",
+                         direction["visual_qa_contract"]["mechanical"][0]["status"])
         self.assertTrue(all(item["status"] == "unchecked"
                             for item in direction["visual_qa_contract"]["items"]))
         manifest = json.loads((Path(result["package"]) / "manifest.json").read_text(encoding="utf-8"))
@@ -290,6 +291,55 @@ class CreativePlanTest(unittest.TestCase):
         review = json.loads(Path(result["deck_review_path"]).read_text(encoding="utf-8"))
         self.assertEqual("第三条并发任务在证据页展开，本页只列两条",
                          review["acknowledgement"])
+
+    def test_metric_swap_in_creative_submission_is_refused(self) -> None:
+        rows = projects.read_jsonl(self.pid, "facts.jsonl")
+        rows[0].update({"metric": "并发任务", "value": 3, "unit": "个"})
+        rows[1].update({"metric": "响应延迟", "value": 10, "unit": "秒"})
+        projects.write_jsonl(self.pid, "facts.jsonl", rows)
+        slides = [{"title": "并发任务", "mode": "Custom", "role": "argument",
+                   "text_chars": 180, "notes": "讲并发",
+                   "html": "<main><h2>并发任务</h2><p>支持 10 个并发任务</p></main>"}]
+        with mock.patch.object(knowledge, "shared_voice_modules",
+                               return_value=fake_module(self.home)):
+            with self.assertRaisesRegex(ValueError, "wrong metric"):
+                deck.apply_creative(self.pid, "D1", self._response(slides=slides))
+
+    def test_creative_submission_uses_myvoice_renderer_when_available(self) -> None:
+        script = Path(self.tmp.name) / "render.py"
+        script.write_text(
+            "import argparse, json, pathlib\n"
+            "p=argparse.ArgumentParser()\n"
+            "for name in ('--brief','--out','--manifest-out'): p.add_argument(name)\n"
+            "p.add_argument('--json', action='store_true')\n"
+            "a=p.parse_args()\n"
+            "brief=json.loads(pathlib.Path(a.brief).read_text(encoding='utf-8'))\n"
+            "html='<html><body><main class=\"deck-stage\">' + ''.join(\n"
+            "  '<section class=\"slide\">'+str(s.get('html') or '')+'</section>'\n"
+            "  for s in brief['slides']) + '</main></body></html>'\n"
+            "pathlib.Path(a.out).write_text(html, encoding='utf-8')\n"
+            "pathlib.Path(a.manifest_out).write_text(json.dumps({\n"
+            "  'schema':'my-voice.deck-manifest/1','title':brief.get('title') or '',\n"
+            "  'theme':brief.get('theme') or 'dark','slide_count':len(brief['slides']),\n"
+            "  'components':[s.get('component') for s in brief['slides']],\n"
+            "  'html':str(pathlib.Path(a.out).resolve())}), encoding='utf-8')\n"
+            "print(json.dumps({'ok': True}))\n", encoding="utf-8")
+        digest = "sha256:" + hashlib.sha256(script.read_bytes()).hexdigest()
+        record = {"available": True, "executables": [{"path": str(script.resolve()), "sha256": digest}],
+                  "home": str(self.home), "manifest_version": "7.0.0",
+                  "module_version": "1.4.0"}
+        with mock.patch.object(knowledge, "shared_voice_modules",
+                               return_value=fake_module(self.home)), \
+             mock.patch.object(deck, "document_renderer", return_value=record), \
+             mock.patch.object(deck, "renderer_identity",
+                               return_value={"name": "document_renderer",
+                                             "module_version": "1.4.0"}):
+            result = deck.apply_creative(self.pid, "D1", self._response())
+        self.assertEqual("my-voice", result["renderer"])
+        manifest = json.loads((Path(result["package"]) / "manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual(["custom"], manifest["page_modes"])
+        self.assertTrue(Path(manifest["render_manifest"]).is_file())
+        self.assertIn("deck-stage", Path(result["html"]).read_text(encoding="utf-8"))
 
     def test_host_required_export_writes_the_plan_with_its_pending_fields(self) -> None:
         with mock.patch.object(knowledge, "shared_voice_modules",
