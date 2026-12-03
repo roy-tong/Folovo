@@ -41,7 +41,7 @@ def _candidate_roots() -> list:
     if env:
         roots.append(Path(env).expanduser())
     for parent in Path(__file__).resolve().parents:
-        for name in ("ovo-lab", "ovo-acceptance"):
+        for name in ("ovo-lab",):
             candidate = parent / name
             if (candidate / "ovo_content" / "platforms.py").is_file():
                 roots.append(candidate)
@@ -88,6 +88,11 @@ def shared_documents():
 def shared_deck():
     """Return ``ovo_content.deck`` (the deterministic deck reviewer), else ``None``."""
     return _load("deck")
+
+
+def shared_tables():
+    """Return ``ovo_content.tables`` (organisation-table review), else ``None``."""
+    return _load("tables")
 
 
 def shared_acquisition():

@@ -355,3 +355,16 @@ class CreativePlanTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PageContractPlanTest(unittest.TestCase):
+    """页面合同随规划一起交给宿主，不是等提交后再报错。"""
+
+    def test_plan_declares_the_three_review_fields(self) -> None:
+        plan = creative.build_plan(business_goal="一次发布会翻车复盘", audience="产品负责人")
+        contract = plan["page_contract"]
+        self.assertEqual("ovo.deck-review/1", contract["schema"])
+        self.assertEqual(["label", "metrics", "blocks"], contract["required_per_page"])
+        for key in ("label", "metrics", "blocks", "failure_modes"):
+            self.assertIn(key, contract)
+        self.assertIn("5,000 万次", contract["failure_modes"]["metrics"])
