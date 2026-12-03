@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.14.1 — 2026-12-03
+
+### Fixed
+
+- A standalone Folovo install now reads a local My Voice `manifest.json` when `ovo_content` is not importable. The fallback uses the same schema, path-containment and SHA-256 checks as the shared reader, so `FOLOVO_MYVOICE_HOME` is no longer silently ignored.
+- The release and test workflows install `ovo-lab==0.10.1`; shared-reviewer tests skip with a named reason when the layer is absent instead of reporting a product failure.
+
+### Verification
+
+- 212 offline tests pass with the shared layer (one existing skip).
+- 212 offline tests pass without the shared layer in a copy that has no sibling `ovo-lab` checkout (28 explicit shared-layer skips).
+
 ## 0.14.0 — 2026-12-03
 
 ### Added
