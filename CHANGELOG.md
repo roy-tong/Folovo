@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.15.1 — 2026-12-03
+
+### Fixed
+
+- Compatibility with `ovo-lab==0.10.1` and the current public `ovo-lab` main: when the shared deck reviewer lacks `discharge`, stable finding ids or text-block collision review, Folovo now supplies local fallbacks. This keeps the v0.15.0 page contract and waiver behaviour working without requiring an unreleased shared layer.
+- Findings without an id receive a stable `code@deck#...` id; text-block collisions are checked locally when the shared reviewer does not report them; per-finding `audit_waivers` are matched and recorded by the same id.
+- This release fixes the v0.15.0 CI failure (`module 'ovo_content.deck' has no attribute 'discharge'`) and is the version to use.
+
+### Verification
+
+- 232 offline tests pass with the local shared layer, with `ovo-lab==0.10.1`, and with a fresh clone of `roy-tong/ovo-lab` main.
+- The compatibility paths are exercised by the existing page-contract, label/block collision and audit-waiver tests.
+
 ## 0.15.0 — 2026-12-03
 
 ### Added
