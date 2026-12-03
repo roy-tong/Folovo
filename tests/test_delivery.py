@@ -7,7 +7,11 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from folovo import delivery, projects
+from folovo import delivery, knowledge, projects
+
+requires_shared_deck = unittest.skipUnless(
+    knowledge.shared_deck() is not None,
+    "needs the shared ovo_content.deck reviewer (install ovo-lab)")
 
 
 FACTS = [
@@ -159,6 +163,7 @@ class DeliveryTest(unittest.TestCase):
         self.assertEqual(request["status"], "pending_author")
         self.assertEqual(len(request["coverage"]["items"]), 8)
 
+    @requires_shared_deck
     def test_design_check_and_ready_accept(self) -> None:
         delivery.build_coverage(self.pid)
         delivery.build_spine(self.pid)
@@ -179,6 +184,7 @@ class DeliveryTest(unittest.TestCase):
         self.assertEqual(accepted["state"], "accepted")
         self.assertFalse(accepted["false_ready"])
 
+    @requires_shared_deck
     def test_false_ready_is_recorded(self) -> None:
         delivery.build_coverage(self.pid)
         delivery.build_spine(self.pid)
@@ -354,6 +360,7 @@ class DeliveryTest(unittest.TestCase):
         leftovers = list(target.parent.glob(".delivery-*"))
         self.assertEqual([], leftovers)
 
+    @requires_shared_deck
     def test_ready_binds_snapshot_and_goes_stale_after_html_change(self) -> None:
         self._pipeline()
         ready = delivery.mark_ready(self.pid)
@@ -377,6 +384,7 @@ class DeliveryTest(unittest.TestCase):
         self.assertTrue(recorded["ok"])
         self.assertTrue(recorded["exception"])
 
+    @requires_shared_deck
     def test_ready_blocks_when_content_changes_after_coverage(self) -> None:
         self._pipeline()
         rows = [{"id": fid, "statement": text} for fid, text in FACTS]
@@ -398,6 +406,7 @@ class DeliveryTest(unittest.TestCase):
         self.assertTrue(recorded["exception"])
         self.assertFalse(recorded["direct"])
 
+    @requires_shared_deck
     def test_false_ready_metrics_share_one_ledger(self) -> None:
         self._pipeline()
         delivery.mark_ready(self.pid)
@@ -410,6 +419,7 @@ class DeliveryTest(unittest.TestCase):
         self.assertEqual(summary["direct_adoption_rate"], 1.0)
         self.assertEqual(summary["reviewed_error_rate"], 0.0)
 
+    @requires_shared_deck
     def test_required_pdf_blocks_ready_when_missing(self) -> None:
         project = projects.load_project(self.pid)
         project["constraints"] = {"format": "deck", "deliverable_formats": ["pdf"]}
