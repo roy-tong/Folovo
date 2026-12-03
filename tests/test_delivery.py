@@ -335,6 +335,90 @@ class DeliveryTest(unittest.TestCase):
         self.assertFalse(delivery.delivery_required(simple["id"])["required"])
         self.assertTrue(delivery.delivery_required(self.pid)["required"])
 
+    def _pipeline(self) -> None:
+        delivery.build_coverage(self.pid)
+        delivery.build_spine(self.pid)
+        delivery.build_design_request(self.pid)
+        check = delivery.check_design_result(self.pid, str(self._result()))
+        self.assertEqual(check["verdict"], "ready")
+        self.assertEqual(delivery.check_coverage(self.pid, str(self._gold()))["verdict"], "PASS")
+
+    def test_delivery_state_write_is_atomic(self) -> None:
+        target = Path(self.tmp.name) / "projects" / self.pid / "atomic.json"
+        delivery._write(self.pid, "atomic.json", {"value": 1})
+        self.assertEqual(1, json.loads(target.read_text(encoding="utf-8"))["value"])
+        with patch("folovo.delivery.os.replace", side_effect=OSError("disk full")):
+            with self.assertRaises(OSError):
+                delivery._write(self.pid, "atomic.json", {"value": 2})
+        self.assertEqual(1, json.loads(target.read_text(encoding="utf-8"))["value"])
+        leftovers = list(target.parent.glob(".delivery-*"))
+        self.assertEqual([], leftovers)
+
+    def test_ready_binds_snapshot_and_goes_stale_after_html_change(self) -> None:
+        self._pipeline()
+        ready = delivery.mark_ready(self.pid)
+        self.assertTrue(ready["ok"])
+        snapshot = ready["delivery"]["ready"]["snapshot"]
+        for key in ("project_revision", "content_revision", "coverage", "design",
+                    "html", "pdf", "required_formats"):
+            self.assertIn(key, snapshot)
+        self.assertTrue(snapshot["html"]["sha256"].startswith("sha256:"))
+        self.assertEqual(snapshot["required_formats"], ["html"])
+        html_path = Path(self.tmp.name) / "artifact.html"
+        html_path.write_text("<html><body>changed after ready</body></html>", encoding="utf-8")
+        state = delivery.delivery_state(self.pid)
+        self.assertEqual(state["state"], "ready_stale")
+        self.assertIn("html_changed", state["stale_reasons"])
+        refused = delivery.record_acceptance(self.pid, True, "roy")
+        self.assertFalse(refused["ok"])
+        self.assertIn("not_ready:ready_stale", refused["blockers"])
+        recorded = delivery.record_acceptance(
+            self.pid, True, "roy", reason="用户接受修改后的版本", allow_exception=True)
+        self.assertTrue(recorded["ok"])
+        self.assertTrue(recorded["exception"])
+
+    def test_ready_blocks_when_content_changes_after_coverage(self) -> None:
+        self._pipeline()
+        rows = [{"id": fid, "statement": text} for fid, text in FACTS]
+        rows.append({"id": "F009", "statement": "新增事实改变了内容版本"})
+        projects.write_jsonl(self.pid, "facts.jsonl", rows)
+        ready = delivery.mark_ready(self.pid)
+        self.assertFalse(ready["ok"])
+        self.assertTrue(any("旧内容版本" in blocker for blocker in ready["blockers"]))
+
+    def test_acceptance_before_ready_is_an_explicit_exception(self) -> None:
+        refused = delivery.record_acceptance(self.pid, True, "roy")
+        self.assertFalse(refused["ok"])
+        self.assertEqual(refused["blockers"], ["not_ready:draft"])
+        with self.assertRaises(ValueError):
+            delivery.record_acceptance(self.pid, True, "roy", allow_exception=True)
+        recorded = delivery.record_acceptance(
+            self.pid, True, "roy", reason="用户直接采用草稿", allow_exception=True)
+        self.assertTrue(recorded["ok"])
+        self.assertTrue(recorded["exception"])
+        self.assertFalse(recorded["direct"])
+
+    def test_false_ready_metrics_share_one_ledger(self) -> None:
+        self._pipeline()
+        delivery.mark_ready(self.pid)
+        self.assertEqual(delivery.false_ready_summary()["summary"]["ready"], 1)
+        delivery.record_acceptance(self.pid, True, "roy")
+        summary = delivery.false_ready_summary()["summary"]
+        self.assertEqual(summary["ready"], 1)
+        self.assertEqual(summary["accepted"], 1)
+        self.assertEqual(summary["pending"], 0)
+        self.assertEqual(summary["direct_adoption_rate"], 1.0)
+        self.assertEqual(summary["reviewed_error_rate"], 0.0)
+
+    def test_required_pdf_blocks_ready_when_missing(self) -> None:
+        project = projects.load_project(self.pid)
+        project["constraints"] = {"format": "deck", "deliverable_formats": ["pdf"]}
+        projects.save_project(project)
+        self._pipeline()
+        ready = delivery.mark_ready(self.pid)
+        self.assertFalse(ready["ok"])
+        self.assertTrue(any("PDF" in blocker for blocker in ready["blockers"]))
+
 
 if __name__ == "__main__":
     unittest.main()

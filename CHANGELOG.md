@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.14.0 — 2026-12-03
+
+### Added
+
+- **Immutable delivery snapshot.** `delivery ready` binds project/content revisions, HTML and PDF SHA-256, coverage-check and design-check hashes, and required formats. Any later content or file change makes the state `ready_stale`; acceptance then needs an explicit recorded exception.
+- **One delivery event ledger.** Ready, blocked, accepted and rejected append to `delivery_events.jsonl`; false-Ready, pending rate, reviewed error rate and direct adoption rate derive from the same ledger.
+- **Metric-value binding.** Structured facts (`metric`, `value`, `unit`) are checked against the nearest metric in the rendered text; a swapped metric/value pair fails. Without structured facts the QA status is explicitly `passed_existence_only`.
+- **Unified creative rendering.** The creative path uses the My Voice renderer when available and records `page_modes`; the host shell remains an explicit fallback with a reason.
+
+### Fixed
+
+- `record_acceptance` refuses a stale or mismatched artifact unless the caller records a human exception with a reason.
+- Required PDF delivery blocks Ready when the PDF or its check is missing.
+- `knowledge.overlay()` records `applied_rules` so the rules that actually changed a platform profile are traceable.
+
+### Verification
+
+- 212 offline tests pass (one existing skip); metric-binding, delivery snapshot and creative-rendering regressions are included.
+- Real BP delivery, independent visual review and customer adoption remain outside this release claim.
+
 ## 0.13.1 — 2026-12-03
 
 ### Fixed

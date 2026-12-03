@@ -28,6 +28,7 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
@@ -150,8 +151,84 @@ def _project_path(project_id: str, name: str) -> Path:
 def _write(project_id: str, name: str, data: Any) -> Path:
     path = _project_path(project_id, name)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    payload = json.dumps(data, ensure_ascii=False, indent=2)
+    fd, tmp = tempfile.mkstemp(prefix=".delivery-", dir=str(path.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(payload)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
     return path
+
+
+def _file_sha256(path: str) -> str:
+    target = Path(path).expanduser()
+    if not target.is_file():
+        return ""
+    return "sha256:" + hashlib.sha256(target.read_bytes()).hexdigest()
+
+
+def _required_formats(project_id: str) -> List[str]:
+    """Declared file formats; HTML is always bound because it is measured."""
+    project = projects.load_project(project_id)
+    constraints = project.get("constraints") or {}
+    file_formats = {"html", "pdf", "pptx", "docx", "xlsx", "md"}
+    declared: List[str] = []
+    fmt = constraints.get("format")
+    if isinstance(fmt, str) and fmt.strip():
+        declared.append(fmt.strip().lower())
+    formats = constraints.get("deliverable_formats") or constraints.get("formats") or []
+    if isinstance(formats, str):
+        formats = [formats]
+    for item in formats:
+        text = str(item).strip().lower()
+        if text:
+            declared.append(text)
+    ordered: List[str] = ["html"]
+    for text in declared:
+        if text in file_formats and text not in ordered:
+            ordered.append(text)
+    return ordered
+
+
+def _content_revision(project_id: str) -> str:
+    """Digest of the inputs a check was made from; excludes check outputs."""
+    project = projects.load_project(project_id)
+    outline = {key: value for key, value in _latest_outline(project_id).items() if key != "_path"}
+    return _sha({
+        "facts": _facts(project_id),
+        "outline": outline,
+        "deck_pages": _deck_pages(project_id),
+        "constraints": project.get("constraints") or {},
+        "intent": project.get("intent") or "",
+        "production_plan": project.get("production_plan") or {},
+    })
+
+
+def _ready_freshness(project_id: str, data: Dict[str, Any]) -> List[str]:
+    snapshot = ((data.get("ready") or {}).get("snapshot") or {})
+    reasons: List[str] = []
+    if not snapshot:
+        return ["snapshot_missing"]
+    if str(snapshot.get("content_revision") or "") != _content_revision(project_id):
+        reasons.append("content_changed")
+    html = snapshot.get("html") or {}
+    if not html.get("path") or _file_sha256(str(html.get("path"))) != str(html.get("sha256") or ""):
+        reasons.append("html_changed")
+    for name in ("coverage", "design"):
+        bound = snapshot.get(name) or {}
+        if not bound.get("path") or _file_sha256(str(bound.get("path"))) != str(bound.get("sha256") or ""):
+            reasons.append("%s_changed" % name)
+    pdf = snapshot.get("pdf")
+    if isinstance(pdf, dict) and pdf.get("path"):
+        if _file_sha256(str(pdf.get("path"))) != str(pdf.get("sha256") or ""):
+            reasons.append("pdf_changed")
+    return reasons
+
 
 
 def _latest_outline(project_id: str) -> Dict[str, Any]:
@@ -515,6 +592,8 @@ def check_coverage(project_id: str, gold_path: str) -> Dict[str, Any]:
                     else ("PARTIAL" if len(missing) + len(partial) <= 2 else "FAIL")),
         "missing_ids": [row["id"] for row in missing],
         "partial_ids": [row["id"] for row in partial],
+        "source_digest": _content_revision(project_id),
+        "coverage_digest": _sha(current),
         "boundary": "只对账清单；不证明页面上的论据成立。",
     }
     _write(project_id, COVERAGE_CHECK_FILE, data)
@@ -914,6 +993,14 @@ def check_design_result(project_id: str, result_path: str, measure: bool = False
                         "counts": own_review.get("counts"),
                         "unchecked": own_review.get("unchecked") or []},
         "measurement_source": result.get("measurement_source") or {},
+        "artifact": {
+            "html": html_path,
+            "html_sha256": actual_hash or expected_hash,
+            "source": str(Path(result_path).expanduser()),
+            "source_sha256": _file_sha256(result_path),
+        },
+        "request_digest": request_digest,
+        "source_digest": _content_revision(project_id),
         "boundary": "只检查合同与测量；deck 审查由产品自己重跑，不信任宿主提交的 verdict；不判断构图、品牌或审美。",
     }
     _write(project_id, CHECK_FILE, data)
@@ -935,6 +1022,11 @@ def delivery_state(project_id: str) -> Dict[str, Any]:
             "false_ready": False,
             "history": [],
         }
+    elif data.get("state") == "ready":
+        stale = _ready_freshness(project_id, data)
+        if stale:
+            data["state"] = "ready_stale"
+            data["stale_reasons"] = stale
     return data
 
 
@@ -948,6 +1040,10 @@ def mark_ready(project_id: str, design_check_path: str = "") -> Dict[str, Any]:
     coverage_check = projects.read_json(project_id, COVERAGE_CHECK_FILE, {}) or {}
     design_check = (_read_json(design_check_path) if design_check_path
                     else projects.read_json(project_id, CHECK_FILE, {}) or {})
+    data = delivery_state(project_id)
+    previous = str(data.get("state") or "draft")
+    now = iso(now_utc())
+    content_revision = _content_revision(project_id)
     blockers = []
     if not coverage_check:
         blockers.append("没有 coverage_check；不能证明核心信息覆盖")
@@ -961,35 +1057,125 @@ def mark_ready(project_id: str, design_check_path: str = "") -> Dict[str, Any]:
         blockers.append("没有 design_check；不能证明参考、映射和测量")
     elif design_check.get("verdict") != "ready":
         blockers.append("design_check 不是 ready：%s" % design_check.get("verdict"))
+    # A Ready must bind the checks, the content version and the delivered bytes.
+    if coverage_check:
+        bound = str(coverage_check.get("source_digest") or "")
+        if bound and bound != content_revision:
+            blockers.append("coverage_check 绑定的是旧内容版本；重新运行 coverage-check")
+    request = projects.read_json(project_id, REQUEST_FILE, {}) or {}
+    request_digest = str(request.get("digest") or "")
+    if request_digest and _sha({key: value for key, value in request.items()
+                                if key != "digest"}) != request_digest:
+        blockers.append("design_request 在检查后被修改；旧检查不再有效")
+    artifact = design_check.get("artifact") or {} if design_check else {}
+    html_path = str(artifact.get("html") or "")
+    html_hash = str(artifact.get("html_sha256") or "")
+    if design_check:
+        if not html_path or not html_hash:
+            blockers.append("design_check 没有绑定实际 HTML 与哈希；重新运行 check")
+        elif _file_sha256(html_path) != html_hash:
+            blockers.append("HTML 在 design_check 之后发生变化；重新运行 check")
+        design_source = str(design_check.get("source_digest") or "")
+        if design_source and design_source != content_revision:
+            blockers.append("design_check 绑定的是旧内容版本；重新运行 check")
+        design_request = str(design_check.get("request_digest") or "")
+        if request_digest and design_request and design_request != request_digest:
+            blockers.append("design_check 绑定的是另一版 design_request")
+    formats = _required_formats(project_id)
+    pdf_snapshot = None
+    if "pdf" in formats:
+        if not pdf_check:
+            blockers.append("项目要求 PDF 交付，但没有 pdf_check")
+        elif pdf_check.get("verdict") != "PASS":
+            blockers.append("项目要求 PDF 交付，但 pdf_check 未通过")
+        else:
+            pdf_path = str(pdf_check.get("pdf") or "")
+            pdf_hash = _file_sha256(pdf_path)
+            if not pdf_path or not pdf_hash:
+                blockers.append("项目要求 PDF 交付，但 PDF 文件不存在或为空")
+            else:
+                pdf_snapshot = {"path": pdf_path, "sha256": pdf_hash}
     if blockers:
-        data = delivery_state(project_id)
         data["state"] = "blocked"
         data["blockers"] = blockers
         _save_delivery(project_id, data)
+        projects.append_jsonl(project_id, EVENTS_FILE, {
+            "schema": "folovo.delivery-event/1", "project_id": project_id,
+            "from": previous, "to": "blocked", "actor": "folovo",
+            "reason": "; ".join(blockers)[:400], "at": now,
+        })
         projects.record_event(project_id, "delivery_blocked", {"blockers": blockers})
         return {"ok": False, "state": "blocked", "blockers": blockers, "delivery": data}
-    data = delivery_state(project_id)
+    coverage_path = str(_project_path(project_id, COVERAGE_CHECK_FILE))
+    design_path = str(Path(design_check_path).expanduser()) if design_check_path else str(_project_path(project_id, CHECK_FILE))
+    project = projects.load_project(project_id)
+    snapshot = {
+        "project_id": project_id,
+        "at": now,
+        "project_revision": int(project.get("host_context_revision") or 0),
+        "content_revision": content_revision,
+        "coverage": {
+            "path": coverage_path,
+            "sha256": _file_sha256(coverage_path),
+            "verdict": coverage_check.get("verdict"),
+            "source_digest": str(coverage_check.get("source_digest") or ""),
+        },
+        "design": {
+            "path": design_path,
+            "sha256": _file_sha256(design_path),
+            "verdict": design_check.get("verdict"),
+            "artifact_sha256": html_hash,
+            "request_digest": request_digest,
+        },
+        "html": {"path": html_path, "sha256": html_hash},
+        "pdf": pdf_snapshot,
+        "required_formats": formats,
+        "acceptance": None,
+    }
     data["state"] = "ready"
     data["blockers"] = []
     data["ready"] = {
-        "at": iso(now_utc()),
-        "coverage_check": str(_project_path(project_id, COVERAGE_CHECK_FILE)),
-        "design_check": str(Path(design_check_path).expanduser()) if design_check_path else str(_project_path(project_id, CHECK_FILE)),
+        "at": now,
+        "coverage_check": coverage_path,
+        "design_check": design_path,
         "coverage_rate": (coverage_check.get("summary") or {}).get("coverage_rate"),
         "design_verdict": design_check.get("verdict"),
+        "snapshot": snapshot,
     }
-    data["history"] = list(data.get("history") or []) + [{"state": "ready", "at": data["ready"]["at"]}]
+    data["history"] = list(data.get("history") or []) + [{"state": "ready", "at": now}]
     _save_delivery(project_id, data)
+    projects.append_jsonl(project_id, EVENTS_FILE, {
+        "schema": "folovo.delivery-event/1", "project_id": project_id,
+        "from": previous, "to": "ready", "actor": "folovo",
+        "reason": "coverage PASS + design ready; delivery snapshot bound",
+        "artifact": html_path, "artifact_sha256": html_hash, "at": now,
+        "snapshot": snapshot,
+    })
     projects.record_event(project_id, "delivery_ready", data["ready"])
     return {"ok": True, "state": "ready", "delivery": data}
 
 
 def record_acceptance(project_id: str, accepted: bool, actor: str,
-                      reason: str = "", artifact: str = "") -> Dict[str, Any]:
+                      reason: str = "", artifact: str = "",
+                      modified: bool = False,
+                      allow_exception: bool = False) -> Dict[str, Any]:
     if not actor.strip():
         raise ValueError("actor 不能为空：Ready 是产品判断，Accepted 必须有真实的人或使用记录")
     data = delivery_state(project_id)
     previous = str(data.get("state") or "draft")
+    snapshot = ((data.get("ready") or {}).get("snapshot") or {})
+    expected_hash = str((snapshot.get("html") or {}).get("sha256") or "")
+    artifact_hash = _file_sha256(artifact) if artifact else ""
+    blockers: List[str] = []
+    if accepted and previous != "ready":
+        blockers.append("not_ready:%s" % previous)
+    if accepted and artifact and expected_hash and artifact_hash != expected_hash:
+        blockers.append("artifact_changed_since_ready")
+    if blockers and not allow_exception:
+        return {"ok": False, "state": previous, "blockers": blockers,
+                "hint": "人工例外采用必须显式 allow_exception 并写 reason；不会记为专业质量通过"}
+    if blockers and not reason.strip():
+        raise ValueError("人工例外接受必须写 reason")
     now = iso(now_utc())
     event = {
         "schema": "folovo.delivery-event/1",
@@ -999,34 +1185,74 @@ def record_acceptance(project_id: str, accepted: bool, actor: str,
         "actor": actor.strip(),
         "reason": _text(reason, 400),
         "artifact": str(Path(artifact).expanduser()) if artifact else "",
+        "artifact_sha256": artifact_hash or expected_hash,
+        "snapshot_sha256": _sha(snapshot) if snapshot else "",
+        "exception": bool(blockers),
+        "exception_reasons": blockers,
+        "direct": bool(accepted and not modified and not blockers and previous == "ready"),
         "at": now,
     }
     projects.append_jsonl(project_id, EVENTS_FILE, event)
     data["state"] = event["to"]
     data["acceptance"] = event
     data["false_ready"] = bool(not accepted and previous == "ready")
+    if snapshot:
+        ready = dict(data.get("ready") or {})
+        ready["acceptance"] = {
+            "actor": event["actor"], "at": now,
+            "artifact_sha256": event["artifact_sha256"],
+            "direct": event["direct"],
+        }
+        data["ready"] = ready
     data["history"] = list(data.get("history") or []) + [{"state": event["to"], "at": now}]
     _save_delivery(project_id, data)
     projects.record_event(project_id, "delivery_" + event["to"], event)
-    return {"ok": True, "state": data["state"], "false_ready": data["false_ready"], "delivery": data}
+    return {"ok": True, "state": data["state"], "false_ready": data["false_ready"],
+            "exception": event["exception"], "direct": event["direct"], "delivery": data}
 
 
 def false_ready_summary() -> Dict[str, Any]:
     rows = []
+    direct_total = 0
     for project in projects.list_projects():
         pid = str(project.get("id") or "")
         events = projects.read_jsonl(pid, EVENTS_FILE)
-        ready = [e for e in events if e.get("to") == "ready" or e.get("state") == "ready"]
+        ready = [e for e in events if e.get("to") == "ready"]
         rejected = [e for e in events if e.get("to") == "rejected"]
+        accepted = [e for e in events if e.get("to") == "accepted"]
         false_ready = [e for e in rejected if e.get("from") == "ready"]
-        rows.append({"project_id": pid, "ready": len(ready), "rejected": len(rejected),
-                     "false_ready": len(false_ready), "false_ready_events": false_ready})
+        direct = [e for e in accepted if e.get("direct") is True]
+        direct_total += len(direct)
+        reviewed = len(rejected) + len(accepted)
+        pending = max(0, len(ready) - reviewed)
+        rows.append({
+            "project_id": pid, "ready": len(ready), "rejected": len(rejected),
+            "accepted": len(accepted),
+            "false_ready": len(false_ready), "false_ready_events": false_ready,
+            "pending": pending,
+            "pending_rate": round(pending / len(ready), 3) if ready else None,
+            "reviewed_error_rate": round(len(false_ready) / reviewed, 3) if reviewed else None,
+            "direct_adoption_rate": round(len(direct) / len(accepted), 3) if accepted else None,
+        })
     total_ready = sum(row["ready"] for row in rows)
     total_false = sum(row["false_ready"] for row in rows)
+    total_rejected = sum(row["rejected"] for row in rows)
+    total_accepted = sum(row["accepted"] for row in rows)
+    total_reviewed = total_rejected + total_accepted
+    total_pending = max(0, total_ready - total_reviewed)
     return {
         "schema": "folovo.false-ready/1",
         "projects": rows,
-        "summary": {"ready": total_ready, "false_ready": total_false,
-                    "rate": round(total_false / max(1, total_ready), 3)},
-        "boundary": "只统计用户明确拒绝的 Ready；没有用户反馈不等于没有 false Ready。",
+        "summary": {
+            "ready": total_ready,
+            "rejected": total_rejected,
+            "accepted": total_accepted,
+            "false_ready": total_false,
+            "rate": round(total_false / total_reviewed, 3) if total_reviewed else 0.0,
+            "reviewed_error_rate": round(total_false / total_reviewed, 3) if total_reviewed else None,
+            "pending": total_pending,
+            "pending_rate": round(total_pending / total_ready, 3) if total_ready else None,
+            "direct_adoption_rate": round(direct_total / total_accepted, 3) if total_accepted else None,
+        },
+        "boundary": "只统计用户明确评价过的 Ready；没有用户反馈不计为正确交付，直接采用率只认已接受记录。",
     }

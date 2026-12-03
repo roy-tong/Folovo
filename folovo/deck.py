@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from . import creative as creative_mod
+from . import factcheck
 from . import knowledge, platforms, projects, review as review_mod, routing
 from .normalize import clean_text, iso, now_utc
 from .projects import load_project, project_dir, read_json, read_jsonl
@@ -1298,6 +1299,114 @@ html,body{margin:0;height:100%;background:#0d0f0e;color:#f5f3ec;font-family:syst
     return shell
 
 
+def _creative_brief_for_renderer(brief: Dict[str, Any],
+                                  slides: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """One brief for all three page modes; custom pages stay host-authored."""
+    rows = []
+    mixed = False
+    for slide in slides:
+        component = str(slide.get("component") or "").strip()
+        mode = str(slide.get("mode") or "").strip().lower()
+        if component:
+            page_mode = "composition" if mode in ("composition", "compose", "组合") else "standard"
+            mixed = mixed or page_mode != "custom"
+            row = {"mode": page_mode, "component": component,
+                   "data": slide.get("data") if isinstance(slide.get("data"), dict) else {},
+                   "theme": str(slide.get("theme") or "")}
+            if isinstance(slide.get("style"), dict):
+                row["style"] = slide["style"]
+            if slide.get("css"):
+                row["css"] = str(slide.get("css"))
+            rows.append(row)
+        else:
+            rows.append({"mode": "custom", "html": str(slide.get("html") or ""),
+                         "css": str(slide.get("css") or ""),
+                         "theme": str(slide.get("theme") or "")})
+    if mixed:
+        return {
+            "schema": "my-voice.deck-brief/1",
+            "id": str(brief.get("id") or "folovo-creative"),
+            "title": str(brief.get("title") or "Folovo Creative Deck"),
+            "subtitle": str(brief.get("subtitle") or ""),
+            "theme": str(brief.get("theme") or "dark"),
+            "brand": "FOLOVO / DECK",
+            "slides": rows,
+        }
+    return {
+        "schema": "my-voice.creative-brief/1",
+        "title": str(brief.get("title") or "Folovo Creative Deck"),
+        "theme": str(brief.get("theme") or "dark"),
+        "slides": [{"html": row["html"], "theme": row.get("theme") or "dark",
+                    "css": row.get("css") or ""} for row in rows],
+    }
+
+
+def _render_creative_with_myvoice(brief: Dict[str, Any], slides: List[Dict[str, Any]],
+                                  package: Path) -> Dict[str, Any]:
+    """Render creative pages through the My Voice document_renderer, if available."""
+    renderer = document_renderer()
+    if not renderer.get("available"):
+        return {"ok": False, "reason": str(renderer.get("reason") or "renderer_missing")}
+    render_brief = _creative_brief_for_renderer(brief, slides)
+    staging = Path(tempfile.mkdtemp(prefix=".creative-render-", dir=str(package)))
+    staged_brief = staging / "creative-brief.json"
+    staged_html = staging / "deck.html"
+    staged_manifest = staging / "render-manifest.json"
+    staged_brief.write_text(json.dumps(render_brief, ensure_ascii=False, indent=2),
+                            encoding="utf-8")
+    executable = str((renderer.get("executables") or [{}])[0].get("path") or "")
+    if not executable:
+        shutil.rmtree(staging, ignore_errors=True)
+        return {"ok": False, "reason": "renderer_executable_missing"}
+    cmd = [sys.executable, executable, "--brief", str(staged_brief),
+           "--out", str(staged_html), "--manifest-out", str(staged_manifest), "--json"]
+    try:
+        completed = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
+    except subprocess.TimeoutExpired:
+        shutil.rmtree(staging, ignore_errors=True)
+        raise ValueError("My Voice renderer 180 秒内未返回；创意稿未发布")
+    if completed.returncode != 0:
+        shutil.rmtree(staging, ignore_errors=True)
+        raise ValueError("My Voice renderer 失败：%s"
+                         % (completed.stderr or completed.stdout or "unknown error")[-800:])
+    error = _executable_change_error(renderer)
+    if error:
+        shutil.rmtree(staging, ignore_errors=True)
+        raise ValueError(error)
+    if not staged_html.is_file() or staged_html.stat().st_size <= 0:
+        shutil.rmtree(staging, ignore_errors=True)
+        raise ValueError("My Voice renderer 返回成功但没有生成本次 HTML")
+    if not staged_manifest.is_file():
+        shutil.rmtree(staging, ignore_errors=True)
+        raise ValueError("My Voice renderer 返回成功但没有生成 render-manifest.json")
+    try:
+        rendered_manifest = json.loads(staged_manifest.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        shutil.rmtree(staging, ignore_errors=True)
+        raise ValueError("render-manifest.json 无效：%s" % exc)
+    if int(rendered_manifest.get("slide_count") or 0) != len(slides):
+        shutil.rmtree(staging, ignore_errors=True)
+        raise ValueError("render-manifest.json 页数与提交不一致")
+    html_path = package / "deck.html"
+    manifest_path = package / "render-manifest.json"
+    shutil.move(str(staged_html), str(html_path))
+    shutil.move(str(staged_manifest), str(manifest_path))
+    shutil.rmtree(staging, ignore_errors=True)
+    return {
+        "ok": True,
+        "html": str(html_path),
+        "render_manifest": str(manifest_path),
+        "rendered_manifest": rendered_manifest,
+        "renderer_identity": renderer_identity(renderer),
+        "page_modes": [
+            "custom" if not slide.get("component")
+            else ("composition" if str(slide.get("mode") or "").strip().lower()
+                  in ("composition", "compose", "组合") else "standard")
+            for slide in slides
+        ],
+    }
+
+
 def apply_creative(project_id: str, draft_id: str, response: Dict[str, Any],
                    *, out: str = "") -> Dict[str, Any]:
     """Render a host-designed creative deck without prescribing its pages."""
@@ -1317,6 +1426,11 @@ def apply_creative(project_id: str, draft_id: str, response: Dict[str, Any],
     if unsupported:
         raise ValueError("creative deck contains numbers absent from source material: %s" %
                          ", ".join(unsupported))
+    metric_binding = factcheck.check_metric_bindings(
+        (brief.get("material") or {}).get("facts") or [], visible)
+    if metric_binding["findings"]:
+        raise ValueError("creative deck binds numbers to the wrong metric: %s" %
+                         "; ".join(metric_binding["blockers"]))
     review_doc = build_review_document(brief, response=response, slides=slides)
     deck_review = enforce_deck_review(review_doc, response)
     acknowledgement = deck_review.get("acknowledgement") or ""
@@ -1338,8 +1452,21 @@ def apply_creative(project_id: str, draft_id: str, response: Dict[str, Any],
     mechanical = [dict(row) for row in qa.get("mechanical") or []]
     for row in mechanical:
         if row.get("check") == "numbers_traceable":
-            row["status"] = "passed"  # 只代表数字都能回到材料里，不代表来源真实
+            row["status"] = ("passed" if metric_binding["status"] == "checked"
+                             else "passed_existence_only")
+            row["detail"] = metric_binding["detail"]
+            row["metric_binding"] = {
+                "status": metric_binding["status"],
+                "structured_facts": metric_binding["structured_facts"],
+                "checked": metric_binding["checked"],
+            }
     qa["mechanical"] = mechanical
+    qa["metric_binding"] = {
+        "status": metric_binding["status"],
+        "structured_facts": metric_binding["structured_facts"],
+        "checked": metric_binding["checked"],
+        "detail": metric_binding["detail"],
+    }
     direction = {"concept": concept, "visual_references": references,
                  "module": plan.get("module") or {},
                  "slides": [{"title": str(slide.get("title") or ""),
@@ -1354,9 +1481,15 @@ def apply_creative(project_id: str, draft_id: str, response: Dict[str, Any],
         json.dumps(direction, ensure_ascii=False, indent=2), encoding="utf-8")
     css = str(response.get("css") or "")
     canvas = review_doc.get("canvas") or {"width": 1600, "height": 900}
-    html = _creative_shell(str(brief.get("title") or "Folovo Creative Deck"), css, slides, canvas)
-    html_path = package / "deck.html"
-    html_path.write_text(html, encoding="utf-8")
+    render_result = _render_creative_with_myvoice(brief, slides, package)
+    if render_result.get("ok"):
+        html_path = Path(render_result["html"])
+        renderer_name = "my-voice"
+    else:
+        html = _creative_shell(str(brief.get("title") or "Folovo Creative Deck"), css, slides, canvas)
+        html_path = package / "deck.html"
+        html_path.write_text(html, encoding="utf-8")
+        renderer_name = "host"
     notes_path = package / "deck.md"
     notes_path.write_text("\n".join(["# %s" % (brief.get("title") or "Creative Deck"), "",
                                      concept, ""] + ["## %s" % (slide.get("title") or "Slide")
@@ -1374,15 +1507,22 @@ def apply_creative(project_id: str, draft_id: str, response: Dict[str, Any],
         },
         "brief": str(brief_path), "plan": str(plan_path),
         "notes": str(notes_path), "html": str(html_path),
+        "metric_binding": qa.get("metric_binding"),
         "deck_review": {"path": str(review_path),
                         "verdict": deck_review.get("verdict"),
                         "status": deck_review.get("status"),
                         "counts": deck_review.get("counts"),
                         "unchecked": deck_review.get("unchecked") or [],
                         "acknowledgement": acknowledgement},
-        "renderer": "host", "generated_at": iso(now_utc()),
+        "renderer": renderer_name, "generated_at": iso(now_utc()),
         "boundary": "宿主已生成实际 HTML；视觉质量、事实复核和负责人签核仍是独立验收",
     }
+    if render_result.get("ok"):
+        manifest["renderer_identity"] = render_result.get("renderer_identity")
+        manifest["render_manifest"] = render_result.get("render_manifest")
+        manifest["page_modes"] = render_result.get("page_modes") or []
+    else:
+        manifest["renderer_reason"] = str(render_result.get("reason") or "")
     manifest_path = package / "manifest.json"
     manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
     project = load_project(project_id)
@@ -1394,11 +1534,12 @@ def apply_creative(project_id: str, draft_id: str, response: Dict[str, Any],
     projects.save_project(project)
     projects.record_event(project_id, "creative_deck_submitted",
                           {"draft_id": draft_id, "slides": len(slides),
-                           "html": str(html_path), "status": "pending_visual_qa"})
+                           "html": str(html_path), "status": "pending_visual_qa",
+                           "renderer": renderer_name})
     return {"ok": True, "project_id": project_id, "draft_id": draft_id,
             "package": str(package), "brief": str(brief_path), "notes": str(notes_path),
             "html": str(html_path), "manifest": str(manifest_path), "plan": str(plan_path),
-            "renderer": "host", "slides": len(slides), "design_tier": "creative",
+            "renderer": renderer_name, "slides": len(slides), "design_tier": "creative",
             "creative_status": "pending_visual_qa", "visual_qa": "required",
             "open_fields": checked.get("open_fields") or [],
             "deck_review": deck_review, "deck_review_path": str(review_path),

@@ -1,0 +1,63 @@
+name: release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Require tag on main and matching package version
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          git fetch origin main:refs/remotes/origin/main
+          TARGET="$(git rev-list -n 1 "$TAG")"
+          git merge-base --is-ancestor "$TARGET" origin/main
+          VER="$(python3 -c 'import folovo; print(folovo.__version__)')"
+          test "$TAG" = "v$VER"
+          echo "release guard: $TAG -> $TARGET on origin/main, version $VER"
+      - name: Offline tests and CLI/MCP smoke
+        run: |
+          python3 -m unittest discover -s tests
+          printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | python3 -m folovo.mcp >/dev/null
+      - name: Build and inspect distributions
+        run: |
+          python3 -m pip install --upgrade pip build twine
+          python3 -m build
+          python3 -m twine check dist/*
+      - name: Extract release notes
+        run: |
+          python3 - <<'PY'
+          import pathlib, re
+          import folovo
+          version = folovo.__version__
+          text = pathlib.Path("CHANGELOG.md").read_text(encoding="utf-8")
+          pattern = r"^## " + re.escape(version) + r" [^\n]*\n(.*?)(?=^## |\Z)"
+          match = re.search(pattern, text, re.M | re.S)
+          assert match, "missing CHANGELOG section for " + version
+          pathlib.Path("/tmp/notes.md").write_text(
+              "# Folovo v" + version + "\n\n" + match.group(1).strip() + "\n",
+              encoding="utf-8")
+          PY
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --notes-file /tmp/notes.md
+            gh release upload "$TAG" dist/*.whl dist/*.tar.gz --clobber
+          else
+            gh release create "$TAG" --title "Folovo ${TAG#v}" --notes-file /tmp/notes.md dist/*.whl dist/*.tar.gz
+          fi
