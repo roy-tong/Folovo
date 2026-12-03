@@ -122,7 +122,7 @@ Folovo 是 OVO Lab 产品线的内容生产产品，**用户在自己的 Agent �
 # 3. 生产路径：standard / freeform / hybrid
 ./scripts/folovo delivery path <project>
 
-# 4. 设计请求：参考、覆盖项、page-intent、约束
+# 4. 设计请求：参考、覆盖项、page-intent、design_plan（主题 + 原语）与约束
 ./scripts/folovo delivery request <project> --references references.json
 
 # 5. 测量与检查：产品自己跑 headless Chrome，不信任宿主自报
@@ -142,6 +142,7 @@ Folovo 是 OVO Lab 产品线的内容生产产品，**用户在自己的 Agent �
 - `coverage` 是生产侧清单；评测必须用独立的 `coverage-gold.json` 对账，不能自己出题自己判。
 - `covered` 需要「页面 + 证据」；只有大纲或只有事实记 `partial`。
 - `design-check` 只检查合同与测量：参考至少 3 条且有 analysis/use、结果有 renderer 身份、页面有 intent/takeaway、覆盖项有映射、有 measurements。缺测量是 `unchecked`，不是 PASS。
+- `design_request.json` 带 `theme` 与 `design_plan`：按任务意图和格式选 4–8 个原语；DOCX/PDF 不含动效，HTML 才允许 1.5 屏以内的 sticky；计划是设计起点，不是审美结论。
 - `delivery measure` 让产品自己用 headless Chrome 测量 `data-deck-layout`，写出 `measurement_source`（browser + HTML SHA-256）；`check --measure` 会覆盖宿主自报的 measurements。测量仍可被伪造，但不再默认信任宿主数字。
 - `design-check` 会加载 deck 文档并自己重跑 `ovo_content.deck.review`，不信任宿主提交的 verdict；没有 deck 文档直接 block。
 - `pdf-check` 检查页数、可抽取中文字符、替换字符和空页；HTML 通过不等于 PDF 可交付。

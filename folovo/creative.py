@@ -233,6 +233,23 @@ def build_plan(
             "note": "分镜从既有页序推出，不改页序；每场落地判断仍由宿主写；证据边界只放最后一页",
         },
         "closing": {"value": _text(closing_statement), "status": "filled" if _text(closing_statement) else "pending_author"},
+        # 页面合同先于设计交给宿主：缺页标人对不上页，缺文字块判不出压字，
+        # 缺 metric 读者读不懂数字。这里是要求，不是待作者填的字段。
+        "page_contract": {
+            "schema": "ovo.deck-review/1",
+            "required_per_page": ["label", "metrics", "blocks"],
+            "label": "页面右下角实际印出的页标；评审用它报页码，不用数组下标",
+            "metrics": "每个醒目数字一条：value + unit（数的量）、label（数的是什么）、"
+                       "scope（总体/分母与时间范围）、source",
+            "blocks": "浏览器实测的文字块位置（0–1 归一化坐标，含 parent 与字号）；"
+                      "Folovo 测量运行时会写入 window.__deckLayout",
+            "measured_by": "delivery measure / 浏览器打开 deck.html 读取 data-deck-layout",
+            "failure_modes": {
+                "label": "人和机器各说一套页码，返工先花在对页上",
+                "blocks": "两块文字叠在左下角，整页并集仍然看着正常",
+                "metrics": "「5,000 万次」「98%」没有说清数的是什么",
+            },
+        },
         "visual_qa_contract": visual_qa_contract(home),
         "pending": pending,
         "status": "pending_author" if pending else "ready_for_host",

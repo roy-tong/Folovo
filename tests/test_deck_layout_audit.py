@@ -310,3 +310,93 @@ class NarrativeContractTest(unittest.TestCase):
                                          slides=[{"title": "问题", "html": "<p>问题</p>"}])
         self.assertEqual("investor", doc["narrative"]["kind"])
         self.assertEqual([1], doc["narrative"]["beats"][0]["pages"])
+
+
+class PageContractTest(unittest.TestCase):
+    """页标、文字块、数字口径从测量一路带进审查文档，不在中途丢掉。"""
+
+    def test_measured_label_and_blocks_survive_into_the_review(self):
+        response = {"deck": {"canvas": {"width": 1600, "height": 900},
+                             "type_scale": {"body": 20, "title": 44},
+                             "measurements": [{
+                                 "index": 1, "label": "07", "top": 0.1, "bottom": 0.9,
+                                 "left": 0.05, "right": 0.95, "body_font_px": 20,
+                                 "overflow": False,
+                                 "blocks": [
+                                     {"role": "text", "text": "左侧正文", "font": 20,
+                                      "rect": {"x": 0.05, "y": 0.60, "w": 0.40, "h": 0.12}},
+                                     {"role": "text", "text": "叠上来的说明", "font": 20,
+                                      "rect": {"x": 0.05, "y": 0.64, "w": 0.40, "h": 0.10}},
+                                 ]}]}}
+        doc = deck.build_review_document(
+            {"id": "p-D1", "title": "t"}, response=response,
+            slides=[{"title": "页", "html": "<p>页</p>", "role": "argument",
+                     "claim": "这一页的判断", "notes": "讲这一页"}])
+        page = doc["pages"][0]
+        self.assertEqual("07", page["label"])
+        self.assertEqual(2, len(page["blocks"]))
+        result = deck.run_deck_review(doc)
+        collision = [row for row in result["findings"] if row["code"] == "text_collision"]
+        self.assertTrue(collision, result["findings"])
+        self.assertEqual("07", collision[0]["page_label"])
+
+    def test_brief_page_metrics_come_from_the_fact_ledger(self):
+        brief = {"id": "p-D1", "title": "t", "slides": [
+            {"component": "evidence.fact-grid", "notes": "讲",
+             "data": {"eyebrow": "论证 01 / ARGUMENT", "title": "节",
+                      "facts": [{"claim": "Agent 调用 5000 万次",
+                                 "metric": "Agent 发起的调用", "value": 5000,
+                                 "unit": "万次", "scope": "Upwork MCP，2026 年累计",
+                                 "source": "Upwork 财报"}]}},
+        ]}
+        doc = deck.build_review_document(brief)
+        metric = doc["pages"][0]["metrics"][0]
+        self.assertEqual("5000", metric["value"])
+        self.assertEqual("Agent 发起的调用", metric["label"])
+        self.assertEqual("Upwork MCP，2026 年累计", metric["scope"])
+
+    def test_shell_emits_page_label_and_text_blocks(self):
+        html = deck._creative_shell("标题", "", [{"title": "一", "html": "<p>一</p>"}],
+                                    {"width": 1600, "height": 900})
+        self.assertIn("data-page-label", html)
+        self.assertIn("textBlocks", html)
+        self.assertIn("chromeBlocks", html)
+        self.assertIn("blocks:pageBlocks", html)
+
+
+class AuditWaiverTest(unittest.TestCase):
+    """放行要逐条点名：同一条 error 有稳定 ID，豁免必须写理由。"""
+
+    def doc(self):
+        return {"schema": "ovo.deck-review/1",
+                "canvas": {"width": 1600, "height": 900},
+                "pages": [{"index": 1, "role": "argument", "component": "custom",
+                           "title": "7 个产品资产", "items": 3, "text_chars": 180,
+                           "notes": "讲资产"}]}
+
+    def test_an_unrelated_waiver_does_not_clear_the_error(self):
+        with self.assertRaisesRegex(ValueError, "audit_waivers"):
+            deck.enforce_deck_review(self.doc(), {
+                "audit_waivers": [{"id": "different@deck#00000000", "reason": "别的页"}]})
+
+    def test_waiving_each_error_records_the_reason(self):
+        findings = deck.run_deck_review(self.doc())["findings"]
+        errors = [row for row in findings if row["severity"] == "error"]
+        self.assertTrue(errors)
+        reviewed = deck.enforce_deck_review(self.doc(), {
+            "audit_waivers": [{"id": row["id"], "reason": "下一版拆成两页"} for row in errors]})
+        self.assertEqual(0, reviewed["discharge"]["counts"]["outstanding"])
+        self.assertEqual("all_waived", reviewed["waiver_mode"])
+        self.assertEqual("下一版拆成两页", reviewed["discharge"]["waived"][0]["reason"])
+
+
+class SlotBudgetTest(unittest.TestCase):
+    def test_a_long_title_is_reported_as_over_budget(self):
+        brief = {"slides": [{
+            "component": "brand.hero-statement", "notes": "讲",
+            "data": {"statement": "把" + "复杂交付" * 8 + "写成一句标题"},
+        }]}
+        issues = audit_brief(brief)["issues"]
+        self.assertTrue([row for row in issues
+                         if row["kind"] == "slot_over_budget" and row["slot"] == "title"],
+                        issues)

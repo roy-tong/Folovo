@@ -293,6 +293,18 @@ def _review_variant(
     if skeleton and verdict == "FAIL":
         verdict = "PASS_WITH_GAP"
     issues: List[Dict[str, str]] = []
+    table_result = {}
+    tables_mod = knowledge.shared_tables()
+    if tables_mod is not None:
+        try:
+            table_result = tables_mod.review_markdown(markdown)
+        except Exception as exc:  # noqa: BLE001 - 共享层异常不能变成「已通过」
+            table_result = {"findings": [], "error": "%s: %s" % (type(exc).__name__, exc)}
+        for item in table_result.get("findings") or []:
+            issues.append({"level": "warn",
+                           "message": "组织表：%s（L%s）" % (item.get("detail"), item.get("line"))})
+    if table_result.get("findings") and verdict == "PASS":
+        verdict = "PASS_WITH_GAP"
     if checks["missing"]:
         issues.append({"level": "fail", "message": f"悬空引用：{', '.join(checks['missing'])}"})
     if checks["number_issues"]:
@@ -397,6 +409,16 @@ def _review_canonical(
             platform_ok = False
 
     issues: List[Dict[str, str]] = []
+    table_result: Dict[str, Any] = {}
+    tables_mod = knowledge.shared_tables()
+    if tables_mod is not None:
+        try:
+            table_result = tables_mod.review_markdown(markdown)
+        except Exception as exc:  # noqa: BLE001 - 共享层异常不能变成「已通过」
+            table_result = {"findings": [], "error": "%s: %s" % (type(exc).__name__, exc)}
+        for item in table_result.get("findings") or []:
+            issues.append({"level": "warn",
+                           "message": "组织表：%s（L%s）" % (item.get("detail"), item.get("line"))})
     if checks["missing"]:
         issues.append({"level": "fail", "message": f"悬空引用：{', '.join(checks['missing'])}"})
     if checks["unsupported"]:
@@ -440,6 +462,7 @@ def _review_canonical(
         or checks["year_issues"]
         or official_mismatches
         or checks["risk_flags"]
+        or bool(table_result.get("findings"))
     )
     verdict = "FAIL" if fail else ("PASS_WITH_GAP" if warn else "PASS")
     review = {
@@ -464,6 +487,11 @@ def _review_canonical(
             "risk_flags": checks["risk_flags"],
             "platforms": platform_results,
             "variants": variant_reviews,
+            "tables": {
+                "tables_reviewed": table_result.get("tables_reviewed", 0),
+                "warnings": len(table_result.get("findings") or []),
+                **({"error": table_result["error"]} if table_result.get("error") else {}),
+            },
         },
         "issues": issues,
         "unsupported_examples": checks["unsupported"][:5],

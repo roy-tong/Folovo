@@ -149,9 +149,10 @@ def _approved_platform_variant(project_id: str, draft: Dict[str, Any],
     return None
 
 
-def renderer_identity(record: Dict[str, Any]) -> Dict[str, str]:
+def renderer_identity(record: Dict[str, Any],
+                      executable: Optional[Dict[str, Any]] = None) -> Dict[str, str]:
     identity = knowledge.voice_identity(record)
-    executable = (identity.get("executables") or [{}])[0]
+    executable = executable or (identity.get("executables") or [{}])[0]
     return {
         "name": "document_renderer",
         "home": identity["home"],
@@ -241,6 +242,12 @@ def _rows_from_facts(project_id: str, preferred: set, limit: int = 4,
                 "status": status,
             }
         )
+        for key, limit in (("metric", 40), ("value", 24), ("unit", 12),
+                           ("scope", 80), ("entity", 60)):
+            value = fact.get(key)
+            if value in (None, ""):
+                continue
+            rows[-1][key] = value if not isinstance(value, str) else clean_text(value, limit)
         if len(rows) >= limit:
             break
     return rows
@@ -248,6 +255,27 @@ def _rows_from_facts(project_id: str, preferred: set, limit: int = 4,
 
 def _fact_rows(project_id: str, topic: Dict[str, Any], outline: Dict[str, Any], limit: int = 4) -> List[Dict[str, Any]]:
     return _rows_from_facts(project_id, _preferred_ids(topic, outline), limit)
+
+
+def _metrics_from_rows(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Facts that carry a value also carry what the number measures.
+
+    A deck page may only show a prominent number when the ledger can say what
+    it counts, over which population/period, and where it came from; otherwise
+    the reader is left asking "5,000万次 of what?".
+    """
+    metrics: List[Dict[str, Any]] = []
+    for row in rows:
+        if not isinstance(row, dict) or row.get("value") in (None, ""):
+            continue
+        metrics.append({
+            "value": str(row.get("value")),
+            "unit": str(row.get("unit") or ""),
+            "label": clean_text(row.get("metric") or row.get("claim") or "", 40),
+            "scope": clean_text(row.get("scope") or row.get("entity") or "", 80),
+            "source": clean_text(row.get("source") or "", 120),
+        })
+    return metrics
 
 
 def _gap_text(project: Dict[str, Any], coverage: Dict[str, Any]) -> str:
@@ -643,6 +671,36 @@ def _appendix_page(project_id: str, topic: Dict[str, Any], outline: Dict[str, An
     }
 
 
+#: 逐槽文字预算：先算再排，避免把 90 字的段落塞进 40 字的槽位。
+#: 单位是去除空白后的字符数；超了先删内容，不要靠缩字号。
+SLOT_BUDGET = {"title": 24, "lede": 60, "claim": 40, "desc": 40, "notes": 160}
+
+
+def _slot_texts(slide: Dict[str, Any]) -> List[tuple]:
+    data = slide.get("data") or {}
+    rows: List[tuple] = []
+    for key in ("title", "statement"):
+        value = data.get(key)
+        if isinstance(value, str) and value.strip():
+            rows.append(("title", value))
+    for key in ("lede", "subtitle"):
+        value = data.get(key)
+        if isinstance(value, str) and value.strip():
+            rows.append(("lede", value))
+    for key in ("facts", "items", "steps", "milestones", "proof_points"):
+        for row in data.get(key) or []:
+            if not isinstance(row, dict):
+                continue
+            for field in ("claim", "desc", "label", "name", "text"):
+                value = row.get(field)
+                if isinstance(value, str) and value.strip():
+                    rows.append(("desc" if field != "claim" else "claim", value))
+    notes = slide.get("notes")
+    if isinstance(notes, str) and notes.strip():
+        rows.append(("notes", notes))
+    return rows
+
+
 def audit_brief(brief: Dict[str, Any]) -> Dict[str, Any]:
     """Check a deck brief for density and layout variety before rendering.
 
@@ -686,6 +744,15 @@ def audit_brief(brief: Dict[str, Any]) -> Dict[str, Any]:
         if not str(slide.get("notes") or "").strip():
             issues.append({"slide": index, "kind": "missing-notes", "component": component,
                            "title": title, "detail": "缺少演讲备注，现场容易照读页面"})
+        for slot, text in _slot_texts(slide):
+            length = len(re.sub(r"\s", "", text))
+            budget = SLOT_BUDGET.get(slot, 60)
+            if length > budget:
+                issues.append({"slide": index, "kind": "slot_over_budget",
+                               "component": component, "title": title, "slot": slot,
+                               "chars": length, "budget": budget,
+                               "detail": "%s 槽位 %d 字，超过 %d 字预算；先删内容或拆页，不要缩字号"
+                                         % (slot, length, budget)})
         if component and component == previous:
             run += 1
         else:
@@ -816,7 +883,8 @@ def build_review_document(brief: Dict[str, Any], response: Optional[Dict[str, An
                 "text": visible[:400],
             }
             for key in ("section", "theme", "claim", "notes", "min_font_px",
-                        "title_font_px", "items", "claim_items", "covers", "geometry", "visual"):
+                        "title_font_px", "items", "claim_items", "covers", "geometry",
+                        "visual", "label", "metrics", "blocks"):
                 if slide.get(key) not in (None, "", [], {}):
                     page[key] = slide[key]
             if slide.get("boundary") is True:
@@ -831,6 +899,7 @@ def build_review_document(brief: Dict[str, Any], response: Optional[Dict[str, An
             component = str(slide.get("component") or "")
             page = {
                 "index": index,
+                "label": str(index),
                 "title": _brief_slide_title(slide),
                 "component": component,
                 "role": _brief_role(index, len(brief_slides), component, eyebrow),
@@ -843,6 +912,14 @@ def build_review_document(brief: Dict[str, Any], response: Optional[Dict[str, An
                 page["claim"] = claim
             if eyebrow:
                 page["section"] = eyebrow
+            fact_rows = [row for row in data.get("facts") or [] if isinstance(row, dict)]
+            covers = [str(row.get("id")) for row in fact_rows
+                      if str(row.get("id") or "") not in ("", "—")]
+            if covers:
+                page["covers"] = list(dict.fromkeys(covers))[:12]
+            metrics = _metrics_from_rows(fact_rows)
+            if metrics:
+                page["metrics"] = metrics
             if "证据边界" in eyebrow or "证据边界" in page["title"]:
                 page["boundary"] = True
                 page["role"] = "appendix"
@@ -902,6 +979,13 @@ def _apply_measurements(pages: List[Dict[str, Any]], measurements: Any) -> None:
             page["items"] = items
         if row.get("overflow") is True:
             page["overflow"] = True
+        label = row.get("label")
+        if isinstance(label, str) and label.strip():
+            page["label"] = label.strip()[:12]
+        blocks = row.get("blocks")
+        if isinstance(blocks, list):
+            page["blocks"] = [block for block in blocks
+                              if isinstance(block, dict) and isinstance(block.get("rect"), dict)][:60]
         for key in ("footer_top", "card_gap", "empty_blocks", "broken_media"):
             if row.get(key) is not None:
                 page[key] = row[key]
@@ -944,21 +1028,37 @@ def enforce_deck_review(review_doc: Dict[str, Any],
                         response: Dict[str, Any]) -> Dict[str, Any]:
     """Review a host submission and refuse mechanically provable defects.
 
-    A host may still ship a deck with an acknowledged defect; the reason is
-    recorded rather than silently dropped. The shared layer being absent is
-    not a defect — it returns UNCHECKED and does not block.
+    A host may still ship a deck with an acknowledged defect, but each error
+    must be named: ``audit_waivers`` is a list of ``{id, reason}`` matching the
+    finding ids in the review. A blanket ``audit_acknowledgement`` string is
+    still accepted for compatibility and recorded as such, never as a pass.
+    The shared layer being absent is not a defect — it returns UNCHECKED and
+    does not block.
     """
     review = run_deck_review(review_doc)
     acknowledgement = clean_text(response.get("audit_acknowledgement") or "", 240)
-    if review.get("verdict") == "FAIL" and not acknowledgement:
-        errors = [item for item in review.get("findings") or []
-                  if item.get("severity") == "error"][:4]
-        raise ValueError(
-            "deck 未通过版式与对账检查：%s；修好后重提；确需放行时在 "
-            "response.audit_acknowledgement 写明理由"
-            % "；".join("p%s %s" % (item.get("page") or "-", item["detail"])
-                       for item in errors))
+    waivers = [row for row in response.get("audit_waivers") or []
+               if isinstance(row, dict)]
+    discharge = None
+    if review.get("verdict") == "FAIL":
+        discharge = knowledge.shared_deck().discharge(
+            review.get("findings") or [], waivers) if knowledge.shared_deck() else None
+        outstanding = (discharge or {}).get("outstanding") or []
+        if outstanding and not acknowledgement:
+            raise ValueError(
+                "deck 未通过版式与对账检查：%s；修好后重提；确需放行时逐条在 "
+                "response.audit_waivers 写 {id, reason}，或整体在 "
+                "audit_acknowledgement 写明理由"
+                % "；".join("p%s %s [%s]" % (item.get("page_label") or item.get("page") or "-",
+                                              item.get("detail"), item.get("id"))
+                           for item in outstanding[:4]))
+        if acknowledgement:
+            review["waiver_mode"] = "blanket"
+        elif not outstanding:
+            review["waiver_mode"] = "all_waived"
     review["acknowledgement"] = acknowledgement
+    if discharge is not None:
+        review["discharge"] = discharge
     return review
 
 
@@ -1044,31 +1144,39 @@ def _creative_text(slides: List[Dict[str, Any]]) -> str:
 
 
 def _creative_shell(title: str, css: str, slides: List[Dict[str, Any]],
-                    canvas: Dict[str, Any]) -> str:
+                    canvas: Dict[str, Any], theme: str = "executive-editorial",
+                    themes_css: str = "") -> str:
     """A fixed 16:9 stage: centered, scaled to fit, one page at a time.
 
     The previous shell used ``min-height:100vh`` per slide, so page geometry
     depended on the viewport and any absolutely positioned content drifted.
     This one owns the stage: the canvas never reflows, and the host's page
     markup sits inside a bounded box.
+
+    When My Voice is installed, ``themes_css`` carries its named theme tokens;
+    otherwise the CSS falls back to neutral dark values. The shell is a host
+    fallback, not a second design system.
     """
     from html import escape
 
     width = int(canvas.get("width") or 1600)
     height = int(canvas.get("height") or 900)
+    theme = str(theme or "executive-editorial")
     sections = "\n".join(
-        '<section class="slide" data-index="%d"%s aria-label="%s">%s</section>'
+        '<section class="slide" data-index="%d" data-page-label="%s"%s aria-label="%s">%s</section>'
         % (index,
-           ' data-theme="%s"' % escape(str(slide.get("theme") or "dark")) if slide.get("theme") else "",
+           escape(str(slide.get("label") or index), quote=True),
+           ' data-theme="%s"' % escape(str(slide.get("theme") or theme)) if slide.get("theme") else "",
            escape(str(slide.get("title") or "Slide %d" % index), quote=True),
            slide["html"])
         for index, slide in enumerate(slides, start=1))
-    shell = """<!doctype html><html lang="zh"><head><meta charset="utf-8">
+    shell = """<!doctype html><html lang="zh" data-theme="@@THEME@@"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>@@TITLE@@</title>
 <style>
-html,body{margin:0;height:100%;background:#0d0f0e;color:#f5f3ec;font-family:system-ui,-apple-system,"PingFang SC",sans-serif;overflow:hidden}
-.deck-stage{position:absolute;left:50%;top:50%;width:@@WIDTH@@px;height:@@HEIGHT@@px;transform:translate(-50%,-50%) scale(var(--deck-zoom,1));transform-origin:center center;background:#0d0f0e;overflow:hidden}
-.slide{position:absolute;inset:0;box-sizing:border-box;overflow:hidden;padding:64px 72px;display:none;background:#0d0f0e;color:#f5f3ec}
+@@THEMES_CSS@@
+html,body{margin:0;height:100%;background:#0d0f0e;color:var(--ink,#f5f3ec);font-family:system-ui,-apple-system,"PingFang SC",sans-serif;overflow:hidden}
+.deck-stage{position:absolute;left:50%;top:50%;width:@@WIDTH@@px;height:@@HEIGHT@@px;transform:translate(-50%,-50%) scale(var(--deck-zoom,1));transform-origin:center center;background:var(--bg,#0d0f0e);overflow:hidden}
+.slide{position:absolute;inset:0;box-sizing:border-box;overflow:hidden;padding:64px 72px;display:none;background:var(--bg,#0d0f0e);color:var(--ink,#f5f3ec)}
 .slide[data-active="true"]{display:block}
 .slide[data-theme="light"]{background:#f4f2eb;color:#191e1b}
 .slide[data-theme="dark"]{background:#0d0f0e;color:#f5f3ec}
@@ -1229,6 +1337,71 @@ html,body{margin:0;height:100%;background:#0d0f0e;color:#f5f3ec;font-family:syst
     }
     return best>=2?best:null;
   }
+  function pageLabel(slide,index){
+    var declared=(slide.getAttribute('data-page-label')||'').replace(/\\s+/g,' ').trim();
+    if(declared){return declared.slice(0,12);}
+    return String(index+1);
+  }
+  function blockRole(element){
+    if(element.closest('.chrome-bottom,footer,.footer')){return 'footer';}
+    if(element.closest('.chrome-top')){return 'chrome';}
+    if(element.closest('.deck-counter,.grid-bg')){return 'decoration';}
+    return 'text';
+  }
+  // 读者报的是「左下角两块字压住了」；只有把文字块的位置量出来，
+  // 审查器才能算重叠，而不是只看整页并集是否出画布。
+  function chromeBlocks(slide,box,width,height){
+    var out=[], seen=[];
+    var groups=[['.chrome-bottom,footer,.footer','footer'],['.chrome-top','chrome']];
+    for(var g=0;g<groups.length;g++){
+      var nodes=slide.querySelectorAll(groups[g][0]);
+      for(var i=0;i<nodes.length;i++){
+        var node=nodes[i];
+        if(seen.indexOf(node)>=0){continue;}
+        seen.push(node);
+        var text=(node.textContent||'').replace(/\\s+/g,' ').trim();
+        if(!text){continue;}
+        var rect=node.getBoundingClientRect();
+        if(rect.width*rect.height<=0){continue;}
+        out.push({role:groups[g][1],text:text.slice(0,40),font:null,parent:-1,
+          rect:{x:+((rect.left-box.left)/width).toFixed(4),
+                y:+((rect.top-box.top)/height).toFixed(4),
+                w:+(rect.width/width).toFixed(4),
+                h:+(rect.height/height).toFixed(4)}});
+      }
+    }
+    return out;
+  }
+  function textBlocks(slide,box,width,height){
+    var rows=contentRows(slide,box), elements=[], blocks=[];
+    for(var i=0;i<rows.length;i++){elements.push(rows[i].element);}
+    for(var i=0;i<rows.length&&blocks.length<60;i++){
+      var row=rows[i];
+      if(!row.hasText){continue;}
+      var display=window.getComputedStyle(row.element).display;
+      if(display==='inline'||display==='contents'){continue;}
+      var role=blockRole(row.element);
+      if(role==='decoration'){continue;}
+      var parent=-1;
+      for(var node=row.element.parentElement;node;node=node.parentElement){
+        var at=elements.indexOf(node);
+        if(at>=0){parent=at;break;}
+      }
+      blocks.push({
+        role:role,
+        text:(row.element.textContent||'').replace(/\\s+/g,' ').trim().slice(0,40),
+        font:row.font||null,
+        parent:parent,
+        rect:{
+          x:+((row.rect.left-box.left)/width).toFixed(4),
+          y:+((row.rect.top-box.top)/height).toFixed(4),
+          w:+(row.rect.width/width).toFixed(4),
+          h:+(row.rect.height/height).toFixed(4)
+        }
+      });
+    }
+    return blocks.concat(chromeBlocks(slide,box,width,height));
+  }
   function measure(){
     var layout=[];
     slides.forEach(function(slide,index){
@@ -1256,9 +1429,12 @@ html,body{margin:0;height:100%;background:#0d0f0e;color:#f5f3ec;font-family:syst
         if(image.complete&&image.naturalWidth===0){broken+=1;}
       });
       var overflowed=slide.scrollHeight>slide.clientHeight+2;
+      // 文字块必须在页面还可见时量；display 恢复成 none 后再量，全部是 0。
+      var pageBlocks=textBlocks(slide,box,width,height);
       slide.style.display=previous;
       layout.push({
         index:index+1,
+        label:pageLabel(slide,index),
         theme:slideTheme(slide),
         items:countItems(slide),
         top:frame?+(frame.top/height).toFixed(3):null,
@@ -1273,7 +1449,8 @@ html,body{margin:0;height:100%;background:#0d0f0e;color:#f5f3ec;font-family:syst
         bottom_chars:bottomRows.reduce(function(sum,row){return sum+row.chars;},0),
         card_gap:cards.gap,
         empty_blocks:cards.empty,
-        broken_media:broken
+        broken_media:broken,
+        blocks:pageBlocks
       });
     });
     window.__deckLayout=layout;
@@ -1293,6 +1470,7 @@ html,body{margin:0;height:100%;background:#0d0f0e;color:#f5f3ec;font-family:syst
 </body></html>"""
     for token, value in (("@@TITLE@@", escape(title or "Folovo Creative Deck")),
                          ("@@WIDTH@@", str(width)), ("@@HEIGHT@@", str(height)),
+                         ("@@THEME@@", escape(theme)), ("@@THEMES_CSS@@", themes_css),
                          ("@@CSS@@", css), ("@@SLIDES@@", sections),
                          ("@@TOTAL@@", str(len(slides)))):
         shell = shell.replace(token, value)
@@ -1354,7 +1532,13 @@ def _render_creative_with_myvoice(brief: Dict[str, Any], slides: List[Dict[str, 
     staged_manifest = staging / "render-manifest.json"
     staged_brief.write_text(json.dumps(render_brief, ensure_ascii=False, indent=2),
                             encoding="utf-8")
-    executable = str((renderer.get("executables") or [{}])[0].get("path") or "")
+    executables = [row for row in (renderer.get("executables") or []) if isinstance(row, dict)]
+    selected = None
+    if str(render_brief.get("schema") or "") == "my-voice.creative-brief/1":
+        selected = next((row for row in executables
+                         if str(row.get("path") or "").endswith("render_creative.py")), None)
+    selected = selected or (executables[0] if executables else {})
+    executable = str(selected.get("path") or "")
     if not executable:
         shutil.rmtree(staging, ignore_errors=True)
         return {"ok": False, "reason": "renderer_executable_missing"}
@@ -1369,7 +1553,7 @@ def _render_creative_with_myvoice(brief: Dict[str, Any], slides: List[Dict[str, 
         shutil.rmtree(staging, ignore_errors=True)
         raise ValueError("My Voice renderer 失败：%s"
                          % (completed.stderr or completed.stdout or "unknown error")[-800:])
-    error = _executable_change_error(renderer)
+    error = _executable_change_error(renderer, selected)
     if error:
         shutil.rmtree(staging, ignore_errors=True)
         raise ValueError(error)
@@ -1390,6 +1574,9 @@ def _render_creative_with_myvoice(brief: Dict[str, Any], slides: List[Dict[str, 
     html_path = package / "deck.html"
     manifest_path = package / "render-manifest.json"
     shutil.move(str(staged_html), str(html_path))
+    rendered_manifest = dict(rendered_manifest, html=str(html_path.resolve()))
+    staged_manifest.write_text(json.dumps(rendered_manifest, ensure_ascii=False, indent=2),
+                               encoding="utf-8")
     shutil.move(str(staged_manifest), str(manifest_path))
     shutil.rmtree(staging, ignore_errors=True)
     return {
@@ -1397,7 +1584,7 @@ def _render_creative_with_myvoice(brief: Dict[str, Any], slides: List[Dict[str, 
         "html": str(html_path),
         "render_manifest": str(manifest_path),
         "rendered_manifest": rendered_manifest,
-        "renderer_identity": renderer_identity(renderer),
+        "renderer_identity": renderer_identity(renderer, selected),
         "page_modes": [
             "custom" if not slide.get("component")
             else ("composition" if str(slide.get("mode") or "").strip().lower()
@@ -1486,7 +1673,18 @@ def apply_creative(project_id: str, draft_id: str, response: Dict[str, Any],
         html_path = Path(render_result["html"])
         renderer_name = "my-voice"
     else:
-        html = _creative_shell(str(brief.get("title") or "Folovo Creative Deck"), css, slides, canvas)
+        themes_css = ""
+        home = myvoice_home()
+        if home:
+            try:
+                themes_css = (Path(home) / "assets" / "themes.css").read_text(encoding="utf-8")
+            except OSError:
+                themes_css = ""
+        html = _creative_shell(
+            str(brief.get("title") or "Folovo Creative Deck"), css, slides, canvas,
+            theme=str(brief.get("theme") or "executive-editorial"),
+            themes_css=themes_css,
+        )
         html_path = package / "deck.html"
         html_path.write_text(html, encoding="utf-8")
         renderer_name = "host"
@@ -1585,8 +1783,9 @@ def _validate_render_output(html_path: Path, render_manifest: Path,
     return rendered_manifest, ""
 
 
-def _executable_change_error(renderer: Dict[str, Any]) -> str:
-    expected = (renderer.get("executables") or [{}])[0]
+def _executable_change_error(renderer: Dict[str, Any],
+                             expected: Optional[Dict[str, Any]] = None) -> str:
+    expected = expected or (renderer.get("executables") or [{}])[0]
     try:
         path = Path(str(expected.get("path") or "")).resolve(strict=True)
         digest = "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()
@@ -1689,6 +1888,20 @@ def export_deck(
         "knowledge": platforms.knowledge_source(),
         "layout_audit": layout_audit,
         "deck_review": deck_review,
+        # 每个检查器各报各的：语言/边界 0 错误不等于版式通过。
+        "verification": {
+            "deck_review": {
+                "verdict": deck_review.get("verdict"),
+                "counts": deck_review.get("counts"),
+                "unchecked": deck_review.get("unchecked") or [],
+            },
+            "layout_audit": {
+                "issues": layout_audit.get("count", 0),
+                "kinds": sorted({str(row.get("kind")) for row in layout_audit.get("issues") or []}),
+            },
+            "not_covered": ["事实真实性", "视觉审美", "外部采用"],
+            "note": "这两项只覆盖版式与对账；语言与证据边界另跑 ovo_content language/boundary",
+        },
     }
     if render and (brief.get("creative") or {}).get("status") == "awaiting_host_design":
         # 创意规划先落盘：宿主拿到的是「哪些字段已按证据填好、哪些还得自己写」，
@@ -1796,6 +2009,7 @@ def export_deck(
         "creative": brief.get("creative"),
         "layout_audit": layout_audit,
         "deck_review": deck_review,
+        "verification": result.get("verification"),
         "brief": str(brief_path),
         "notes": str(notes_path),
         "html": result.get("html"),

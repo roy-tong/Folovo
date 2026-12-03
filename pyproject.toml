@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "folovo"
-version = "0.14.1"
+version = "0.15.0"
 description = "Folovo: from signal to folio. Keyword-driven multi-source content and document intelligence with local time series."
 readme = "README.md"
 requires-python = ">=3.9"
@@ -32,3 +32,6 @@ folovo-mcp = "folovo.mcp:main"
 
 [tool.setuptools.packages.find]
 include = ["folovo*"]
+
+[tool.setuptools.package-data]
+folovo = ["design_primitives.json"]
