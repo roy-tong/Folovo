@@ -1,8 +1,5 @@
 # Folovo
 
-> 分类：商业项目｜状态：孵化中｜最后整理：2026-12-02
-> 一句话：内容与文档生产产品（原 Topicovo）；CLI / MCP / Skill 三形态。
-
 <p><b>English</b> | <a href="README.zh-CN.md">简体中文</a></p>
 
 **From signal to folio.**
@@ -34,7 +31,7 @@ Folovo closes that gap by making evidence and human judgement part of the produc
 3. **Propose topics, then an outline.** You get 3–5 evidence-grounded angles with the thesis, the gap and the risk. You pick one. You confirm the outline.
 4. **Draft for the platform.** WeChat, Xiaohongshu, Zhihu, X, blog, newsletter, LinkedIn or video script. Each platform has its own length, structure and paragraph limits; a draft that breaks them fails review instead of shipping.
 5. **Review before publish.** Citation integrity, unsupported claims, number checks against the full source excerpt, source diversity and platform fit. You approve the final draft.
-6. **Turn the approved draft into a deck (optional).** Folovo builds a five-page deck brief from the same evidence ledger and, when My Voice is installed, renders a static HTML deck with a title, argument structure, deliverables, takeaway and one compact evidence-boundary page at the end. The brief keeps evidence IDs and gaps; the export returns two checks: a local `layout_audit` (dense, sparse or repeated pages) and a shared `deck_review` (`ovo.deck-review/1`) that reconciles promised item counts with rendered ones, enforces a type-size floor and a per-page text budget, measures light/dark flip rate, checks the stage is centered inside its safe area, reports per-column type and fill, card mid-gaps, footer overlap and broken media, verifies that declared source anchors and spine sections actually made it onto a page, and rejects a boundary page that appears before the closing pages, appears more than once, or grows past one compact page. The same review accepts a narrative contract (investor ten beats or the product seven-node chain) and flags missing beats, long decks without charts and pages whose body text is still full of AI filler or internal jargon; `python3 -m ovo_content deck diff` lists removed, added and changed pages between revisions. A creative deck submitted without browser measurements is reported as `UNCHECKED`, not `PASS`; the shell exposes per-page measurements on `window.__deckLayout`, and a submission with error-level findings is refused unless the host records an `audit_acknowledgement`. PowerPoint export is not implemented yet. The automatic deck is a **structural draft**: evidence and page order are ready, but visual direction still needs My Voice Creative Direction for external BP, launch or brand material.
+6. **Turn the approved draft into a static HTML deck (optional).** Folovo builds a structured deck brief from the same evidence ledger and validates page density, typography, visual collisions, source traceability and narrative coverage before export. Creative decks require browser-measured layout evidence (`UNCHECKED` is never treated as `PASS`), and PowerPoint (`.pptx`) export is not implemented yet.
 
 ## Scenario entries
 
