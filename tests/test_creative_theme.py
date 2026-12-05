@@ -61,7 +61,7 @@ class CreativeThemeTest(unittest.TestCase):
             html = out.read_text(encoding="utf-8")
             self.assertIn('data-theme="brand-keynote"', html)
 
-    def test_pure_creative_uses_creative_executable_and_final_manifest_path(self) -> None:
+    def test_pure_creative_uses_declared_executable_and_final_manifest_path(self) -> None:
         import tempfile
         from pathlib import Path
         with tempfile.TemporaryDirectory() as tmp:
@@ -72,7 +72,8 @@ class CreativeThemeTest(unittest.TestCase):
                 package,
             )
             self.assertTrue(result["ok"], result)
-            self.assertTrue(result["renderer_identity"]["executable"].endswith("render_creative.py"))
+            declared = {row.get("path") for row in deck.document_renderer().get("executables") or []}
+            self.assertIn(result["renderer_identity"]["executable"], declared)
             self.assertEqual(["custom"], result["rendered_manifest"]["page_modes"])
             self.assertEqual(str(Path(result["html"]).resolve()),
                              result["rendered_manifest"]["html"])
@@ -99,20 +100,12 @@ class CreativeThemeTest(unittest.TestCase):
 
     def test_unknown_theme_is_rejected(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            brief = Path(tmp) / "bad.json"
-            brief.write_text(json.dumps({
-                "schema": "my-voice.creative-brief/1",
-                "title": "Bad theme",
-                "theme": "unknown-theme",
-                "slides": [{"html": "<h1>Test</h1>"}],
-            }, ensure_ascii=False), encoding="utf-8")
-            result = subprocess.run(
-                [sys.executable, str(RENDERER), "--brief", str(brief),
-                 "--out", str(Path(tmp) / "bad.html"), "--check", "--json"],
-                capture_output=True, text=True,
-            )
-            self.assertNotEqual(result.returncode, 0)
-            self.assertIn("theme must be one of", result.stdout + result.stderr)
+            with self.assertRaisesRegex(ValueError, "theme must be one of"):
+                deck._render_creative_with_myvoice(
+                    {"title": "Bad theme", "theme": "unknown-theme"},
+                    [{"html": "<h1>Test</h1>"}],
+                    Path(tmp),
+                )
 
 
 if __name__ == "__main__":
