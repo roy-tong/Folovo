@@ -41,7 +41,9 @@ def _candidate_roots() -> list:
     if env:
         roots.append(Path(env).expanduser())
     for parent in Path(__file__).resolve().parents:
-        for name in ("ovo-lab",):
+        # 族级仓库改名前的目录名也要认：`临时工作区/<agent>/` 里还有改名前建的
+        # 整套 checkout，旧 checkout 里的 Folovo 仍要能取到内容层。
+        for name in ("ovo-lab", "ovo-acceptance"):
             candidate = parent / name
             if (candidate / "ovo_content" / "platforms.py").is_file():
                 roots.append(candidate)

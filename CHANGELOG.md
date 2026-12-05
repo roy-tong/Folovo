@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.15.2 — 2026-12-05
+
+### Fixed
+
+- Shared acceptance and content discovery accepts both `ovo-lab/` and legacy `ovo-acceptance/` checkouts, preferring the current name. Existing old-layout worktrees can still load capability logging and platform knowledge.
+- Product behavior, evidence gates and delivery state are unchanged.
+
+### Verification
+
+- 232 offline tests pass; CLI, MCP and version smoke checks pass.
+- Folovo remains early preview; no delegated-service, L2/L3 or adoption claim is added.
+
 ## 0.15.1 — 2026-12-03
 
 ### Fixed
