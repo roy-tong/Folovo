@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.15.3 — 2026-12-05
+
+### Fixed
+
+- Creative rendering works with the published My Voice `main` as well as newer local checkouts: blank page themes are omitted instead of rejected, and only manifest-declared renderer executables are used.
+- Folovo validates named themes before invoking an external renderer and normalizes creative `page_modes` in the render manifest when the upstream renderer leaves them as `standard`.
+- The full 232-test suite passes with both the local and published-upstream My Voice paths. No evidence, delivery or adoption gate is relaxed.
+
 ## 0.15.2 — 2026-12-05
 
 ### Fixed

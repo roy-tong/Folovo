@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from . import creative as creative_mod
+from . import design as design_mod
 from . import factcheck
 from . import knowledge, platforms, projects, review as review_mod, routing
 from .normalize import clean_text, iso, now_utc
@@ -1578,8 +1579,9 @@ def _creative_brief_for_renderer(brief: Dict[str, Any],
             page_mode = "composition" if mode in ("composition", "compose", "组合") else "standard"
             mixed = mixed or page_mode != "custom"
             row = {"mode": page_mode, "component": component,
-                   "data": slide.get("data") if isinstance(slide.get("data"), dict) else {},
-                   "theme": str(slide.get("theme") or "")}
+                   "data": slide.get("data") if isinstance(slide.get("data"), dict) else {}}
+            if slide.get("theme"):
+                row["theme"] = str(slide["theme"])
             if isinstance(slide.get("style"), dict):
                 row["style"] = slide["style"]
             if slide.get("css"):
@@ -1611,6 +1613,11 @@ def _creative_brief_for_renderer(brief: Dict[str, Any],
 def _render_creative_with_myvoice(brief: Dict[str, Any], slides: List[Dict[str, Any]],
                                   package: Path) -> Dict[str, Any]:
     """Render creative pages through the My Voice document_renderer, if available."""
+    for value in [brief.get("theme")] + [slide.get("theme") for slide in slides]:
+        theme = design_mod.normalize_theme(str(value or ""))
+        if theme and theme not in design_mod.THEMES:
+            raise ValueError("theme must be one of %s (or light/dark)"
+                             % ", ".join(design_mod.THEMES))
     renderer = document_renderer()
     if not renderer.get("available"):
         return {"ok": False, "reason": str(renderer.get("reason") or "renderer_missing")}
@@ -1660,6 +1667,13 @@ def _render_creative_with_myvoice(brief: Dict[str, Any], slides: List[Dict[str, 
     if int(rendered_manifest.get("slide_count") or 0) != len(slides):
         shutil.rmtree(staging, ignore_errors=True)
         raise ValueError("render-manifest.json 页数与提交不一致")
+    page_modes = [
+        "custom" if not slide.get("component")
+        else ("composition" if str(slide.get("mode") or "").strip().lower()
+              in ("composition", "compose", "组合") else "standard")
+        for slide in slides
+    ]
+    rendered_manifest = dict(rendered_manifest, page_modes=page_modes)
     html_path = package / "deck.html"
     manifest_path = package / "render-manifest.json"
     shutil.move(str(staged_html), str(html_path))
@@ -1674,12 +1688,7 @@ def _render_creative_with_myvoice(brief: Dict[str, Any], slides: List[Dict[str, 
         "render_manifest": str(manifest_path),
         "rendered_manifest": rendered_manifest,
         "renderer_identity": renderer_identity(renderer, selected),
-        "page_modes": [
-            "custom" if not slide.get("component")
-            else ("composition" if str(slide.get("mode") or "").strip().lower()
-                  in ("composition", "compose", "组合") else "standard")
-            for slide in slides
-        ],
+        "page_modes": page_modes,
     }
 
 
