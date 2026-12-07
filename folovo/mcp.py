@@ -139,7 +139,7 @@ TOOLS: List[Dict[str, Any]] = [
     {
         "name": "folovo_next",
         "description": "Agent-native control surface: return the single next action, whether it needs user confirmation, question cards or next command. Call after every user action instead of hardcoding the workflow.",
-        "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]},
+        "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "planning": {"type": "object"}}, "required": ["project"]},
     },
     {
         "name": "folovo_intake",
@@ -519,7 +519,7 @@ def _call_tool(name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
         return _tool_result(json.dumps(result, ensure_ascii=False, indent=2))
 
     if name == "folovo_next":
-        return _tool_result(json.dumps(agent.next_step(str(arguments["project"])), ensure_ascii=False, indent=2))
+        return _tool_result(json.dumps(agent.next_step(str(arguments["project"]), arguments.get("planning")), ensure_ascii=False, indent=2))
 
     if name == "folovo_intake":
         project = projects.load_project(str(arguments["project"]))

@@ -722,8 +722,8 @@ def cmd_platforms(_: argparse.Namespace) -> int:
 
 
 def cmd_next(args: argparse.Namespace) -> int:
-    step = agent.next_step(args.project)
-    if args.json:
+    step = agent.next_step(args.project, json.loads(args.planning) if args.planning is not None else None)
+    if args.json or args.planning is not None:
         print(json.dumps(step, ensure_ascii=False, indent=2))
     else:
         print(step.get("message", ""))
@@ -1130,6 +1130,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     next_cmd = sub.add_parser("next", help="Agent-native：返回下一步唯一动作")
     next_cmd.add_argument("project")
+    next_cmd.add_argument("--planning", help="strategy planning JSON; {} requests the current choices")
     next_cmd.add_argument("--json", action="store_true")
     next_cmd.set_defaults(func=cmd_next)
 

@@ -28,6 +28,25 @@ class HostOpenWorkflowTest(unittest.TestCase):
             os.environ["FOLOVO_HOME"] = self.old
         self.tmp.cleanup()
 
+    def test_strategy_wait_is_invalidated_by_draft_and_review_gate_survives(self):
+        def next_mcp(planning):
+            res = mcp._call_tool("folovo_next", {"project": self.pid, "planning": planning})
+            return json.loads(res["content"][0]["text"])
+        packet = next_mcp({})["strategy"]["request"]
+        p = dict(basis=packet["basis"], producer_id="editor", decision="wait", phases=[],
+                 reason="await draft", alternative="request material", revisit_when="draft arrives")
+        self.assertIsNone(next_mcp({"proposal": p})["next_tool"])
+        generate.apply_response(self.pid, "draft", {"markdown": "# Title\n\nRevised copy."})
+        changed = next_mcp({})
+        self.assertEqual("awaiting_host", changed["strategy"]["status"])
+        self.assertEqual("folovo_review", changed["workflow_gate"]["next_tool"])
+        p.update(basis=changed["strategy"]["request"]["basis"], decision="plan",
+                 phases=[dict(scope="draft", start_when="now", choices=["folovo_review"],
+                              rationale="check citations", observe="review findings", stop_if="version changes")])
+        accepted = next_mcp({"proposal": p})
+        self.assertEqual("folovo_review", accepted["next_tool"])
+        self.assertEqual(["folovo_review"], accepted["strategy"]["current_choices"])
+
     def test_host_draft_goes_directly_to_review_without_research_topics_or_outline(self):
         result = generate.apply_response(self.pid, "draft", {
             "markdown": "# 原有标题\n\n这是宿主根据现有文章完成的润色稿，不新增事实。",
