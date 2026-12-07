@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.16.1 — 2026-12-07
+
+### Fixed
+
+- Compress the Folovo Skill back under the family 300-line budget after adding the collaboration-mode section. The mode and watch behavior is unchanged; only the prose is tighter.
+
+### Verification
+
+- Skill budget, schema registration and the capability declarations pass. No runtime behavior or claim changes in this patch.
+
 ## 0.16.0 — 2026-12-07
 
 ### Added

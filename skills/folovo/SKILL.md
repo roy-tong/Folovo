@@ -14,22 +14,11 @@ Folovo 是 OVO Lab 产品线的内容生产产品，**用户在自己的 Agent �
 
 ## 先调用 next
 
-需要组合或插入任务时，用 `folovo next <project> --planning '{}'` 或 `folovo_next(project, planning={})` 获取候选与提案格式，核对当前材料后再提交决定。已选宿主任务见 `recommended_actions`，既有确认要求见 `workflow_gate`。
-
-每完成一步，先调用 `./scripts/folovo next <project> --json`（MCP `folovo_next`），按返回的 `next_tool` / `next_command` 继续。**不要硬编码流程。**
+需要组合或插入任务时，用 `folovo next <project> --planning '{}'` 或 `folovo_next(project, planning={})` 获取候选与提案格式，核对材料后提交决定；已选任务见 `recommended_actions`，既有确认要求见 `workflow_gate`。每完成一步，先调用 `./scripts/folovo next <project> --json`（MCP `folovo_next`），按 `next_tool` / `next_command` 继续，**不要硬编码流程**。
 
 ## 协作模式
 
-默认 `copilot`。需要宿主代确认选题和大纲时：
-
-```bash
-./scripts/folovo mode <project> delegated
-./scripts/folovo watch create <project> --interval-hours 24 --by <name>
-./scripts/folovo watch status
-./scripts/folovo watch run
-```
-
-MCP 用 `folovo_mode` 和 `folovo_watch`，行为与 CLI 相同。模式只改变谁确认中间产物；证据门、平台限制、数字核查和成稿批准在三种模式下完全相同。
+默认 `copilot`。需要宿主代确认选题和大纲时，用 `folovo mode <project> delegated`；`folovo watch create <project> --interval-hours 24 --by <name>` 后，`folovo watch status` / `run` 显式检查到期项目。MCP 用 `folovo_mode` 和 `folovo_watch`。模式只改变谁确认中间产物；证据门、平台限制、数字核查和成稿批准在三种模式下完全相同。
 
 ## 已有材料与宿主委托
 
