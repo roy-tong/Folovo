@@ -1,20 +1,33 @@
 ---
 name: folovo
-description: Folovo 内容生产工作流：从一篇文章、产品、公司、事件、人物、技术、政策或随机文本出发，先由 Agent 引导补齐平台/读者/目标，再扩展研究、建立证据账本、生成选题和大纲；用户确认后按公众号/小红书/知乎/X 等平台写成有引用的成稿。规范场景为 direct-polish（已有文章直接润色）、open-host-collaboration（宿主上下文与语义产物协作）、creative-deck-delivery（已批准稿生成创意静态 HTML，无 PPTX，视觉 QA 待完成）。也保留关键词多信源 sweep、SQLite 时间序列、MCP/CLI（35 个 MCP 工具）和真实盲评入口。触发词：Folovo、直接润色、文章润色、宿主协作、创意 deck、内容生产、选题、大纲、成稿、事件复盘、产品评测、公司观察、平台改写、公众号、小红书、知乎、多信源采集、研究素材、AIHOT 数据。
+description: Folovo 内容生产工作流：从一篇文章、产品、公司、事件、人物、技术、政策或随机文本出发，先由 Agent 引导补齐平台/读者/目标，再扩展研究、建立证据账本、生成选题和大纲；用户确认后按公众号/小红书/知乎/X 等平台写成有引用的成稿。规范场景为 direct-polish（已有文章直接润色）、open-host-collaboration（宿主上下文与语义产物协作）、creative-deck-delivery（已批准稿生成创意静态 HTML，无 PPTX，视觉 QA 待完成）。也保留关键词多信源 sweep、SQLite 时间序列、MCP/CLI（38 个 MCP 工具）和真实盲评入口。触发词：Folovo、直接润色、文章润色、宿主协作、创意 deck、内容生产、选题、大纲、成稿、事件复盘、产品评测、公司观察、平台改写、公众号、小红书、知乎、多信源采集、研究素材、AIHOT 数据。
 ---
 
 # Folovo
 
 Folovo 是 OVO Lab 产品线的内容生产产品，**用户在自己的 Agent 里使用**；Skill/MCP 是主入口，CLI 是调试/headless。，内部引擎叫 **Signal**。它有两种用法：
 
-1. **内容工作流**（主）：开放输入 → Agent 引导 → 研究 → 证据 → 选题 → 大纲 → 用户确认 → 平台成稿。
+1. **内容工作流**（主）：开放输入 → Agent 引导 → 研究 → 证据 → 选题 → 大纲 → 按模式确认 → 平台成稿。
 2. **关键词 sweep**（辅）：给关键词，跑一次多源采集，输出简报和 JSONL，写入 SQLite 时间序列。
 
-**任务驱动，不做定时任务。完整文章有任务卡、选题、大纲、成稿四道人的门；已有原文的直接润色只确认任务与成稿，不制造中间候选。**
+**任务驱动，不做定时任务。任务卡和成稿始终由人批准；选题与大纲由谁确认取决于协作模式：`copilot` 由用户选选题、确认大纲，`delegated` 与 `managed` 由宿主按目标确认这两步。`watch run` 只是显式检查到期项目，不生成内容，也不是后台守护进程。已有原文的直接润色只确认任务与成稿，不制造中间候选。**
 
 ## 先调用 next
 
 每完成一步，先调用 `./scripts/folovo next <project> --json`（MCP `folovo_next`），按返回的 `next_tool` / `next_command` 继续。**不要硬编码流程。**
+
+## 协作模式
+
+默认 `copilot`。需要宿主代确认选题和大纲时：
+
+```bash
+./scripts/folovo mode <project> delegated
+./scripts/folovo watch create <project> --interval-hours 24 --by <name>
+./scripts/folovo watch status
+./scripts/folovo watch run
+```
+
+MCP 用 `folovo_mode` 和 `folovo_watch`，行为与 CLI 相同。模式只改变谁确认中间产物；证据门、平台限制、数字核查和成稿批准在三种模式下完全相同。
 
 ## 已有材料与宿主委托
 

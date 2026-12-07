@@ -28,8 +28,10 @@ The actual evaluation entry is `folovo evaluation prepare` / `folovo_evaluation_
 | Explicit gap acceptance | Available | `accept-gap --note`; gaps remain visible and the acceptance expires when the gap list or evidence snapshot changes |
 | Host-first search plan | Available | Short entity + intent queries; the agent uses its own WebSearch/WebFetch |
 | Official source tagging | Available | `add-sources --kind official`; existing URLs can be reclassified |
-| Topic candidates with human selection | Available | 3–5 evidence-grounded topics; host or fallback generation |
-| Outline with human confirmation | Available | Sections carry key points, evidence IDs and word targets |
+| Topic candidates with mode-dependent confirmation | Available | 3–5 evidence-grounded topics; `copilot` sets `requires_user_confirmation=true`, `delegated` / `managed` let the host confirm from the stated goal |
+| Outline with mode-dependent confirmation | Available | Sections carry key points, evidence IDs and word targets; same mode policy as topics |
+| Collaboration modes (`copilot` / `delegated` / `managed`) | Preview | `folovo mode <project> <mode>`; changes who confirms topic and outline only; evidence, platform, number and final-approval gates unchanged; `tests/test_modes.py` |
+| Due-project watch (`watch create/status/run/pause/resume`) | Preview | Explicit host step; reports due projects and next action, never generates content, installs a daemon or runs in the background; `tests/test_watch.py` |
 | Canonical draft plus platform variants | Preview | WeChat, Xiaohongshu, Zhihu, X, blog, newsletter, LinkedIn, video |
 | Platform hard limits | Available | Length and paragraph limits fail review; Xiaohongshu variants are capped |
 | Quality gate (citations, unsupported claims, numbers, diversity, platform) | Preview | Approval binds to the reviewed content hash; every platform variant gets its own fact check; numbers compare value and unit; business-language audit blocks internal artefact names and warns on AI filler, translationese and slogans; 21 unit tests; organisation tables use the shared `ovo.table-review/1` role and source columns |
@@ -48,7 +50,7 @@ The actual evaluation entry is `folovo evaluation prepare` / `folovo_evaluation_
 | Surface | State | Notes |
 | --- | --- | --- |
 | CLI | Available | Most mileage; `next` is the control surface |
-| MCP (stdio, zero dependencies) | Preview | 35 tools; schema and gate parity checked |
+| MCP (stdio, zero dependencies) | Preview | 38 tools; schema and gate parity checked |
 | Skill | Preview | `skills/folovo/SKILL.md`; same package behavior |
 
 ## Sources
