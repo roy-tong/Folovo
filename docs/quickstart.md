@@ -131,3 +131,9 @@ Folovo can generate topics, outlines and drafts in two ways:
 - **API mode.** Set `FOLOVO_MODEL_BASE_URL`, `FOLOVO_MODEL_API_KEY` and `FOLOVO_MODEL_NAME`; Folovo calls an OpenAI-compatible endpoint.
 
 Host mode is the default recommendation because the agent already has a model, search and user context.
+
+## Adaptive strategy decisions
+
+Use `recommended_actions` to perform the host work when `next_tool` is empty and the strategy is plan. Re-open `next` after the work. `workflow_gate` identifies the existing user decision or product gate. Newly received material, draft edits and review results can change the choice.
+
+Request choices using an empty planning object. Pass the same window, slots, conflicts and observations when submitting the proposal. Windows use timezone-aware `start` and `end`. `slots` maps choice IDs to narrower windows. `observations.for_decision` links feedback to a saved combination. Compare alternatives and return `proposal` with the request’s `basis`, `producer_id`, `decision` (plan, wait, stop), `reason`, `alternative`, `revisit_when` and `phases`. A phase supplies `scope`, `start_when`, `choices`, `rationale`, `observe`, `stop_if`. Only the first starts `now`. Wait/stop use an empty phase list. A wait may include `wake_at`; check again sooner if facts change.

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List
 
-from . import delivery, intake, projects, research
+from . import adaptive_strategy, delivery, intake, projects, research
 from .projects import load_project, read_json, read_jsonl
 from .review import content_sha256
 
@@ -379,7 +379,7 @@ def _next_step(project_id: str) -> Dict[str, Any]:
     return _draft_next_step(project_id, draft)
 
 
-def next_step(project_id: str) -> Dict[str, Any]:
+def next_step(project_id: str, planning=None) -> Dict[str, Any]:
     """Return the standard next action plus host-facing open actions.
 
     `next_tool` / `next_command` remain the Guided Workflow contract.
@@ -395,6 +395,50 @@ def next_step(project_id: str) -> Dict[str, Any]:
     step.setdefault("required_user_decisions", open_actions.get("decisions", []))
     step.setdefault("acceptance", open_actions.get("acceptance", []))
     step.setdefault("production_plan", _production_plan(project_id, stage))
+    path = projects.project_dir(project_id) / "strategy.sqlite3"
+    step["strategy_entry"] = {"tool": "folovo_next", "arguments": {"project": project_id, "planning": {}}}
+    if planning is not None or adaptive_strategy.registered(path, project_id):
+        def snapshot():
+            project = load_project(project_id)
+            options = {}
+            for name, policy in _OPEN_ACTIONS.items():
+                for action in policy.get("recommended", []):
+                    options[action["goal"]] = dict(stage=name, eligible=name == stage, type=action["type"])
+                for key in policy.get("optional", []):
+                    options[name + "." + key] = dict(stage=name, eligible=name == stage, type="optional")
+            if step.get("next_tool"):
+                options[step["next_tool"]] = dict(stage=stage, eligible=True, type="workflow",
+                    requires_confirmation=step.get("requires_user_confirmation"), goal=step["message"])
+            for topic in read_json(project_id, "topics.json", []):
+                if topic.get("id") and projects.is_current_dependency(project, topic):
+                    options["compare:" + str(topic["id"])] = dict(stage="select_topic", eligible=stage == "select_topic",
+                        type="compare_topic", goal=topic.get("title"), requires_confirmation=True)
+            sources = read_jsonl(project_id, "sources.jsonl")
+            for row in sources:
+                ref = row.get("source_id") or row.get("url")
+                if ref:
+                    options["verify:" + str(ref)] = dict(stage="research", eligible=stage == "research",
+                        type="source_review", goal=row.get("title") or ref)
+            facts = dict(project=project, stage=stage, workflow=step.get("next_tool"),
+                         gate=step.get("gate"), questions=step.get("question_cards"),
+                         dependencies=adaptive_strategy.fingerprint([
+                             sources, read_jsonl(project_id, "items.jsonl"), read_jsonl(project_id, "facts.jsonl"),
+                             read_json(project_id, "topics.json", []), read_json(project_id, "coverage.json", {}),
+                             read_json(project_id, "drafts/D1.json", {}), read_json(project_id, "reviews/R1.json", {})]))
+            return facts, options
+        decision = adaptive_strategy.decide(path, project_id, snapshot, planning)
+        step["strategy"] = decision
+        step["workflow_gate"] = {k: step.get(k) for k in ("next_tool", "next_command", "requires_user_confirmation")}
+        if decision["status"] == "plan":
+            if step.get("next_tool") not in decision["current_choices"]:
+                step.update(next_tool=None, next_command=None, message=decision["plan"]["reason"])
+            step["recommended_actions"] = [dict(decision["request"]["catalog"][k], choice=k)
+                                           for k in decision["current_choices"]]
+        elif decision["request"]["revision"] or decision["plan"]:
+            step["recommended_actions"] = []
+            step["next_tool"] = None
+            step["next_command"] = None
+            step["message"] = (decision["plan"] or {}).get("reason") or "材料或时间窗已变化，请宿主重新选择。"
     return step
 
 

@@ -14,6 +14,8 @@ Folovo 是 OVO Lab 产品线的内容生产产品，**用户在自己的 Agent �
 
 ## 先调用 next
 
+需要组合或插入任务时，用 `folovo next <project> --planning '{}'` 或 `folovo_next(project, planning={})` 获取候选与提案格式，核对当前材料后再提交决定。已选宿主任务见 `recommended_actions`，既有确认要求见 `workflow_gate`。
+
 每完成一步，先调用 `./scripts/folovo next <project> --json`（MCP `folovo_next`），按返回的 `next_tool` / `next_command` 继续。**不要硬编码流程。**
 
 ## 已有材料与宿主委托
