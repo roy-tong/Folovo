@@ -334,13 +334,18 @@ def _next_step(project_id: str) -> Dict[str, Any]:
             step["accepted_note"] = evidence_gate["accepted_note"]
         return step
 
+    from . import modes
+    gate = modes.gate_policy(project.get("mode") or "copilot")
+
     selected = project.get("selected_topic_id")
     if project.get("intent") != "polish" and not selected:
         return {
             "stage": "select_topic",
             "project_id": project_id,
             "next_tool": "folovo_select_topic",
-            "requires_user_confirmation": True,
+            "requires_user_confirmation": gate["topic"],
+            "mode": gate["mode"],
+            "auto_confirm_allowed": not gate["topic"],
             "message": "让用户选一个选题（或修改），确认后再生成大纲。",
             "topic_ids": [topic.get("id") for topic in topics],
             "next_command": f"folovo select-topic {project_id} <topic_id>",
@@ -363,7 +368,9 @@ def _next_step(project_id: str) -> Dict[str, Any]:
             "stage": "confirm_outline",
             "project_id": project_id,
             "next_tool": "folovo_confirm_outline",
-            "requires_user_confirmation": True,
+            "requires_user_confirmation": gate["outline"],
+            "mode": gate["mode"],
+            "auto_confirm_allowed": not gate["outline"],
             "message": "让用户确认/修改大纲；确认后才写稿。",
             "outline_id": outline.get("id", "O1"),
             "next_command": f"folovo confirm-outline {project_id} {outline.get('id', 'O1')}",
