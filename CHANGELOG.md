@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.16.0 — 2026-12-07
+
+### Added
+
+- **Host planning in the content workflow.** `folovo next --planning` and MCP `folovo_next(planning=...)` expose current facts, open actions and a saved decision. The host returns `plan / wait / stop` with a reason, alternative, revisit condition and phases; stale basis, unavailable choices, same-phase conflicts and unknown observations are rejected. A changed source, draft or review invalidates the saved choice and returns the project to `awaiting_host`.
+- **Delegated content modes.** `folovo mode <project> copilot|delegated|managed` changes who confirms the topic and outline only. The task card, final approval, evidence sufficiency, platform limits and number checks remain identical in all three modes.
+- **Explicit due-project watch.** `folovo watch create|status|run|pause|resume` reports due projects and their next action. It does not generate content, install a daemon or run in the background.
+- **Surfaces and profiles.** MCP adds `folovo_mode`, `folovo_watch` and `folovo_profile` (38 tools); CLI, MCP and Skill share the same behavior. `core` / `professional` / `creative` install profiles can be checked with `folovo profile --require`.
+
+### Verification
+
+- The full offline suite passes, including CLI/MCP parity, mode routing, watch state and changed-input invalidation. Folovo remains early preview; no external publication, customer acceptance or delegated-service claim is made by this release.
+
 ## 0.15.3 — 2026-12-05
 
 ### Fixed
