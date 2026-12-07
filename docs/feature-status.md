@@ -1,10 +1,18 @@
 # Feature status
 
-Last updated: 2026-12-05 · Version: 0.15.3
+Last updated: 2026-12-07 · Version: 0.16.0
 
 States: **Available** means exercised end to end and covered by tests. **Preview** means it works but has less mileage or a known gap. **Not yet** means it is designed but not shipped.
 
 Folovo remains in **early preview**. L2/L3 acceptance has not passed and it is not a delegated service. The scenario declarations below are discovery and verification references, not adoption claims.
+
+## Host planning and delegated modes (0.16.0, 2026-12-07)
+
+- `folovo next --planning` / MCP `folovo_next(planning=...)` expose current facts, open actions and a saved decision. The host returns `plan / wait / stop`; stale basis, unavailable choices, same-phase conflicts and unknown observations are rejected. A changed source, draft or review returns the project to `awaiting_host`.
+- `folovo mode` adds `copilot` / `delegated` / `managed`. The mode changes who confirms the topic and outline only; the task card, final approval, evidence, platform and number gates stay unchanged.
+- `folovo watch create|status|run|pause|resume` is an explicit due-project check. It never generates content, installs a daemon or runs in the background.
+- MCP exposes `folovo_mode` and `folovo_watch`; the server now has 38 tools. Install profiles are `core` / `professional` / `creative`, with `folovo profile --require`.
+- **Verification:** the full offline suite passes. No external publication, customer acceptance or delegated-service claim is made by this release.
 
 ## Scenario declarations
 
