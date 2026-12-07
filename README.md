@@ -6,7 +6,7 @@
 
 Folovo is agent-native professional information and content operations. Bring an article, a product, a company, an event, or a half-formed thought. Your agent uses Folovo to find the evidence, propose topics, build an outline, and draft for the platform you actually publish on. The same evidence ledger can become a static HTML deck; reports and PPTX are next.
 
-It is not a generic writing tool or a prompt wrapper that writes faster. It keeps an evidence ledger, stops when the evidence is thin, and asks you to confirm the task, the topic, the outline and the final draft.
+It is not a generic writing tool or a prompt wrapper that writes faster. It keeps an evidence ledger, stops when the evidence is thin, and asks you to confirm the task and the final draft. Topic and outline confirmation follows the collaboration mode you choose.
 
 [OVO Lab unified website](https://roy-tong.github.io/ovo/) · [Folovo product page](https://roy-tong.github.io/ovo/folovo/) · [Quickstart](docs/quickstart.md) · [Feature status](docs/feature-status.md)
 
@@ -28,7 +28,7 @@ Folovo closes that gap by making evidence and human judgement part of the produc
 
 1. **Start from anything.** A URL, a product, a company, an event, a person, a technology, a policy, or free text. Folovo asks at most three questions per turn and explains why each one matters.
 2. **Build an evidence ledger.** It expands the seed through the sources you have configured, then hands the search plan to your agent's own WebSearch/WebFetch. Every claim keeps its source, quote and boundary.
-3. **Propose topics, then an outline.** You get 3–5 evidence-grounded angles with the thesis, the gap and the risk. You pick one. You confirm the outline.
+3. **Propose topics, then an outline.** You get 3–5 evidence-grounded angles with the thesis, the gap and the risk. In `copilot` mode you pick one and confirm the outline; in `delegated` or `managed` mode the host may confirm both from the goal you stated.
 4. **Draft for the platform.** WeChat, Xiaohongshu, Zhihu, X, blog, newsletter, LinkedIn or video script. Each platform has its own length, structure and paragraph limits; a draft that breaks them fails review instead of shipping.
 5. **Review before publish.** Citation integrity, unsupported claims, number checks against the full source excerpt, source diversity and platform fit. You approve the final draft.
 6. **Turn the approved draft into a static HTML deck (optional).** Folovo builds a structured deck brief from the same evidence ledger and validates page density, typography, visual collisions, source traceability and narrative coverage before export. Creative decks require browser-measured layout evidence (`UNCHECKED` is never treated as `PASS`), and PowerPoint (`.pptx`) export is not implemented yet.
@@ -50,7 +50,7 @@ For an actual comparison, use `folovo evaluation prepare` or MCP `folovo_evaluat
 Folovo is deliberately slow at the right moments.
 
 - **Evidence gate.** Before topics, external evidence must reach 4 items and 3 independent sources; company, product and event seeds also need an official source. If the evidence is thin, `next` stops and shows the gaps. You can accept them explicitly with a reason, and they stay visible.
-- **Human gates.** A full article confirms the task card, topic, outline and final draft. Direct polish confirms only the task and final draft instead of inventing intermediate candidates. The agent is instructed never to auto-advance.
+- **Human gates.** The task card and final draft always need explicit approval. Topic and outline confirmation depends on the mode: `copilot` asks you to choose the topic and confirm the outline; `delegated` and `managed` let the host confirm both from the stated goal. Direct polish confirms only the task and final draft instead of inventing intermediate candidates. Evidence sufficiency, platform limits, number checks and final approval do not change with the mode.
 - **Platform hard limits.** Exceeding a platform's length or paragraph limit is a failed review, not a warning.
 
 ## Surfaces
@@ -64,6 +64,25 @@ Folovo ships one behavior on three surfaces. Use whichever your agent supports.
 | CLI | `folovo` | Debugging, headless runs and scripted checks |
 
 The CLI, MCP server and Skill all call the same package. `next` is the control surface: after every user action, call it and follow `next_tool` / `next_command`.
+
+## Collaboration modes
+
+The mode changes who confirms the intermediate artifacts, never what must be true.
+
+| Mode | Topic and outline | Final draft | Use it for |
+| --- | --- | --- | --- |
+| `copilot` (default) | You choose the topic and confirm the outline | You approve | New topics, sensitive claims or work where you want to steer |
+| `delegated` | The host confirms both from the stated goal | You approve | Routine articles where only the final result needs your attention |
+| `managed` | Same as `delegated` | You approve | Recurring content work; `watch run` reports which project is due |
+
+```bash
+folovo mode <project> delegated
+folovo watch create <project> --interval-hours 24 --by <your-name>
+folovo watch status
+folovo watch run
+```
+
+`watch run` is an explicit host step that reports due projects and their next action. It does not generate content, install a daemon or run in the background. Evidence gates, platform limits, number checks and final approval are identical in all three modes.
 
 ## Quickstart
 
@@ -114,7 +133,18 @@ folovo --version
 folovo-mcp
 ```
 
-Optional extras add full-text extraction, fuzzy dedupe, Chinese tokenization and HTML rendering. Without them, the core flow still runs.
+Pick an install profile instead of assembling dependencies by hand:
+
+```bash
+python3 -m pip install -e .                        # Core: content production
+python3 -m pip install -e ".[professional]"        # Core + OVO Lab shared review
+python3 -m pip install -e ".[creative]"            # Professional + HTML rendering
+folovo profile --require professional              # exits non-zero if a piece is missing
+```
+
+`professional` adds `ovo-lab`, which owns the deterministic deck, language and evidence-boundary reviewers. `creative` still needs a local My Voice renderer; set `FOLOVO_MYVOICE_HOME` or install My Voice. The profile command reports what is present, not that a deck passed review.
+
+Optional extras add full-text extraction, fuzzy dedupe and Chinese tokenization. Without them, the core flow still runs.
 
 ## What a run looks like
 
@@ -131,7 +161,7 @@ The same run exposed real defects — a missing evidence gate, sentence-length s
 ## Local-first by design
 
 - Content projects live in `~/.folovo/projects/<id>/`; SQLite history lives in `~/.folovo/`.
-- No scheduler, no daemon, no background watcher. Every run is a task you start.
+- No scheduler, no daemon, no background watcher. Every sweep, watch run and content step is a task you or your host starts; `watch run` only reports which project is due.
 - No telemetry. Account-level feed URLs and API keys stay in local config or environment variables.
 - Empty results are valid. Folovo reports source gaps instead of filling them from memory.
 

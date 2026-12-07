@@ -49,3 +49,27 @@ jobs:
           OVO_LAB_HOME: /tmp/ovo-lab
           PYTHONPATH: /tmp/ovo-lab
         run: python -m unittest discover -s tests -v
+
+  clean-install:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Check out the pinned shared runtime
+        run: git clone --depth 1 --branch v0.8.0 https://github.com/roy-tong/ovo-lab.git /tmp/ovo-lab
+      - name: Build both wheels outside the source trees
+        run: |
+          python -m pip wheel /tmp/ovo-lab -w /tmp/wheels --no-deps
+          python -m pip wheel . -w /tmp/wheels --no-deps
+      - name: Install into a fresh virtual environment
+        run: |
+          python -m venv /tmp/venv
+          /tmp/venv/bin/python -m pip install --disable-pip-version-check \
+            /tmp/wheels/ovo_lab-*.whl /tmp/wheels/folovo-*.whl
+      - name: Declared professional review must work outside the checkout
+        working-directory: /tmp
+        run: |
+          /tmp/venv/bin/folovo profile --require professional --json
+          /tmp/venv/bin/python -c 'from ovo_content import deck; assert callable(deck.review)'

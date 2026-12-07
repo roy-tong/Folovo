@@ -60,8 +60,10 @@ class CapabilityDeclarationTest(unittest.TestCase):
             with self.subTest(surface=path.name, boundary="not delegated"):
                 self.assertTrue("not a delegated service" in text or "不是委托服务" in text)
 
-    def test_mcp_keeps_34_tools_and_distinguishes_deck_renderers(self) -> None:
-        self.assertEqual(35, len(mcp.TOOLS))
+    def test_mcp_keeps_38_tools_and_distinguishes_deck_renderers(self) -> None:
+        self.assertEqual(38, len(mcp.TOOLS))
+        for name in ("folovo_mode", "folovo_watch", "folovo_profile"):
+            self.assertIn(name, {tool["name"] for tool in mcp.TOOLS})
         for scenario_id in SCENARIO_IDS:
             self.assertIn(scenario_id, mcp.SERVER_INSTRUCTIONS)
         for name in ("folovo_evaluation_prepare", "folovo_evaluation_submit", "folovo_evaluation_reveal",

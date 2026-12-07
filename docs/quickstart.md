@@ -20,14 +20,28 @@ cd Folovo
 python3 -m folovo.cli --version
 ```
 
-Optional install:
+Install profile:
 
 ```bash
-python3 -m pip install -e ".[extract,dedupe,zh]"
-folovo --version
+python3 -m pip install -e .                     # Core
+python3 -m pip install -e ".[professional]"     # Core + OVO Lab shared review
+folovo profile --require professional           # exits non-zero when a piece is missing
 ```
 
-Extras are optional. Without them, extraction falls back to the standard library, dedupe uses exact matching, and Chinese tokenization is skipped.
+`professional` adds `ovo-lab` for the deck, language and evidence-boundary reviewers. A creative deck also needs a local My Voice renderer. Extras remain optional. Without them, extraction falls back to the standard library, dedupe uses exact matching, and Chinese tokenization is skipped.
+
+## Collaboration modes
+
+The default is `copilot`. Switch a project when you want the host to confirm the topic and outline from the goal you stated:
+
+```bash
+python3 -m folovo.cli mode <project> delegated
+python3 -m folovo.cli watch create <project> --interval-hours 24 --by <your-name>
+python3 -m folovo.cli watch status
+python3 -m folovo.cli watch run
+```
+
+`watch run` is an explicit check for due projects; it does not generate content or run a daemon. Final approval, evidence sufficiency, platform limits and number checks are unchanged.
 
 ## 2. Create a project
 

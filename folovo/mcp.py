@@ -24,7 +24,7 @@ SERVER_INSTRUCTIONS = (
     "Agent-native control: after every user action call folovo_next and follow its next_tool/next_command; do not hardcode the workflow. Use folovo_context for known task context and folovo_apply for host-produced semantic stages. Existing sufficient material may enter directly at the needed stage; polish skips research/topics/outline. "
     "The full article workflow remains folovo_start -> intake/task confirmation -> research -> topics -> outline -> draft -> review -> approve -> export; folovo_deck is optional. Creative deck input is a host-designed free-form response, not fixed component pages. "
     "Scenario entries: direct-polish uses folovo_start with intent=polish, then folovo_confirm_task, folovo_apply and folovo_next; open-host-collaboration uses folovo_context, folovo_apply and folovo_next; creative-deck-delivery uses folovo_deck with tier=creative and host creative input. Folovo is early preview, L2/L3 acceptance has not passed, and it is not delegated. Creative delivery is static HTML only, with no PPTX and visual QA pending. "
-    "Human gates are mandatory: never auto-select a topic, auto-confirm an outline, or auto-approve a draft. "
+    "Human gates follow the project mode: copilot asks the user to select the topic and confirm the outline; delegated and managed let the host confirm those two steps from the stated goal, while the task card and final draft always require explicit human approval. Never auto-approve a draft. "
     "Evaluation entries: CLI folovo evaluation prepare|submit|reveal|adopt|report; MCP folovo_evaluation_prepare, folovo_evaluation_submit, folovo_evaluation_reveal, folovo_evaluation_adopt and folovo_evaluation_report. Blind evaluation requires an actual independent human reviewer and stays not_run until locked pre-reveal reviews are supplied; the producing agent must never self-certify review or adoption. "
     "Ask at most 3 questions per turn, explain why, offer defaults/examples, and record assumptions. For discovery, prefer host-agent search: call folovo_search_plan, use the host's WebSearch/WebFetch, then folovo_add_sources; a paid search API is only a headless fallback. "
     "Platform variants may change structure/length/tone but never facts, numbers or quotes. "
@@ -140,6 +140,31 @@ TOOLS: List[Dict[str, Any]] = [
         "name": "folovo_next",
         "description": "Agent-native control surface: return the single next action, whether it needs user confirmation, question cards or next command. Call after every user action instead of hardcoding the workflow.",
         "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "planning": {"type": "object"}}, "required": ["project"]},
+    },
+    {
+        "name": "folovo_mode",
+        "description": "Read or set the collaboration mode: copilot, delegated or managed. The mode changes who confirms the topic and outline only; evidence, platform, number and final-approval gates do not change.",
+        "inputSchema": {"type": "object", "properties": {
+            "project": {"type": "string"},
+            "mode": {"type": "string", "enum": ["copilot", "delegated", "managed"]}},
+            "required": ["project"]},
+    },
+    {
+        "name": "folovo_watch",
+        "description": "Create, inspect, run, pause or resume an explicit due-project watch. Run only reports due projects and the next action; it does not generate content or launch a daemon.",
+        "inputSchema": {"type": "object", "properties": {
+            "action": {"type": "string", "enum": ["create", "status", "run", "pause", "resume"]},
+            "project": {"type": "string"},
+            "interval_hours": {"type": "number"},
+            "by": {"type": "string"},
+            "now": {"type": "string", "description": "timezone-aware ISO timestamp for tests"}},
+            "required": ["action"]},
+    },
+    {
+        "name": "folovo_profile",
+        "description": "Report which install profile is present (core, professional, creative) and whether a required profile is met. Detection only; it does not prove a deck passed review.",
+        "inputSchema": {"type": "object", "properties": {
+            "require": {"type": "string", "enum": ["core", "professional", "creative"]}}},
     },
     {
         "name": "folovo_intake",
@@ -520,6 +545,41 @@ def _call_tool(name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
 
     if name == "folovo_next":
         return _tool_result(json.dumps(agent.next_step(str(arguments["project"]), arguments.get("planning")), ensure_ascii=False, indent=2))
+
+    if name == "folovo_mode":
+        from . import modes
+        payload = modes.apply(str(arguments["project"]), str(arguments.get("mode") or ""))
+        return _tool_result(json.dumps(payload, ensure_ascii=False, indent=2))
+
+    if name == "folovo_watch":
+        from . import watch
+        action = str(arguments.get("action") or "")
+        project = str(arguments.get("project") or "")
+        now = arguments.get("now")
+        if action == "create":
+            row = watch.create(
+                project,
+                interval_hours=float(arguments.get("interval_hours") or 24),
+                by=str(arguments.get("by") or ""),
+                now=now,
+            )
+        elif action == "status":
+            row = watch.status(project, now=now)
+        elif action == "run":
+            row = {"runs": watch.run(project, now=now)}
+        elif action in ("pause", "resume"):
+            row = watch.pause(project, paused=action == "pause")
+        else:
+            raise ValueError("unknown watch action")
+        return _tool_result(json.dumps(row, ensure_ascii=False, indent=2))
+
+    if name == "folovo_profile":
+        from . import profile
+        payload = profile.detect()
+        required = str(arguments.get("require") or "core")
+        payload["required"] = required
+        payload["meets_required"] = profile.meets(required, payload)
+        return _tool_result(json.dumps(payload, ensure_ascii=False, indent=2))
 
     if name == "folovo_intake":
         project = projects.load_project(str(arguments["project"]))

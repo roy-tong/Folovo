@@ -331,6 +331,56 @@ def cmd_route(args: argparse.Namespace) -> int:
     return 0
 
 
+
+def cmd_profile(args: argparse.Namespace) -> int:
+    from . import profile
+
+    payload = profile.detect()
+    if args.json:
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+    else:
+        print("安装配置：%s（可用 %s）" % (payload["profile"], ", ".join(payload["profiles"])))
+        print("共享审查：%s；My Voice 渲染器：%s"
+              % ("可用" if payload["shared_review"] else "缺失",
+                 payload["my_voice_renderer"] or "缺失"))
+        for item in payload["missing"]:
+            print("  · %s：%s" % (item["capability"], item["install"]))
+        print(f"边界：{payload['boundary']}")
+    if args.require and not profile.meets(args.require, payload):
+        print("未达到要求的安装配置：%s；请运行 %s"
+              % (args.require, " ".join(profile.command(args.require))), file=sys.stderr)
+        return 1
+    return 0
+
+
+
+def cmd_watch(args: argparse.Namespace) -> int:
+    from . import watch
+
+    if args.watch_action == "create":
+        row = watch.create(args.project, interval_hours=args.interval_hours, by=args.by)
+    elif args.watch_action == "status":
+        row = watch.status(args.project, now=args.now)
+    elif args.watch_action == "run":
+        row = {"runs": watch.run(args.project, now=args.now)}
+    elif args.watch_action in ("pause", "resume"):
+        row = watch.pause(args.project, paused=args.watch_action == "pause")
+    else:
+        raise ValueError("unknown watch action")
+    print(json.dumps(row, ensure_ascii=False, indent=2) if args.json else row)
+    return 0
+
+def cmd_mode(args: argparse.Namespace) -> int:
+    from . import modes
+
+    policy = modes.apply(args.project, args.mode or "")
+    if args.json:
+        print(json.dumps(policy, ensure_ascii=False, indent=2))
+    else:
+        print(f"{args.project} 的模式：{policy['mode']}")
+        print(policy["note"])
+    return 0
+
 def cmd_capabilities(args: argparse.Namespace) -> int:
     from . import capability_log
 
@@ -912,6 +962,40 @@ def build_parser() -> argparse.ArgumentParser:
     route.add_argument("--seed-type", default="", help="配合 text 使用的种子类型")
     route.add_argument("--json", action="store_true")
     route.set_defaults(func=cmd_route)
+
+    watch_parser = sub.add_parser("watch", help="托管式内容监控：到期项目与下一步（不生成内容）")
+    watch_sub = watch_parser.add_subparsers(dest="watch_action", required=True)
+    w_create = watch_sub.add_parser("create")
+    w_create.add_argument("project")
+    w_create.add_argument("--interval-hours", type=float, default=24.0)
+    w_create.add_argument("--by", required=True)
+    w_create.add_argument("--json", action="store_true")
+    w_status = watch_sub.add_parser("status")
+    w_status.add_argument("--project", default="")
+    w_status.add_argument("--now", default="")
+    w_status.add_argument("--json", action="store_true")
+    w_run = watch_sub.add_parser("run")
+    w_run.add_argument("--project", default="")
+    w_run.add_argument("--now", default="")
+    w_run.add_argument("--json", action="store_true")
+    for action in ("pause", "resume"):
+        w = watch_sub.add_parser(action)
+        w.add_argument("project")
+    watch_parser.set_defaults(func=cmd_watch)
+
+    mode_parser = sub.add_parser(
+        "mode", help="协作模式：copilot / delegated / managed；只改谁确认，不改硬门")
+    mode_parser.add_argument("project")
+    mode_parser.add_argument("mode", nargs="?", choices=("copilot", "delegated", "managed"))
+    mode_parser.add_argument("--json", action="store_true")
+    mode_parser.set_defaults(func=cmd_mode)
+
+    profile_parser = sub.add_parser(
+        "profile", help="安装配置：core / professional / creative 各自缺什么")
+    profile_parser.add_argument("--json", action="store_true")
+    profile_parser.add_argument("--require", choices=("core", "professional", "creative"),
+                                default="", help="未达到该配置时返回非零")
+    profile_parser.set_defaults(func=cmd_profile)
 
     capabilities = sub.add_parser(
         "capabilities", help="共享能力接线记录：知识包/创意方向/渲染器哪些接上了、哪些回退了")

@@ -1,0 +1,64 @@
+from __future__ import annotations
+
+import json
+import unittest
+from pathlib import Path
+
+from folovo import mcp, profile
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class ProfileTest(unittest.TestCase):
+    def test_detection_is_one_of_three_profiles(self):
+        doc = profile.detect()
+        self.assertIn(doc["profile"], profile.PROFILES)
+        for key in ("shared_review", "my_voice_renderer", "missing", "boundary"):
+            self.assertIn(key, doc)
+
+    def test_requirement_compares_by_rank(self):
+        doc = {"profile": "professional"}
+        self.assertTrue(profile.meets("core", doc))
+        self.assertTrue(profile.meets("professional", doc))
+        self.assertFalse(profile.meets("creative", doc))
+
+    def test_unknown_requirement_is_rejected(self):
+        with self.assertRaises(ValueError):
+            profile.meets("enterprise", {"profile": "core"})
+        with self.assertRaises(ValueError):
+            profile.command("enterprise")
+
+    def test_each_profile_names_its_own_extra(self):
+        self.assertNotIn("[", " ".join(profile.command("core")))
+        self.assertIn('folovo[professional]', profile.command("professional"))
+        self.assertIn('folovo[creative]', profile.command("creative"))
+
+    def test_missing_shared_review_explains_the_install(self):
+        doc = profile.detect()
+        if doc["shared_review"]:
+            self.skipTest("shared reviewer is installed in this environment")
+        installs = " ".join(item["install"] for item in doc["missing"])
+        self.assertIn("folovo[professional]", installs)
+
+
+class PackagingTest(unittest.TestCase):
+    def test_pyproject_declares_professional_and_creative_extras(self):
+        text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+        self.assertIn("professional = [", text)
+        self.assertIn("ovo-lab>=0.8.0", text)
+        self.assertIn("creative = [", text)
+
+    def test_profile_command_is_in_the_cli(self):
+        text = (ROOT / "folovo" / "cli.py").read_text(encoding="utf-8")
+        self.assertIn('"profile"', text)
+        self.assertIn("cmd_profile", text)
+
+    def test_mcp_profile_reports_the_requirement(self):
+        payload = json.loads(mcp._call_tool(
+            "folovo_profile", {"require": "core"})["content"][0]["text"])
+        self.assertTrue(payload["meets_required"])
+        self.assertEqual("core", payload["required"])
+
+
+if __name__ == "__main__":
+    unittest.main()
