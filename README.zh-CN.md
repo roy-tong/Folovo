@@ -125,7 +125,14 @@ python3 -m folovo.cli export-draft humanoid D1 --platform wechat --format both
 python3 -m folovo.cli deck humanoid D1 --theme executive-editorial
 ```
 
-本地安装 CLI 和 MCP：
+从 PyPI 安装：
+
+```bash
+pipx install folovo==0.16.1
+folovo --version
+```
+
+或从源码安装 CLI 和 MCP：
 
 ```bash
 python3 -m pip install -e ".[extract,dedupe,zh]"
