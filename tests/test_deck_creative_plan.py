@@ -86,7 +86,7 @@ class CreativePlanTest(unittest.TestCase):
         generate.confirm_outline(self.pid, outline["id"])
         generate.generate_draft(self.pid, platforms=["wechat"], use_model=False)
         review.review_draft(self.pid, "D1")
-        review.approve_draft(self.pid, "D1")
+        review.approve_draft(self.pid, "D1", actor="tester")
         self.home = Path(self.tmp.name) / "myvoice"
         (self.home / "assets").mkdir(parents=True)
         (self.home / "assets" / "qa-scorecard.md").write_text(SCORECARD, encoding="utf-8")

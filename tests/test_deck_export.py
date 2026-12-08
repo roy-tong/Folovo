@@ -89,7 +89,7 @@ class DeckExportTest(unittest.TestCase):
         generate.confirm_outline(self.pid, outline["id"])
         generate.generate_draft(self.pid, platforms=["wechat", "xiaohongshu"], use_model=False)
         review.review_draft(self.pid, "D1")
-        review.approve_draft(self.pid, "D1")
+        review.approve_draft(self.pid, "D1", actor="tester")
         review.export_draft(self.pid, "D1", platform="wechat")
 
     def _fake_renderer(self) -> Path:
@@ -215,7 +215,7 @@ print(json.dumps({"ok": True, "slides": len(brief["slides"]), "html": a.out}))
     def test_build_brief_uses_approved_platform_variant(self) -> None:
         self._approved()
         review.review_draft(self.pid, "D1-xiaohongshu")
-        review.approve_draft(self.pid, "D1-xiaohongshu")
+        review.approve_draft(self.pid, "D1-xiaohongshu", actor="tester")
         brief = deck.build_brief(self.pid, "D1", platform="xiaohongshu")
         self.assertEqual("D1-xiaohongshu", brief["source"]["platform_variant"])
 
@@ -232,7 +232,7 @@ print(json.dumps({"ok": True, "slides": len(brief["slides"]), "html": a.out}))
         with self.assertRaisesRegex(ValueError, "批准|approve"):
             deck.build_brief(self.pid, "D1", platform="blog")
 
-        review.approve_draft(self.pid, "D1")
+        review.approve_draft(self.pid, "D1", actor="tester")
         draft = projects.read_json(self.pid, "drafts/D1.json", {})
         draft["approved_review"]["content_sha256"] = ""
         projects.write_json(self.pid, "drafts/D1.json", draft)
@@ -242,7 +242,7 @@ print(json.dumps({"ok": True, "slides": len(brief["slides"]), "html": a.out}))
     def test_deck_requires_current_variant_approval_not_base_fallback(self) -> None:
         self._approved()
         review.review_draft(self.pid, "D1-xiaohongshu")
-        review.approve_draft(self.pid, "D1-xiaohongshu")
+        review.approve_draft(self.pid, "D1-xiaohongshu", actor="tester")
         variant = projects.read_json(self.pid, "drafts/D1-xiaohongshu.json", {})
         variant["markdown"] += "\n\n补充一句已重新送审的话。"
         variant["status"] = "generated"

@@ -602,8 +602,15 @@ def cmd_review(args: argparse.Namespace) -> int:
 
 
 def cmd_approve(args: argparse.Namespace) -> int:
-    result = review_mod.approve_draft(args.project, args.draft_id)
-    print(f"已批准 {args.draft_id}。下一步：folovo export-draft {args.project} {args.draft_id} --platform <platform>")
+    if not args.confirm:
+        print("成稿批准必须由本人在终端确认；加 --confirm 并写明 --actor。", file=sys.stderr)
+        return 2
+    result = review_mod.approve_draft(
+        args.project, args.draft_id, actor=args.actor, note=args.note or "",
+        allow_unchecked=bool(args.allow_unchecked),
+        exception_reason=args.exception_reason or "", channel="cli")
+    print(f"已批准 {args.draft_id}；批准人：{result['draft']['approved_review']['actor']}。")
+    print(f"下一步：folovo export-draft {args.project} {args.draft_id} --platform <platform>")
     print(f"可选：folovo deck {args.project} {args.draft_id}（生成静态演示稿）")
     return 0
 
@@ -1113,9 +1120,15 @@ def build_parser() -> argparse.ArgumentParser:
     review_cmd.add_argument("--json", action="store_true")
     review_cmd.set_defaults(func=cmd_review)
 
-    approve = sub.add_parser("approve", help="批准草稿")
+    approve = sub.add_parser("approve", help="由具名本人在终端批准草稿")
     approve.add_argument("project")
     approve.add_argument("draft_id", nargs="?", default="D1")
+    approve.add_argument("--actor", required=True, help="具名批准人；MCP 不能代填")
+    approve.add_argument("--confirm", action="store_true", help="确认这是本人的人工批准")
+    approve.add_argument("--note", default="", help="批准备注")
+    approve.add_argument("--allow-unchecked", action="store_true",
+                         help="审查结论不是 PASS/PASS_WITH_GAP 时启用显式例外")
+    approve.add_argument("--exception-reason", default="", help="例外批准原因")
     approve.set_defaults(func=cmd_approve)
 
     export_draft = sub.add_parser("export-draft", help="导出草稿与证据附录")
