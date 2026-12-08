@@ -1,6 +1,6 @@
 # Feature status
 
-Last updated: 2026-12-07 · Version: 0.16.1
+Last updated: 2026-12-08 · Version: 0.17.0
 
 States: **Available** means exercised end to end and covered by tests. **Preview** means it works but has less mileage or a known gap. **Not yet** means it is designed but not shipped.
 
@@ -11,7 +11,7 @@ Folovo remains in **early preview**. L2/L3 acceptance has not passed and it is n
 - `folovo next --planning` / MCP `folovo_next(planning=...)` expose current facts, open actions and a saved decision. The host returns `plan / wait / stop`; stale basis, unavailable choices, same-phase conflicts and unknown observations are rejected. A changed source, draft or review returns the project to `awaiting_host`.
 - `folovo mode` adds `copilot` / `delegated` / `managed`. The mode changes who confirms the topic and outline only; the task card, final approval, evidence, platform and number gates stay unchanged.
 - `folovo watch create|status|run|pause|resume` is an explicit due-project check. It never generates content, installs a daemon or runs in the background.
-- MCP exposes `folovo_mode` and `folovo_watch`; the server now has 38 tools. Install profiles are `core` / `professional` / `creative`, with `folovo profile --require`.
+- MCP exposes `folovo_mode`, `folovo_watch`, and `folovo_editorial_memory`. Install profiles are `core` / `professional` / `creative`, with `folovo profile --require`.
 - **Verification:** the full offline suite passes. No external publication, customer acceptance or delegated-service claim is made by this release.
 
 ## Scenario declarations
@@ -58,7 +58,7 @@ The actual evaluation entry is `folovo evaluation prepare` / `folovo_evaluation_
 | Surface | State | Notes |
 | --- | --- | --- |
 | CLI | Available | Most mileage; `next` is the control surface |
-| MCP (stdio, zero dependencies) | Preview | 38 tools; schema and gate parity checked |
+| MCP (stdio, zero dependencies) | Preview | 39 tools with schema and gate parity checks |
 | Skill | Preview | `skills/folovo/SKILL.md`; same package behavior |
 
 ## Sources

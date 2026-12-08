@@ -158,8 +158,36 @@ def _delivery_step(project_id: str, project: Dict[str, Any]) -> Dict[str, Any]:
     request = read_json(project_id, delivery.REQUEST_FILE, {}) or {}
     check = read_json(project_id, delivery.CHECK_FILE, {}) or {}
     state = read_json(project_id, delivery.DELIVERY_FILE, {}) or {}
+    if state:
+        state = delivery.delivery_state(project_id)
     if not any((coverage, spine, request, check, state)):
         return {}
+    if state.get("state") == "accepted":
+        return {
+            "stage": "done", "project_id": project_id, "delivery_state": "accepted",
+            "next_tool": None, "next_command": None, "requires_user_confirmation": False,
+            "message": "已记录用户接受此版本。",
+        }
+    snapshot = (state.get("ready") or {}).get("snapshot") or {}
+    old_html = (snapshot.get("html") or {}).get("sha256")
+    checked_html = (check.get("artifact") or {}).get("html_sha256")
+    stale = state.get("stale_reasons") or []
+    needs_new_check = state.get("state") == "rejected" and checked_html == old_html
+    if state.get("state") in ("ready_stale", "accepted_stale"):
+        checked_source = check.get("source_digest")
+        needs_new_check = (
+            ("html_changed" in stale and checked_html == old_html)
+            or ("content_changed" in stale and checked_source == snapshot.get("content_revision"))
+        )
+    if needs_new_check:
+        return {
+            "stage": "delivery", "project_id": project_id,
+            "next_tool": "folovo_delivery", "action": "check",
+            "requires_user_confirmation": False,
+            "delivery_state": state["state"],
+            "message": "请按当前材料修订作品，再提交新的设计检查。",
+            "next_command": f"folovo delivery check {project_id} --result <updated-result>",
+        }
     if not coverage:
         return {
             "stage": "delivery", "project_id": project_id,
@@ -335,7 +363,8 @@ def _next_step(project_id: str) -> Dict[str, Any]:
         return step
 
     from . import modes
-    gate = modes.gate_policy(project.get("mode") or "copilot")
+    gate = modes.gate_policy(project.get("mode") or "copilot",
+                             editorial_risk=(project.get("constraints") or {}).get("editorial_risk", "standard"))
 
     selected = project.get("selected_topic_id")
     if project.get("intent") != "polish" and not selected:
@@ -346,7 +375,8 @@ def _next_step(project_id: str) -> Dict[str, Any]:
             "requires_user_confirmation": gate["topic"],
             "mode": gate["mode"],
             "auto_confirm_allowed": not gate["topic"],
-            "message": "让用户选一个选题（或修改），确认后再生成大纲。",
+            "message": ("让用户确认选题，再生成大纲。" if gate["topic"]
+                        else "按已确认的目标选择选题，再生成大纲。"),
             "topic_ids": [topic.get("id") for topic in topics],
             "next_command": f"folovo select-topic {project_id} <topic_id>",
         }
@@ -371,7 +401,8 @@ def _next_step(project_id: str) -> Dict[str, Any]:
             "requires_user_confirmation": gate["outline"],
             "mode": gate["mode"],
             "auto_confirm_allowed": not gate["outline"],
-            "message": "让用户确认/修改大纲；确认后才写稿。",
+            "message": ("让用户确认大纲，再写稿。" if gate["outline"]
+                        else "按已确认的任务和证据核对大纲，再写稿。"),
             "outline_id": outline.get("id", "O1"),
             "next_command": f"folovo confirm-outline {project_id} {outline.get('id', 'O1')}",
         }
@@ -384,6 +415,77 @@ def _next_step(project_id: str) -> Dict[str, Any]:
             "next_command": f"folovo draft {project_id} --platform wechat,xiaohongshu",
         }
     return _draft_next_step(project_id, draft)
+
+
+def task_result(project_id: str) -> Dict[str, Any]:
+    """Project workflow progress without initiating planning or production."""
+    step = _next_step(project_id)
+    project = load_project(project_id)
+    stage = step["stage"]
+    decision = bool(step.get("requires_user_confirmation") or step.get("question_cards"))
+    observation = step["message"]
+    completed = []
+    evidence = []
+    missing = []
+    actions = []
+    scope = "deck" if delivery.delivery_required(project_id)["required"] else "article"
+    command = step.get("next_command")
+    tool = step.get("next_tool")
+
+    if (project.get("intake") or {}).get("status") == "confirmed":
+        completed.append("已确认任务范围")
+    if project.get("status") == "exported":
+        completed.append("已导出成稿")
+    if (project.get("last_deck") or {}).get("html"):
+        completed.append("已生成演示稿")
+    if step.get("delivery_state") == "accepted":
+        state = delivery.delivery_state(project_id)
+        acceptance = state.get("acceptance") or {}
+        if (state.get("state") == "accepted" and acceptance.get("actor")
+                and acceptance.get("artifact_sha256")):
+            evidence.append(delivery.DELIVERY_FILE)
+            completed.append("已记录具名验收")
+        if not evidence or acceptance.get("exception"):
+            missing.append({"code": "standard_acceptance_missing", "scope": scope,
+                            "detail": "当前版本仍需按交付标准验收。", "blocking": True})
+            observation = missing[-1]["detail"]
+            command, tool = f"folovo delivery coverage {project_id}", "folovo_delivery"
+    if stage == "done" and scope == "deck" and step.get("delivery_state") != "accepted":
+        observation = "演示稿还需要完成交付检查和验收。"
+        missing.append({"code": "deck_delivery_pending", "scope": scope,
+                        "detail": observation, "blocking": True})
+        if (project.get("last_deck") or {}).get("html"):
+            command, tool = f"folovo delivery coverage {project_id}", "folovo_delivery"
+        else:
+            command, tool = f"folovo deck {project_id} D1", "folovo_deck"
+    if step.get("gaps"):
+        missing.append({"code": "research_evidence_missing", "scope": "research",
+                        "detail": "；".join(step["gaps"]), "blocking": True})
+    if step.get("delivery_state") in ("ready_stale", "accepted_stale", "rejected"):
+        completed.append("有待修订的演示稿")
+        missing.append({"code": step["delivery_state"], "scope": scope,
+                        "detail": observation, "blocking": True})
+    if command:
+        actions.append({"kind": "command", "description": observation, "command": command,
+                        "requires_user": decision, "scope": scope})
+        if tool:
+            actions[0]["capability"] = tool
+
+    status = "running"
+    if decision:
+        status = "needs_decision"
+    elif stage == "done" and not missing:
+        status = "completed"
+    elif completed:
+        status = "partial_result"
+    elif stage == "research" and step.get("gaps"):
+        status = "waiting_external"
+    return {
+        "schema": "ovo.task-result/1", "product": "folovo", "task_id": project_id,
+        "status": status, "completed": completed, "observations": [observation],
+        "evidence_refs": evidence, "missing_conditions": missing, "next_actions": actions,
+        "user_decision_required": decision, "resume_ref": f"folovo next {project_id}",
+    }
 
 
 def next_step(project_id: str, planning=None) -> Dict[str, Any]:

@@ -571,6 +571,7 @@ def approve_draft(project_id: str, draft_id: str = "D1") -> Dict[str, Any]:
         "review_id": review.get("id"),
         "content_sha256": expected,
         "host_context_revision": int(project.get("host_context_revision") or 0),
+        "source_task_id": ((project.get("host_context") or {}).get("source") or {}).get("task_id", ""),
         "at": iso(now_utc()),
     }
     draft["approved_host_context_revision"] = int(project.get("host_context_revision") or 0)
@@ -600,6 +601,7 @@ def approve_draft(project_id: str, draft_id: str = "D1") -> Dict[str, Any]:
                 "review_id": variant_review.get("id"),
                 "content_sha256": variant_review.get("content_sha256"),
                 "host_context_revision": int(project.get("host_context_revision") or 0),
+                "source_task_id": draft["approved_review"]["source_task_id"],
                 "at": iso(now_utc()),
             }
             variant_doc["approved_host_context_revision"] = int(project.get("host_context_revision") or 0)

@@ -11,7 +11,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from . import agent, projects, store
+from . import agent, projects, research, store
 
 SCHEMA = "folovo.watch/1"
 WATCH_FILE = "watches.json"
@@ -90,12 +90,17 @@ def run(project_id: str = "", *, now: Optional[str] = None) -> List[Dict[str, An
         if row.get("status") != "active" or _now(row["next_due"]) > stamp:
             continue
         step = agent.next_step(key)
+        project = projects.load_project(key)
+        if step.get("stage") == "done" and project.get("mode") == "managed":
+            step = dict(step, topic_refresh=research.search_plan(key),
+                        topic_refresh_since=row.get("last_run") or row["created_at"])
         row["last_run"] = stamp.isoformat(timespec="seconds")
         row["next_due"] = (stamp + timedelta(hours=float(row["interval_hours"]))).isoformat(
             timespec="seconds")
         row.setdefault("runs", []).append({
             "at": row["last_run"], "stage": step.get("stage"),
             "requires_user_confirmation": step.get("requires_user_confirmation"),
+            "topic_refresh_requested": "topic_refresh" in step,
         })
         results.append({"project_id": key, "step": step})
     if results:
