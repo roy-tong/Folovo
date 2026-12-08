@@ -520,6 +520,32 @@ class EvaluationTest(unittest.TestCase):
         self.assertEqual("rejected", rejected["decision"])
         self.assertIsNone(rejected["artifact_sha256"])
 
+    def test_editorial_memory_requires_matching_owner_and_verified_adoption(self) -> None:
+        _packet, adopted, record = self.adopt_direct()
+        pending = self.root / "pending-run"
+        evaluation.prepare(self.candidates(), pending, visual_required=False)
+        memory = evaluation.editorial_memory([str(self.run), str(pending)], "Human-Owner")
+        self.assertEqual(1, memory["counts"]["direct"])
+        self.assertEqual(record["artifact_sha256"], memory["observations"][0]["used_sha256"])
+        self.assertEqual([evaluation.report(pending)["run_id"]], memory["pending_runs"])
+        with self.assertRaisesRegex(ValueError, "another actor"):
+            evaluation.editorial_memory([str(self.run)], "other-owner")
+        receipt = self.root / "publication.json"
+        document = {"schema": evaluation.PUBLICATION_OBSERVATION_SCHEMA,
+                    "artifact_sha256": record["artifact_sha256"], "platform": "x",
+                    "publication_ref": "post-1", "source_ref": "platform-export:1",
+                    "observed_at": "2026-12-08T10:00:00Z", "metrics": {"replies": 0, "impressions": 12}}
+        receipt.write_text(json.dumps(document), encoding="utf-8")
+        publication = evaluation.editorial_memory([str(self.run)], "human-owner", [receipt])
+        self.assertEqual(document["metrics"], publication["reported_publication_observations"][0]["metrics"])
+        document["artifact_sha256"] = "different-version"
+        receipt.write_text(json.dumps(document), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "match a verified artifact"):
+            evaluation.editorial_memory([str(self.run)], "human-owner", [receipt])
+        adopted.write_text("changed after adoption", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "artifact tamper"):
+            evaluation.editorial_memory([str(self.run)], "human-owner")
+
 
 if __name__ == "__main__":
     unittest.main()

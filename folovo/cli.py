@@ -619,6 +619,9 @@ def cmd_export_r2p(args: argparse.Namespace) -> int:
 
 def cmd_export_draft(args: argparse.Namespace) -> int:
     results = {}
+    if args.format == "artifact":
+        results = exporting.export_artifact(args.project, args.draft_id,
+                                            args.platform or "", args.out or "")
     if args.format in ("md", "both"):
         results["markdown"] = review_mod.export_draft(args.project, args.draft_id, platform=args.platform or "", out=args.out or "")
     if args.format in ("html", "both"):
@@ -788,6 +791,9 @@ def cmd_next(args: argparse.Namespace) -> int:
 
 
 def cmd_status(args: argparse.Namespace) -> int:
+    if args.json:
+        print(json.dumps(agent.task_result(args.project), ensure_ascii=False, indent=2))
+        return 0
     project = projects.load_project(args.project)
     context = generate.load_context(args.project)
     print(f"项目：{project.get('id')}｜{project.get('title')}")
@@ -868,6 +874,10 @@ def cmd_evaluation_adopt(args: argparse.Namespace) -> int:
 
 def cmd_evaluation_report(args: argparse.Namespace) -> int:
     return _print_evaluation(evaluation.report(args.run))
+
+
+def cmd_evaluation_memory(args: argparse.Namespace) -> int:
+    return _print_evaluation(evaluation.editorial_memory(args.run, args.owner, args.publication or ()))
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -1112,7 +1122,7 @@ def build_parser() -> argparse.ArgumentParser:
     export_draft.add_argument("project")
     export_draft.add_argument("draft_id", nargs="?", default="D1")
     export_draft.add_argument("--platform", default=None)
-    export_draft.add_argument("--format", choices=["md", "html", "both"], default="md")
+    export_draft.add_argument("--format", choices=["md", "html", "both", "artifact"], default="md")
     export_draft.add_argument("--out", default=None, help="Markdown 输出路径")
     export_draft.add_argument("--html-out", default=None, help="HTML 输出路径")
     export_draft.set_defaults(func=cmd_export_draft)
@@ -1220,6 +1230,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     status = sub.add_parser("status", help="查看内容项目状态")
     status.add_argument("project")
+    status.add_argument("--json", action="store_true", help="输出统一任务状态")
     status.set_defaults(func=cmd_status)
 
     projects_cmd = sub.add_parser("projects", help="列出内容项目")
@@ -1282,6 +1293,12 @@ def build_parser() -> argparse.ArgumentParser:
     evaluation_report = evaluation_sub.add_parser("report", help="读取当前验收状态；未执行保持 not_run")
     evaluation_report.add_argument("--run", required=True)
     evaluation_report.set_defaults(func=cmd_evaluation_report)
+
+    evaluation_memory = evaluation_sub.add_parser("memory", help="复用具名编辑实际采用记录与意见")
+    evaluation_memory.add_argument("--run", action="append", required=True)
+    evaluation_memory.add_argument("--owner", required=True)
+    evaluation_memory.add_argument("--publication", action="append", help="可选的发布读数 JSON，须绑定实际采用文件的哈希")
+    evaluation_memory.set_defaults(func=cmd_evaluation_memory)
 
     show = sub.add_parser("show", help="查看最近一次运行")
     show.add_argument("--run", default=None, help="指定运行目录")

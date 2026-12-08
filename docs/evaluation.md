@@ -94,6 +94,8 @@ Reviews are complete and anchored before `reveal`. A reviewer cannot replace a l
 
 Adoption is available only after a freshly derived reveal and only for an accepted candidate, except `rejected`. One run records one terminal adoption decision. The adoption record has a canonical hash anchored in `run.json`; report cross-checks its decision, packet, candidate identity, original hash, and artifact hash against run state and the verified mapping/derived reveal. Report also rehashes the used artifact and rechecks direct equality with the original.
 
+`folovo evaluation memory --owner editor --run DIR` reuses one editor's verified adoption history. Repeat `--run` to include other evaluations. An optional `--publication FILE` loads a `folovo.publication-observation/1` JSON document with `artifact_sha256`, `platform`, `publication_ref`, `observed_at` with timezone, `source_ref`, and a `metrics` object of observed counts. The hash must match a file the editor actually used. Publication metrics are reported as supplied with their source reference and file hash.
+
 ## Boundary
 
 Hashes, local hash chains, and attestations make records inspectable and detect ordinary edits; they are not cryptographic proof of a person's identity or independence, nor a substitute for an external trusted signature or coordinator. The coordinator must supply a real reviewer and must not generate that person's submission. Without that input, leave the run at `not_run` / `pending_human_review` and do not record adoption.

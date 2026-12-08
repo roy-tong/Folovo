@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from folovo import delivery, knowledge, projects
+from folovo import agent, delivery, knowledge, projects
 
 requires_shared_deck = unittest.skipUnless(
     knowledge.shared_deck() is not None,
@@ -185,6 +185,15 @@ class DeliveryTest(unittest.TestCase):
         accepted = delivery.record_acceptance(self.pid, True, "roy", reason="sent to investor")
         self.assertEqual(accepted["state"], "accepted")
         self.assertFalse(accepted["false_ready"])
+        project = projects.load_project(self.pid)
+        project["status"] = "exported"
+        project["last_deck"] = {"html": ready["delivery"]["ready"]["snapshot"]["html"]["path"]}
+        projects.save_project(project)
+        self.assertEqual("done", agent.next_step(self.pid)["stage"])
+        self.assertEqual("completed", agent.task_result(self.pid)["status"])
+        Path(project["last_deck"]["html"]).write_text("changed", encoding="utf-8")
+        self.assertEqual("accepted_stale", agent.next_step(self.pid)["delivery_state"])
+        self.assertEqual("partial_result", agent.task_result(self.pid)["status"])
 
     @requires_shared_deck
     def test_false_ready_is_recorded(self) -> None:

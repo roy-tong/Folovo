@@ -87,6 +87,10 @@ def shared_documents():
     return _load("documents")
 
 
+def shared_artifacts():
+    return _load("artifacts")
+
+
 def shared_deck():
     """Return ``ovo_content.deck`` (the deterministic deck reviewer), else ``None``."""
     return _load("deck")

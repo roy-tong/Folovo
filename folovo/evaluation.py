@@ -22,6 +22,7 @@ REVIEW_SCHEMA = "folovo.review-submission/1"
 REVEAL_SCHEMA = "folovo.evaluation-reveal/1"
 REPORT_SCHEMA = "folovo.evaluation-report/1"
 ADOPTION_SCHEMA = "folovo.adoption-record/1"
+PUBLICATION_OBSERVATION_SCHEMA = "folovo.publication-observation/1"
 ADOPTION_VALUES = ("direct", "edit_then_use", "rejected")
 ATTESTATION_FIELDS = ("independent", "not_producer", "no_private_mapping_access")
 MIN_IMAGE_WIDTH = 320
@@ -933,8 +934,76 @@ def report(run_dir: os.PathLike[str] | str) -> Dict[str, Any]:
     return result
 
 
+def _publication_observations(paths, adopted_hashes):
+    observations = []
+    seen = set()
+    for path in dict.fromkeys(Path(path).expanduser().resolve() for path in paths):
+        raw = path.read_bytes()
+        document = json.loads(raw)
+        if not isinstance(document, dict) or document.get("schema") != PUBLICATION_OBSERVATION_SCHEMA:
+            raise ValueError("invalid publication observation schema")
+        fields = ("artifact_sha256", "platform", "publication_ref", "observed_at", "source_ref")
+        if any(not isinstance(document.get(key), str) or not document[key].strip() for key in fields):
+            raise ValueError("publication observation requires artifact, platform, publication, time and source")
+        if document["artifact_sha256"] not in adopted_hashes:
+            raise ValueError("publication observation must match a verified artifact used by this editor")
+        observed_at = datetime.fromisoformat(document["observed_at"].replace("Z", "+00:00"))
+        if observed_at.tzinfo is None:
+            raise ValueError("publication observation time requires a timezone")
+        key = (document["platform"], document["publication_ref"], observed_at)
+        if key in seen:
+            raise ValueError("duplicate publication observation")
+        metrics = document.get("metrics")
+        if not isinstance(metrics, dict) or not metrics or any(
+            not name.strip() or type(value) is not int or value < 0 for name, value in metrics.items()
+        ):
+            raise ValueError("publication metrics must be named nonnegative integer counts")
+        seen.add(key)
+        observations.append({**{field: document[field] for field in fields}, "metrics": metrics,
+                             "observation_sha256": "sha256:" + hashlib.sha256(raw).hexdigest()})
+    return observations
+
+
+def editorial_memory(run_dirs: List[str], owner: str, publication_paths=()) -> Dict[str, Any]:
+    """Collect only this owner's verified adoption decisions from selected runs."""
+    if not owner.strip() or not run_dirs:
+        raise ValueError("editorial memory requires a named owner and selected runs")
+    observed = []
+    pending = []
+    seen = set()
+    counts = dict.fromkeys(ADOPTION_VALUES, 0)
+    for run_dir in dict.fromkeys(str(_root(path)) for path in run_dirs):
+        current = report(run_dir)
+        run_id = current["run_id"]
+        if run_id in seen:
+            raise ValueError("duplicate editorial evaluation run: " + run_id)
+        seen.add(run_id)
+        adoption = current["adoption"]
+        decision = adoption.get("decision")
+        if decision is None:
+            pending.append(run_id)
+            continue
+        if str(adoption.get("actor") or "").strip().casefold() != owner.strip().casefold():
+            raise ValueError("editorial adoption belongs to another actor")
+        counts[decision] += 1
+        candidate = next((item for item in current["candidates"] or []
+                          if item["packet_id"] == adoption.get("packet_id")), {})
+        observed.append({
+            "run_id": run_id, "title": current["title"], "decision": decision,
+            "editor_note": adoption.get("reason"), "review_scores": candidate.get("content_score"),
+            "original_sha256": adoption.get("selected_source_sha256"),
+            "used_sha256": adoption.get("artifact_sha256"),
+            "receipt_sha256": adoption.get("record_sha256"),
+        })
+    adopted_hashes = {item["used_sha256"] for item in observed if item["used_sha256"]}
+    publications = _publication_observations(publication_paths, adopted_hashes)
+    return {"owner": owner.strip(), "observations": observed, "pending_runs": pending,
+            "reported_publication_observations": publications,
+            "counts": counts if observed else None, "read_only": True}
+
+
 __all__ = [
-    "prepare", "submit", "reveal", "adopt", "report", "list_packets", "file_sha256",
+    "prepare", "submit", "reveal", "adopt", "report", "editorial_memory", "list_packets", "file_sha256",
     "RUN_SCHEMA", "PACKET_SCHEMA", "MAPPING_SCHEMA", "REVIEW_SCHEMA", "REVEAL_SCHEMA",
     "REPORT_SCHEMA", "ADOPTION_SCHEMA", "ADOPTION_VALUES",
 ]
