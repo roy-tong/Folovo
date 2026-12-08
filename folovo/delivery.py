@@ -1045,10 +1045,10 @@ def delivery_state(project_id: str) -> Dict[str, Any]:
             "false_ready": False,
             "history": [],
         }
-    elif data.get("state") == "ready":
+    elif data.get("state") in ("ready", "accepted") and (data.get("ready") or data["state"] == "ready"):
         stale = _ready_freshness(project_id, data)
         if stale:
-            data["state"] = "ready_stale"
+            data["state"] += "_stale"
             data["stale_reasons"] = stale
     return data
 

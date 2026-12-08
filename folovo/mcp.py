@@ -307,14 +307,14 @@ TOOLS: List[Dict[str, Any]] = [
     },
     {
         "name": "folovo_export",
-        "description": "Export an approved draft with evidence appendix. format=md|html|both; HTML uses the local report-html generator.",
+        "description": "Export an approved draft as Markdown, HTML or a shared content artifact.",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "project": {"type": "string"},
                 "draft_id": {"type": "string", "default": "D1"},
                 "platform": {"type": "string"},
-                "format": {"type": "string", "enum": ["md", "html", "both"], "default": "md"},
+                "format": {"type": "string", "enum": ["md", "html", "both", "artifact"], "default": "md"},
                 "out": {"type": "string"},
                 "html_out": {"type": "string"}
             },
@@ -370,7 +370,13 @@ TOOLS: List[Dict[str, Any]] = [
     {
         "name": "folovo_status",
         "description": "Show project status, evidence coverage and next step.",
-        "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"]},
+        "inputSchema": {
+            "type": "object", "required": ["project"],
+            "properties": {
+                "project": {"type": "string"},
+                "task_result": {"type": "boolean", "description": "Return the shared OVO task result only."},
+            },
+        },
     },
     {
         "name": "folovo_platforms",
@@ -422,6 +428,15 @@ TOOLS: List[Dict[str, Any]] = [
         "name": "folovo_evaluation_report",
         "description": "Report evaluation and adoption state. Missing results remain not_run/null, never zero or PASS.",
         "inputSchema": {"type": "object", "properties": {"run": {"type": "string"}}, "required": ["run"]},
+    },
+    {
+        "name": "folovo_editorial_memory",
+        "description": "Read verified adoption decisions, editorial notes and optional reported publication metrics for one named owner.",
+        "inputSchema": {"type": "object", "properties": {
+            "runs": {"type": "array", "items": {"type": "string"}},
+            "owner": {"type": "string"},
+            "publications": {"type": "array", "items": {"type": "string"}},
+        }, "required": ["runs", "owner"]},
     },
 ]
 
@@ -662,6 +677,10 @@ def _call_tool(name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
     if name == "folovo_export":
         results = {}
         fmt = str(arguments.get("format", "md") or "md")
+        if fmt == "artifact":
+            results = exporting.export_artifact(
+                str(arguments["project"]), str(arguments.get("draft_id") or "D1"),
+                str(arguments.get("platform") or ""), str(arguments.get("out") or ""))
         if fmt in ("md", "both"):
             results["markdown"] = review_mod.export_draft(
                 str(arguments["project"]), str(arguments.get("draft_id", "D1") or "D1"),
@@ -729,6 +748,9 @@ def _call_tool(name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
         return _tool_result(json.dumps(result, ensure_ascii=False, indent=2))
 
     if name == "folovo_status":
+        if arguments.get("task_result"):
+            return _tool_result(json.dumps(agent.task_result(str(arguments["project"])),
+                                           ensure_ascii=False, indent=2))
         project = projects.load_project(str(arguments["project"]))
         context = generate.load_context(str(arguments["project"]))
         payload = {
@@ -769,6 +791,11 @@ def _call_tool(name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
 
     if name == "folovo_evaluation_report":
         result = evaluation.report(str(arguments.get("run") or ""))
+        return _tool_result(json.dumps(result, ensure_ascii=False, indent=2))
+
+    if name == "folovo_editorial_memory":
+        result = evaluation.editorial_memory(arguments.get("runs") or [], str(arguments.get("owner") or ""),
+                                            arguments.get("publications") or ())
         return _tool_result(json.dumps(result, ensure_ascii=False, indent=2))
 
     if name == "folovo_read_run":

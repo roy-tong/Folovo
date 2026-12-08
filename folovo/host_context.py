@@ -11,7 +11,8 @@ SCHEMA = "folovo.host-context/2"
 TOP_LEVEL = {"schema", "title", "seed_type", "primary_platform", "audience", "language",
              "notes", "urls", "constraints", "product", "source"}
 SCALAR_KEYS = ("title", "seed_type", "primary_platform", "audience", "language", "notes")
-CONSTRAINT_KEYS = {"length", "format", "angle_hint", "tone", "forbidden", "marketing", "cta"}
+CONSTRAINT_KEYS = {"length", "format", "angle_hint", "tone", "forbidden", "marketing", "cta",
+                   "editorial_risk"}
 PRODUCT_KEYS = {"name", "description", "url", "category", "stage", "audience"}
 SOURCE_KEYS = {"host", "model", "session", "task_id"}
 OBJECT_KEYS = {"constraints": CONSTRAINT_KEYS, "product": PRODUCT_KEYS, "source": SOURCE_KEYS}
@@ -29,6 +30,8 @@ def _bounded_object(value: Any, allowed: set, label: str) -> Dict[str, Any]:
         raise ValueError("unsupported host context %s fields: %s" % (label, ", ".join(unknown)))
     out = {}
     for key, item in value.items():
+        if key == "editorial_risk" and item not in ("standard", "elevated", "high"):
+            raise ValueError("editorial_risk must be standard, elevated or high")
         if isinstance(item, (dict, list)) and key != "forbidden":
             raise ValueError("unsupported nested host context field: %s.%s" % (label, key))
         out[str(key)] = item
@@ -211,7 +214,8 @@ def _affected(project: Dict[str, Any], changed: List[str], changed_paths: List[s
     affected = []
     regenerate_topics = any(key in changed for key in
                             ("audience", "language", "title", "seed_type", "notes", "urls", "product")) or \
-        any(path in changed_paths for path in ("/constraints/format", "/constraints/angle_hint"))
+        any(path in changed_paths for path in ("/constraints/format", "/constraints/angle_hint",
+                                               "/constraints/editorial_risk"))
     regenerate_outlines = regenerate_topics or "/constraints/length" in changed_paths
     if regenerate_topics:
         affected.append("topics.json")

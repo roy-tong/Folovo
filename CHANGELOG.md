@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.17.0 — 2026-12-08
+
+### Added
+
+- Delegated workflows can require topic and outline confirmation according to a declared editorial risk. Due managed projects return a fresh research query plan.
+- Approved drafts export as shared content artifacts for Growovo, with approval, digest and task provenance.
+- Editorial memory reads a named editor's verified adoption history and optional publication observations bound to the adopted artifact.
+
+### Changed
+
+- Delivery status keeps accepted drafts accepted and marks a changed accepted deliverable as stale.
+
+### Scope
+
+- Folovo remains in early preview. External editorial acceptance and publishing outcomes are evaluated separately.
+
 ## 0.16.1 — 2026-12-07
 
 ### Fixed

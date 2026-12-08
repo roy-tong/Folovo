@@ -97,17 +97,14 @@ class KnowledgeBridgeTest(unittest.TestCase):
         self.assertEqual(profiles["wechat"]["min"], 1500)
 
     def test_local_fallback_is_reported_not_hidden(self) -> None:
-        original = knowledge.shared_platforms
-        try:
-            knowledge.shared_platforms = lambda: None
+        with tempfile.TemporaryDirectory() as home, mock.patch.dict(os.environ, {"FOLOVO_HOME": home}), \
+             mock.patch.object(knowledge, "shared_platforms", return_value=None):
             profiles = {"xiaohongshu": {"id": "xiaohongshu", "max": 900}}
             report = knowledge.overlay(profiles)
             self.assertEqual(report["source"], "local")
             self.assertIn("not importable", report["reason"])
             self.assertEqual(profiles["xiaohongshu"]["max"], 900)
             self.assertEqual(knowledge.provenance()["source"], "local")
-        finally:
-            knowledge.shared_platforms = original
 
     def test_shared_rules_are_actually_applied_and_traceable(self) -> None:
         module = knowledge.shared_platforms()

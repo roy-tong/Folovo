@@ -10,7 +10,7 @@ import re
 import tempfile
 import unittest
 
-from folovo import agent, deck, generate, host_context, platforms, projects, research, review
+from folovo import agent, deck, exporting, generate, host_context, knowledge, platforms, projects, research, review
 from folovo.normalize import iso, now_utc
 
 FILLER = "这一段是补充背景说明，用来满足平台的最小长度限制，不包含新的事实主张。"
@@ -152,6 +152,11 @@ class ReviewGateTest(unittest.TestCase):
         self.write_draft(self.canonical_draft())
         review.review_draft(self.pid, "D1")
         review.approve_draft(self.pid, "D1")
+        if knowledge.shared_artifacts() is not None:
+            handoff = exporting.export_artifact(self.pid)
+            self.assertEqual(self.canonical, handoff["artifact"]["content"])
+            self.assertEqual("not_submitted", handoff["artifact"]["delivery_state"])
+            self.assertEqual(handoff["digest"], exporting.export_artifact(self.pid)["digest"])
         changed = dict(self.canonical_draft(self.canonical + "\n\n补充一句已重新送审的话。"))
         self.write_draft(changed)
         review.review_draft(self.pid, "D1")
@@ -159,6 +164,9 @@ class ReviewGateTest(unittest.TestCase):
         self.write_draft(legacy_approved)
         with self.assertRaisesRegex(ValueError, "批准|approve"):
             review.export_draft(self.pid, "D1")
+        if knowledge.shared_artifacts() is not None:
+            with self.assertRaisesRegex(ValueError, "批准|approve"):
+                exporting.export_artifact(self.pid)
 
         review.approve_draft(self.pid, "D1")
         approved = projects.read_json(self.pid, "drafts/D1.json", {})
