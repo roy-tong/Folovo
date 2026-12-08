@@ -22,18 +22,21 @@ def normalize(mode: str) -> str:
     return value
 
 
-def gate_policy(mode: str) -> Dict[str, Any]:
+def gate_policy(mode: str, *, editorial_risk: str = "standard") -> Dict[str, Any]:
     mode = normalize(mode)
-    if mode == "copilot":
+    elevated = editorial_risk in ("elevated", "high")
+    if mode == "copilot" or elevated:
         topic = outline = True
     else:
         topic = outline = False
     return {
         "mode": mode,
+        "editorial_risk": editorial_risk,
         "topic": topic,
         "outline": outline,
         "final_approval": True,
         "note": (
+            "高影响内容：选题与大纲都由用户确认。" if elevated else
             "Copilot：选题与大纲都由用户确认。"
             if mode == "copilot" else
             "Delegated/Managed：宿主可按目标确认选题与大纲；证据门、平台限制、数字核查与成稿批准不变。"
@@ -49,4 +52,5 @@ def apply(project_id: str, mode: str = "") -> Dict[str, Any]:
     if mode:
         project["mode"] = normalize(mode)
         projects.save_project(project)
-    return gate_policy(project.get("mode") or "copilot")
+    return gate_policy(project.get("mode") or "copilot",
+                       editorial_risk=(project.get("constraints") or {}).get("editorial_risk", "standard"))

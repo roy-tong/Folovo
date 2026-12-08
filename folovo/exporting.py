@@ -10,11 +10,59 @@ import tempfile
 from pathlib import Path
 from typing import Any, Dict, Optional
 
-from . import review
+from . import __version__, knowledge, platforms, review
 from .normalize import clean_text, iso, now_utc
 from .projects import read_jsonl
 from .platforms import title_of
 from .projects import load_project, project_dir, read_json
+
+
+def export_artifact(project_id: str, draft_id: str = "D1", platform: str = "",
+                    out: str = "", language: str = "zh") -> Dict[str, Any]:
+    shared = knowledge.shared_artifacts()
+    if shared is None:
+        raise ValueError("content artifact export requires ovo-lab")
+    draft = read_json(project_id, f"drafts/{draft_id}.json", {})
+    if not draft:
+        raise ValueError("draft does not exist")
+    target = platform or draft.get("platform") or ""
+    if target != draft.get("platform"):
+        draft = read_json(project_id, f"drafts/{draft_id}-{target}.json", {})
+    approved = review.check_exportable(project_id, draft)
+    if not approved["ok"]:
+        raise ValueError(approved["reason"])
+    policy = platforms.load_profiles().get(target)
+    if not policy:
+        raise ValueError("platform profile does not exist")
+    review_record = approved["review"]
+    content = draft["markdown"]
+    project = load_project(project_id)
+    source_task = ((project.get("host_context") or {}).get("source") or {}).get("task_id", "")
+    if source_task != draft["approved_review"].get("source_task_id", ""):
+        raise ValueError("source task changed; approve this draft against the current task")
+    artifact = shared.require_artifact({
+        "schema": shared.CONTENT_ARTIFACT_SCHEMA,
+        "artifact_id": "folovo-" + shared.artifact_digest(
+            {"project": project_id, "draft": draft["id"], "review": draft["approved_review"]})[-32:],
+        "artifact_type": {"x": "social_post", "email": "email"}.get(target, "long_article"),
+        "platform": target, "language": language, "content": content,
+        "provenance": {
+            "content_engine_version": __version__,
+            "platform_pack_digest": shared.artifact_digest(policy),
+            "prompt_recipe_version": "",
+            "source_digest": shared.artifact_digest({"content": content, "review": review_record}),
+            "source_task_id": source_task,
+        },
+        "checks": [{"id": "draft_approval", "verdict": "PASS", "evidence_ref": review_record["id"]},
+                   {"id": "quality", "verdict": "PASS" if review_record["verdict"] == "PASS"
+                    else "UNCHECKED", "evidence_ref": review_record["id"], "notes": review_record["verdict"]}],
+        "status": "draft_ready", "delivery_state": "not_submitted",
+    })
+    if out:
+        with Path(out).expanduser().open("x", encoding="utf-8") as stream:
+            json.dump(artifact, stream, ensure_ascii=False, indent=2)
+            stream.write("\n")
+    return {"artifact": artifact, "digest": shared.artifact_digest(artifact)}
 
 
 def report_html_path() -> Optional[Path]:
