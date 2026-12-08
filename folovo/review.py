@@ -546,7 +546,36 @@ def check_exportable(project_id: str, draft: Dict[str, Any]) -> Dict[str, Any]:
     return {"ok": True, "review": review}
 
 
-def approve_draft(project_id: str, draft_id: str = "D1") -> Dict[str, Any]:
+def _approval_record(project: Dict[str, Any], review: Dict[str, Any], expected: str,
+                     *, actor: str, note: str, exception_reason: str,
+                     channel: str, approved_at: str) -> Dict[str, Any]:
+    record = {
+        "review_id": review.get("id"),
+        "content_sha256": expected,
+        "review_verdict": review.get("verdict"),
+        "host_context_revision": int(project.get("host_context_revision") or 0),
+        "source_task_id": ((project.get("host_context") or {}).get("source") or {}).get("task_id", ""),
+        "actor": actor,
+        "channel": channel,
+        "approved_at": approved_at,
+        "at": approved_at,
+    }
+    if note.strip():
+        record["note"] = note.strip()
+    if exception_reason.strip():
+        record["exception_reason"] = exception_reason.strip()
+    return record
+
+
+def approve_draft(project_id: str, draft_id: str = "D1", *, actor: str,
+                  note: str = "", allow_unchecked: bool = False,
+                  exception_reason: str = "", channel: str = "api",
+                  approved_at: Optional[str] = None) -> Dict[str, Any]:
+    actor = str(actor or "").strip()
+    if not actor:
+        raise ValueError("内容批准需要具名批准人（--actor NAME），不能用状态代替人工授权")
+    if channel not in ("cli", "api"):
+        raise ValueError("内容批准只接受人工 CLI 或显式 API 通道")
     draft = read_json(project_id, f"drafts/{draft_id}.json")
     if not draft:
         raise FileNotFoundError(f"draft not found: {draft_id}")
@@ -563,17 +592,20 @@ def approve_draft(project_id: str, draft_id: str = "D1") -> Dict[str, Any]:
         raise ValueError("审查记录缺少内容哈希（旧版本记录）；请重新 review")
     if expected != content_sha256(draft.get("markdown") or ""):
         raise ValueError("草稿在审查后被修改，原审查已失效；请重新 review")
-    if review.get("verdict") == "FAIL":
+    verdict = review.get("verdict")
+    if verdict == "FAIL":
         raise ValueError("质量门未通过，不能批准；先修复引用/来源/数字/平台问题")
+    if verdict not in ("PASS", "PASS_WITH_GAP"):
+        if not allow_unchecked:
+            raise ValueError("审查结论不是 PASS/PASS_WITH_GAP；需要显式例外审批（--allow-unchecked）")
+        if not exception_reason.strip():
+            raise ValueError("例外批准必须记录原因（--exception-reason）")
+    approved_at = approved_at or iso(now_utc())
 
     draft["status"] = "approved"
-    draft["approved_review"] = {
-        "review_id": review.get("id"),
-        "content_sha256": expected,
-        "host_context_revision": int(project.get("host_context_revision") or 0),
-        "source_task_id": ((project.get("host_context") or {}).get("source") or {}).get("task_id", ""),
-        "at": iso(now_utc()),
-    }
+    draft["approved_review"] = _approval_record(
+        project, review, expected, actor=actor, note=note,
+        exception_reason=exception_reason, channel=channel, approved_at=approved_at)
     draft["approved_host_context_revision"] = int(project.get("host_context_revision") or 0)
     write_json(project_id, f"drafts/{draft_id}.json", draft)
 
@@ -589,7 +621,10 @@ def approve_draft(project_id: str, draft_id: str = "D1") -> Dict[str, Any]:
             variant_review = _review_for_draft(project_id, variant_doc)
             if projects.dependency_error(project, variant_review, "变体审查记录"):
                 continue
-            if variant_review.get("verdict") == "FAIL":
+            variant_verdict = variant_review.get("verdict")
+            if variant_verdict == "FAIL":
+                continue
+            if variant_verdict not in ("PASS", "PASS_WITH_GAP") and not allow_unchecked:
                 continue
             if variant_review.get("content_sha256") != content_sha256(variant_doc.get("markdown") or ""):
                 continue
@@ -597,13 +632,10 @@ def approve_draft(project_id: str, draft_id: str = "D1") -> Dict[str, Any]:
                 continue
             variant_doc["status"] = "approved"
             variant_doc["approved_via"] = draft_id
-            variant_doc["approved_review"] = {
-                "review_id": variant_review.get("id"),
-                "content_sha256": variant_review.get("content_sha256"),
-                "host_context_revision": int(project.get("host_context_revision") or 0),
-                "source_task_id": draft["approved_review"]["source_task_id"],
-                "at": iso(now_utc()),
-            }
+            variant_doc["approved_review"] = _approval_record(
+                project, variant_review, variant_review.get("content_sha256"),
+                actor=actor, note=note, exception_reason=exception_reason,
+                channel=channel, approved_at=approved_at)
             variant_doc["approved_host_context_revision"] = int(project.get("host_context_revision") or 0)
             write_json(project_id, f"drafts/{variant_id}.json", variant_doc)
             approved_variants.append(variant_id)
