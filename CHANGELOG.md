@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.19.0 — 2026-12-10
+
+### Added
+
+- Delivery Ready, blocked, accepted and rejected transitions emit `delivery.*` / `capability.blocked` events under the outcomes scope. Ready remains a product judgment; accepted and rejected remain separate user facts.
+- Capability fallbacks emit `capability.fallback` under the usage scope. The existing `ovo.capability-usage/1` JSONL and delivery ledger remain authoritative; the adapter is optional and fail-open.
+- MCP `initialize` records `clientInfo` as declared host identity, never as authentication.
+
+### Verification
+
+- `tests.test_capability_log` and `tests.test_delivery`: 30 passed. The full suite passes (259 tests, 7 skipped).
+
 ## 0.18.0 — 2026-12-09
 
 ### Changed

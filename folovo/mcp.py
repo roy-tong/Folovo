@@ -822,6 +822,11 @@ def _handle(message: Dict[str, Any]) -> None:
     params = message.get("params") or {}
 
     if method == "initialize":
+        try:
+            from . import telemetry as _telemetry
+            _telemetry.note_host((params or {}).get("clientInfo"))
+        except Exception:
+            pass
         requested = params.get("protocolVersion") or DEFAULT_PROTOCOL_VERSION
         version = requested if requested in SUPPORTED_PROTOCOL_VERSIONS else DEFAULT_PROTOCOL_VERSION
         _respond(
@@ -859,6 +864,14 @@ def _handle(message: Dict[str, Any]) -> None:
 
 
 def main() -> None:
+    try:
+        from . import telemetry as _telemetry
+        _telemetry.set_entrypoint("mcp")
+        _telemetry.emit("product.invoked", status="pending",
+                        product_event="mcp.server.started",
+                        details={"phase": "startup"})
+    except Exception:
+        pass
     for line in sys.stdin:
         line = line.strip()
         if not line:
