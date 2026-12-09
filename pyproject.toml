@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "folovo"
-version = "0.17.0"
+version = "0.18.0"
 description = "Folovo: from signal to folio. Keyword-driven multi-source content and document intelligence with local time series."
 readme = "README.md"
 requires-python = ">=3.9"
@@ -27,8 +27,8 @@ zh = ["jieba"]
 render = ["markdown-it-py"]
 # Folovo Core is the base install. Professional adds the shared OVO Lab reviewers
 # (deck, language, evidence boundary); Creative also needs a local My Voice renderer.
-professional = ["ovo-lab>=0.8.0"]
-creative = ["ovo-lab>=0.8.0", "markdown-it-py"]
+professional = ["ovo-lab>=0.15.0"]
+creative = ["ovo-lab>=0.15.0", "markdown-it-py"]
 
 [project.scripts]
 folovo = "folovo.cli:main"

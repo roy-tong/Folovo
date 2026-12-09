@@ -1,10 +1,17 @@
 # Feature status
 
-Last updated: 2026-12-08 · Version: 0.17.0
+Last updated: 2026-12-09 · Version: 0.18.0
 
 States: **Available** means exercised end to end and covered by tests. **Preview** means it works but has less mileage or a known gap. **Not yet** means it is designed but not shipped.
 
 Folovo remains in **early preview**. L2/L3 acceptance has not passed and it is not a delegated service. The scenario declarations below are discovery and verification references, not adoption claims.
+
+## Named approval and editorial handoff (0.18.0, 2026-12-09)
+
+- Final approval requires a named human actor and a terminal confirmation: `folovo approve <project> <draft> --actor <name> --confirm`. MCP `folovo_approve` never records approval; it returns the command for the user to run.
+- The approval record binds the review ID, review verdict, content hash, host-context revision and timestamp. Review verdicts outside `PASS` / `PASS_WITH_GAP` require `--allow-unchecked` plus a recorded `--exception-reason`; `FAIL` is always refused.
+- Exported content artifacts carry the same `approval` object. Growovo checks the named actor, channel, review verdict, exception reason, content hash and cited review before accepting the handoff; it still grants no send authorization.
+- **Verification:** `tests/test_review_gates.py` covers the named actor, non-passing exception and MCP refusal; the full offline suite passes. No real named approval or customer adoption has been recorded.
 
 ## Host planning and delegated modes (0.16.0, 2026-12-07)
 
@@ -75,7 +82,7 @@ The actual evaluation entry is `folovo evaluation prepare` / `folovo_evaluation_
 
 ## Known gaps
 
-- Four released-product sessions reached their L2 review points but did not pass L2 acceptance; the direct-polish rerun on 0.11.1 reaches `review_passed` and stops at `approve`. No named human approval, direct-use adoption, passed L2/L3 acceptance or L4 evidence exists yet.
+- Four released-product sessions reached their L2 review points but did not pass L2 acceptance; the direct-polish rerun on 0.11.1 reaches `review_passed` and stops at `approve`. The named-approval mechanism now exists, but no real named-human approval run, direct-use adoption, passed L2/L3 acceptance or L4 evidence exists yet.
 - The three real end-to-end topics were produced on v0.6.0. v0.7.0 and v0.7.1 verified the gate and quality fixes separately, not a new full content chain.
 - Evidence items created before v0.7.0 have no `content_excerpt`; number checks fall back to the 300-character summary until the project is researched again.
 - Direct polish no longer requires external independent sources or an outline. Full articles keep the evidence and outline gates; newsletter fallback preserves the full draft and platform length limits still apply.
