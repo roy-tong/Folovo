@@ -40,6 +40,7 @@ def export_artifact(project_id: str, draft_id: str = "D1", platform: str = "",
     source_task = ((project.get("host_context") or {}).get("source") or {}).get("task_id", "")
     if source_task != draft["approved_review"].get("source_task_id", ""):
         raise ValueError("source task changed; approve this draft against the current task")
+    approval = draft["approved_review"]
     artifact = shared.require_artifact({
         "schema": shared.CONTENT_ARTIFACT_SCHEMA,
         "artifact_id": "folovo-" + shared.artifact_digest(
@@ -56,6 +57,17 @@ def export_artifact(project_id: str, draft_id: str = "D1", platform: str = "",
         "checks": [{"id": "draft_approval", "verdict": "PASS", "evidence_ref": review_record["id"]},
                    {"id": "quality", "verdict": "PASS" if review_record["verdict"] == "PASS"
                     else "UNCHECKED", "evidence_ref": review_record["id"], "notes": review_record["verdict"]}],
+        "approval": {
+            "actor": approval.get("actor", ""), "actor_role": approval.get("actor_role", ""),
+            "approved_at": approval.get("approved_at") or approval.get("at", ""),
+            "review_verdict": approval.get("review_verdict") or review_record.get("verdict", ""),
+            "content_sha256": approval.get("content_sha256", ""),
+            "review_id": approval.get("review_id", ""),
+            "channel": approval.get("channel", ""),
+            **({"note": approval["note"]} if approval.get("note") else {}),
+            **({"exception_reason": approval["exception_reason"]}
+               if approval.get("exception_reason") else {}),
+        },
         "status": "draft_ready", "delivery_state": "not_submitted",
     })
     if out:

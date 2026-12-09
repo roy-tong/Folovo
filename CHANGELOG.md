@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.18.0 — 2026-12-09
+
+### Changed
+
+- Final approval now requires a named human actor and a terminal confirmation. The approval record binds the review ID, review verdict, content hash, host-context revision and timestamp.
+- MCP `folovo_approve` no longer records approval; it returns the terminal command for the named user to run. Approval is separated from ordinary agent tool calls.
+- A review verdict outside `PASS` / `PASS_WITH_GAP` requires `--allow-unchecked` and a recorded exception reason; `FAIL` is always refused.
+- Shared content artifacts carry the same approval object. Growovo checks the approver, channel, verdict, exception, content hash and cited review before accepting a handoff.
+
+### Verification
+
+- The full offline suite passes (257 tests, 7 skipped), including named approval, exception and MCP-refusal cases. No real named approval, publishing outcome or adoption is claimed by this release.
+
 ## 0.17.0 — 2026-12-08
 
 ### Added

@@ -78,7 +78,7 @@ class DeckTierTest(unittest.TestCase):
         generate.confirm_outline(self.pid, outline["id"])
         generate.generate_draft(self.pid, platforms=["wechat"], use_model=False)
         review.review_draft(self.pid, "D1")
-        review.approve_draft(self.pid, "D1")
+        review.approve_draft(self.pid, "D1", actor="tester")
 
     def test_tier_names_are_normalized(self) -> None:
         self.assertEqual(deck.normalize_tier(""), deck.DRAFT_TIER)

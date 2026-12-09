@@ -402,6 +402,11 @@ def approval_error(project: Dict[str, Any], artifact: Dict[str, Any],
         return f"{label} 批准内容哈希与当前审查或草稿不匹配；请重新 approve"
     if not approval.get("review_id") or approval.get("review_id") != review.get("id"):
         return f"{label} 批准记录与当前审查不匹配；请重新 approve"
+    if not str(approval.get("actor") or "").strip():
+        return f"{label} 批准记录缺少具名批准人；请由本人在终端重新 approve"
+    if approval.get("review_verdict") not in ("PASS", "PASS_WITH_GAP") \
+            and not str(approval.get("exception_reason") or "").strip():
+        return f"{label} 例外批准缺少原因；请重新 approve 并记录例外"
     return ""
 
 
