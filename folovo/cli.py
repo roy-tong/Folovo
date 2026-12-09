@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from . import __version__, agent, deck, delivery, evaluation, exporting, generate, ingest, intake, models, platforms, projects, research, review as review_mod, routing, store
+from . import __version__, agent, approval, deck, delivery, evaluation, exporting, generate, ingest, intake, models, platforms, projects, research, review as review_mod, routing, store
 from .cache import fetch_cached
 from .feeds import describe as describe_feeds, profile_feeds
 from .pipeline import latest_run, load_run, run_sweep
@@ -602,13 +602,43 @@ def cmd_review(args: argparse.Namespace) -> int:
 
 
 def cmd_approve(args: argparse.Namespace) -> int:
-    if not args.confirm:
-        print("成稿批准必须由本人在终端确认；加 --confirm 并写明 --actor。", file=sys.stderr)
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        print("成稿批准必须在交互式终端中由本人完成；stdin/stdout 不是 TTY。", file=sys.stderr)
         return 2
-    result = review_mod.approve_draft(
-        args.project, args.draft_id, actor=args.actor, note=args.note or "",
-        allow_unchecked=bool(args.allow_unchecked),
-        exception_reason=args.exception_reason or "", channel="cli")
+    try:
+        preview = review_mod.approval_preview(args.project, args.draft_id)
+    except (OSError, ValueError) as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    fingerprint = preview["content_sha256"].split(":", 1)[-1][:12]
+    print("即将批准成稿：")
+    print(f"  项目：{preview['title']} ({preview['project']})")
+    print(f"  草稿：{preview['draft_id']}｜平台：{preview['platform'] or '-'}")
+    print(f"  审查：{preview['review_id']} / {preview['review_verdict']}")
+    print(f"  内容指纹：{fingerprint}（完整 SHA-256：{preview['content_sha256']}）")
+    if args.allow_unchecked:
+        print(f"  例外：{args.exception_reason or '-'}")
+    phrase = f"APPROVE {preview['draft_id']} {fingerprint}"
+    try:
+        answer = input(f"输入「{phrase}」确认批准，其他输入取消：").strip()
+    except EOFError:
+        print("未收到确认，已取消。", file=sys.stderr)
+        return 2
+    if answer != phrase:
+        print("确认短语不匹配，已取消。", file=sys.stderr)
+        return 2
+    try:
+        token = approval.issue_confirmation(
+            args.project, args.draft_id, preview["review"], args.actor,
+            allow_unchecked=bool(args.allow_unchecked),
+            exception_reason=args.exception_reason or "", channel="cli")
+        result = review_mod.approve_draft(
+            args.project, args.draft_id, actor=args.actor, confirmation_token=token,
+            note=args.note or "", allow_unchecked=bool(args.allow_unchecked),
+            exception_reason=args.exception_reason or "")
+    except (OSError, ValueError) as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
     print(f"已批准 {args.draft_id}；批准人：{result['draft']['approved_review']['actor']}。")
     print(f"下一步：folovo export-draft {args.project} {args.draft_id} --platform <platform>")
     print(f"可选：folovo deck {args.project} {args.draft_id}（生成静态演示稿）")
@@ -1124,7 +1154,6 @@ def build_parser() -> argparse.ArgumentParser:
     approve.add_argument("project")
     approve.add_argument("draft_id", nargs="?", default="D1")
     approve.add_argument("--actor", required=True, help="具名批准人；MCP 不能代填")
-    approve.add_argument("--confirm", action="store_true", help="确认这是本人的人工批准")
     approve.add_argument("--note", default="", help="批准备注")
     approve.add_argument("--allow-unchecked", action="store_true",
                          help="审查结论不是 PASS/PASS_WITH_GAP 时启用显式例外")

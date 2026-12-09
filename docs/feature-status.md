@@ -8,7 +8,7 @@ Folovo remains in **early preview**. L2/L3 acceptance has not passed and it is n
 
 ## Named approval and editorial handoff (0.18.0, 2026-12-09)
 
-- Final approval requires a named human actor and a terminal confirmation: `folovo approve <project> <draft> --actor <name> --confirm`. MCP `folovo_approve` never records approval; it returns the command for the user to run.
+- Final approval requires a named human actor, an interactive TTY and the displayed confirmation phrase (`APPROVE <draft> <content-fingerprint>`). The CLI issues a signed, short-lived confirmation bound to the project, draft, review and content hash; the Python API refuses a bare actor string. MCP `folovo_approve` never records approval; it returns the command for the user to run.
 - The approval record binds the review ID, review verdict, content hash, host-context revision and timestamp. Review verdicts outside `PASS` / `PASS_WITH_GAP` require `--allow-unchecked` plus a recorded `--exception-reason`; `FAIL` is always refused.
 - Exported content artifacts carry the same `approval` object. Growovo checks the named actor, channel, review verdict, exception reason, content hash and cited review before accepting the handoff; it still grants no send authorization.
 - **Verification:** `tests/test_review_gates.py` covers the named actor, non-passing exception and MCP refusal; the full offline suite passes. No real named approval or customer adoption has been recorded.

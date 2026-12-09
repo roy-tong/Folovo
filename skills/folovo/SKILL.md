@@ -10,7 +10,7 @@ Folovo 是 OVO Lab 产品线的内容生产产品，**用户在自己的 Agent �
 1. **内容工作流**（主）：开放输入 → Agent 引导 → 研究 → 证据 → 选题 → 大纲 → 按模式确认 → 平台成稿。
 2. **关键词 sweep**（辅）：给关键词，跑一次多源采集，输出简报和 JSONL，写入 SQLite 时间序列。
 
-**任务驱动，不做定时任务。任务卡和成稿始终由具名本人在终端批准（`approve --actor <name> --confirm`）；选题与大纲由谁确认取决于协作模式：`copilot` 由用户选选题、确认大纲，`delegated` 与 `managed` 由宿主按目标确认这两步。`watch run` 只是显式检查到期项目，不生成内容，也不是后台守护进程。已有原文的直接润色只确认任务与成稿，不制造中间候选。**
+**任务驱动，不做定时任务。任务卡和成稿始终由具名本人在交互式终端批准（`approve --actor <name>`，按提示输入 `APPROVE <draft> <指纹>`）；选题与大纲由谁确认取决于协作模式：`copilot` 由用户选选题、确认大纲，`delegated` 与 `managed` 由宿主按目标确认这两步。`watch run` 只是显式检查到期项目，不生成内容，也不是后台守护进程。已有原文的直接润色只确认任务与成稿，不制造中间候选。**
 
 ## 先调用 next
 
@@ -98,7 +98,7 @@ Folovo 是 OVO Lab 产品线的内容生产产品，**用户在自己的 Agent �
 ./scripts/folovo review embodied D1
 
 # 9. 用户批准后导出
-./scripts/folovo approve embodied D1 --actor <name> --confirm
+./scripts/folovo approve embodied D1 --actor <name>
 ./scripts/folovo export-draft embodied D1 --platform wechat
 ./scripts/folovo export-draft embodied D1 --platform wechat --format both --html-out ./wechat.html
 ./scripts/folovo export-r2p embodied D1 --platform wechat --out ./r2p-package
