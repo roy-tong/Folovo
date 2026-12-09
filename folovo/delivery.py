@@ -34,6 +34,7 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from . import projects
 from . import design as design_mod
+from . import telemetry as ovo_telemetry
 from .normalize import iso, now_utc
 
 COVERAGE_SCHEMA = "folovo.content-coverage/1"
@@ -1128,6 +1129,11 @@ def mark_ready(project_id: str, design_check_path: str = "") -> Dict[str, Any]:
             "reason": "; ".join(blockers)[:400], "at": now,
         })
         projects.record_event(project_id, "delivery_blocked", {"blockers": blockers})
+        ovo_telemetry.emit(
+            "capability.blocked", task_id=ovo_telemetry.safe_id(project_id),
+            run_id=ovo_telemetry.safe_id(project_id), status="blocked",
+            error_code="delivery_blocked", product_event="content.delivery.blocked",
+            details={"stage_id": "delivery", "reason_code": "delivery_blocked"})
         return {"ok": False, "state": "blocked", "blockers": blockers, "delivery": data}
     coverage_path = str(_project_path(project_id, COVERAGE_CHECK_FILE))
     design_path = str(Path(design_check_path).expanduser()) if design_check_path else str(_project_path(project_id, CHECK_FILE))
@@ -1175,6 +1181,12 @@ def mark_ready(project_id: str, design_check_path: str = "") -> Dict[str, Any]:
         "snapshot": snapshot,
     })
     projects.record_event(project_id, "delivery_ready", data["ready"])
+    ovo_telemetry.emit(
+        "delivery.ready", task_id=ovo_telemetry.safe_id(project_id),
+        run_id=ovo_telemetry.safe_id(project_id), status="pending",
+        product_status="ready", product_event="content.delivery.ready",
+        details={"stage_id": "delivery", "artifact_type": "deck",
+                 "artifact_format": (formats[0] if formats else "html")})
     return {"ok": True, "state": "ready", "delivery": data}
 
 
@@ -1230,6 +1242,14 @@ def record_acceptance(project_id: str, accepted: bool, actor: str,
     data["history"] = list(data.get("history") or []) + [{"state": event["to"], "at": now}]
     _save_delivery(project_id, data)
     projects.record_event(project_id, "delivery_" + event["to"], event)
+    ovo_telemetry.emit(
+        "delivery.accepted" if accepted else "delivery.rejected",
+        task_id=ovo_telemetry.safe_id(project_id),
+        run_id=ovo_telemetry.safe_id(project_id), status="completed",
+        product_status="accepted" if accepted else "rejected",
+        product_event="content.delivery." + event["to"],
+        details={"stage_id": "acceptance", "artifact_type": "deck",
+                 "rejection_category": "user_rejected" if not accepted else "accepted"})
     return {"ok": True, "state": data["state"], "false_ready": data["false_ready"],
             "exception": event["exception"], "direct": event["direct"], "delivery": data}
 

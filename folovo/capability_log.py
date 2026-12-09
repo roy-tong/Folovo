@@ -125,6 +125,21 @@ def record(capability: str, *, status: str = "ok", fallback: str = "",
             return {"recorded": False, "reason": "duplicate_in_process", "once_key": key}
         _seen.add(key)
     module = _load()
+    try:
+        from . import telemetry as ovo_telemetry
+        ovo_telemetry.emit(
+            {"ok": "capability.completed", "failed": "capability.failed",
+             "fallback": "capability.fallback"}.get(status, "capability.completed"),
+            status={"ok": "completed", "failed": "failed",
+                    "fallback": "fallback"}.get(status, "unknown"),
+            duration_ms=duration_ms,
+            fallback_code=fallback or None,
+            product_status=status,
+            product_event="capability.shared_layer",
+            details={"phase": "shared_layer", "stage_id": "capability",
+                     "reason_code": fallback or capability})
+    except Exception:
+        pass
     if module is None:
         return {"recorded": False, "reason": "ovo_acceptance not importable",
                 "capability": capability, "status": status}
