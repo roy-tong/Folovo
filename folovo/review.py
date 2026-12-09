@@ -8,7 +8,7 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from . import knowledge, projects, store
+from . import approval, knowledge, projects, store
 from .dedup import cluster_items
 from .normalize import clean_text, iso, now_utc
 from .platforms import fit
@@ -567,15 +567,34 @@ def _approval_record(project: Dict[str, Any], review: Dict[str, Any], expected: 
     return record
 
 
-def approve_draft(project_id: str, draft_id: str = "D1", *, actor: str,
-                  note: str = "", allow_unchecked: bool = False,
-                  exception_reason: str = "", channel: str = "api",
+def approval_preview(project_id: str, draft_id: str = "D1") -> Dict[str, Any]:
+    draft = read_json(project_id, f"drafts/{draft_id}.json")
+    if not draft:
+        raise FileNotFoundError(f"draft not found: {draft_id}")
+    project = load_project(project_id)
+    projects.require_current_dependency(project, draft, "草稿")
+    review = _review_for_draft(project_id, draft)
+    if not review:
+        raise ValueError("没有找到该草稿的审查记录；先运行 review，不能跳过质量门")
+    projects.require_current_dependency(project, review, "审查记录")
+    expected = review.get("content_sha256")
+    if not expected or expected != content_sha256(draft.get("markdown") or ""):
+        raise ValueError("草稿在审查后被修改，原审查已失效；请重新 review")
+    if review.get("verdict") == "FAIL":
+        raise ValueError("质量门未通过，不能批准；先修复引用/来源/数字/平台问题")
+    return {"project": project_id, "title": project.get("title") or project_id,
+            "draft_id": draft_id, "platform": draft.get("platform") or "",
+            "review_id": review.get("id"), "review_verdict": review.get("verdict"),
+            "content_sha256": expected, "review": review}
+
+
+def approve_draft(project_id: str, draft_id: str = "D1", *, actor: str = "",
+                  confirmation_token: str = "", note: str = "",
+                  allow_unchecked: bool = False, exception_reason: str = "",
                   approved_at: Optional[str] = None) -> Dict[str, Any]:
     actor = str(actor or "").strip()
     if not actor:
         raise ValueError("内容批准需要具名批准人（--actor NAME），不能用状态代替人工授权")
-    if channel not in ("cli", "api"):
-        raise ValueError("内容批准只接受人工 CLI 或显式 API 通道")
     draft = read_json(project_id, f"drafts/{draft_id}.json")
     if not draft:
         raise FileNotFoundError(f"draft not found: {draft_id}")
@@ -600,7 +619,14 @@ def approve_draft(project_id: str, draft_id: str = "D1", *, actor: str,
             raise ValueError("审查结论不是 PASS/PASS_WITH_GAP；需要显式例外审批（--allow-unchecked）")
         if not exception_reason.strip():
             raise ValueError("例外批准必须记录原因（--exception-reason）")
-    approved_at = approved_at or iso(now_utc())
+    confirmation = approval.verify_confirmation(
+        confirmation_token, project_id, draft_id, review, actor=actor)
+    if (bool(confirmation["allow_unchecked"]) != bool(allow_unchecked)
+            or confirmation["exception_reason"] != str(exception_reason or "").strip()):
+        raise ValueError("approval confirmation does not match the requested exception")
+    channel = confirmation["channel"]
+    actor = confirmation["actor"]
+    approved_at = approved_at or confirmation["issued_at"]
 
     draft["status"] = "approved"
     draft["approved_review"] = _approval_record(

@@ -21,6 +21,7 @@ from pathlib import Path
 from unittest import mock
 
 from folovo import creative, deck, generate, intake, knowledge, projects, review
+from tests.approval_support import approve
 
 SCORECARD = """# Deck QA 评分表
 
@@ -86,7 +87,7 @@ class CreativePlanTest(unittest.TestCase):
         generate.confirm_outline(self.pid, outline["id"])
         generate.generate_draft(self.pid, platforms=["wechat"], use_model=False)
         review.review_draft(self.pid, "D1")
-        review.approve_draft(self.pid, "D1", actor="tester")
+        approve(self.pid, "D1")
         self.home = Path(self.tmp.name) / "myvoice"
         (self.home / "assets").mkdir(parents=True)
         (self.home / "assets" / "qa-scorecard.md").write_text(SCORECARD, encoding="utf-8")
