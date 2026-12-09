@@ -286,7 +286,7 @@ TOOLS: List[Dict[str, Any]] = [
     },
     {
         "name": "folovo_approve",
-        "description": "Human approval gate. MCP never approves: ask the named user to run `folovo approve <project> <draft> --actor <name> --confirm` in a terminal. This tool only returns that instruction.",
+        "description": "Human approval gate. MCP never approves: ask the named user to run `folovo approve <project> <draft> --actor <name>` in a terminal. This tool only returns that instruction.",
         "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}, "draft_id": {"type": "string", "default": "D1"}}, "required": ["project"]},
     },
     {
@@ -669,7 +669,7 @@ def _call_tool(name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
             "status": "human_confirmation_required", "approved": False,
             "project": project, "draft_id": draft_id,
             "message": "MCP 不能代替本人批准；请让具名用户在终端运行下面的命令。",
-            "next_command": f"folovo approve {project} {draft_id} --actor <name> --confirm",
+            "next_command": f"folovo approve {project} {draft_id} --actor <name>",
         }, ensure_ascii=False, indent=2))
 
     if name == "folovo_export_r2p":
