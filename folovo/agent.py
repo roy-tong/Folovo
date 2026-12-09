@@ -133,7 +133,7 @@ def _draft_next_step(project_id: str, draft: Dict[str, Any]) -> Dict[str, Any]:
             "next_tool": None, "requires_user_confirmation": True,
             "message": "质量门已过；请让具名用户在终端批准成稿，MCP 不能代批。",
             "verdict": review.get("verdict"),
-            "next_command": f"folovo approve {project_id} D1 --actor <name> --confirm",
+            "next_command": f"folovo approve {project_id} D1 --actor <name>",
         }
     return {
         "stage": "export", "project_id": project_id,

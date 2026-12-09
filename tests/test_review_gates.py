@@ -13,6 +13,7 @@ import unittest
 
 from folovo import agent, deck, exporting, generate, host_context, knowledge, platforms, projects, research, review
 from folovo.normalize import iso, now_utc
+from tests.approval_support import approve
 
 FILLER = "这一段是补充背景说明，用来满足平台的最小长度限制，不包含新的事实主张。"
 
@@ -119,7 +120,7 @@ class ReviewGateTest(unittest.TestCase):
     def test_old_revision_draft_is_blocked_at_review_approve_export_and_deck(self) -> None:
         self.write_draft(self.canonical_draft())
         reviewed = review.review_draft(self.pid, "D1")
-        approved = review.approve_draft(self.pid, "D1", actor="tester")
+        approved = approve(self.pid, "D1")
         self.assertEqual(0, reviewed["host_context_revision"])
         self.assertEqual(0, approved["draft"]["approved_review"]["host_context_revision"])
 
@@ -132,7 +133,7 @@ class ReviewGateTest(unittest.TestCase):
         self.assertNotIn("approved_review", stale)
         for call in (
             lambda: review.review_draft(self.pid, "D1"),
-            lambda: review.approve_draft(self.pid, "D1", actor="tester"),
+            lambda: approve(self.pid, "D1"),
             lambda: review.export_draft(self.pid, "D1"),
             lambda: deck.build_brief(self.pid, "D1"),
         ):
@@ -146,13 +147,13 @@ class ReviewGateTest(unittest.TestCase):
         self.write_draft(regenerated)
         current_review = review.review_draft(self.pid, "D1")
         self.assertEqual(1, current_review["host_context_revision"])
-        review.approve_draft(self.pid, "D1", actor="tester")
+        approve(self.pid, "D1")
         self.assertTrue(review.export_draft(self.pid, "D1")["path"])
 
     def test_export_requires_approval_bound_to_current_canonical_review(self) -> None:
         self.write_draft(self.canonical_draft())
         review.review_draft(self.pid, "D1")
-        review.approve_draft(self.pid, "D1", actor="tester")
+        approve(self.pid, "D1")
         if knowledge.shared_artifacts() is not None:
             handoff = exporting.export_artifact(self.pid)
             self.assertEqual(self.canonical, handoff["artifact"]["content"])
@@ -169,7 +170,7 @@ class ReviewGateTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "批准|approve"):
                 exporting.export_artifact(self.pid)
 
-        review.approve_draft(self.pid, "D1", actor="tester")
+        approve(self.pid, "D1")
         approved = projects.read_json(self.pid, "drafts/D1.json", {})
         approved["approved_review"]["content_sha256"] = ""
         self.write_draft(approved)
@@ -182,7 +183,7 @@ class ReviewGateTest(unittest.TestCase):
         self.write_draft(self.canonical_draft(variants=[{
             "platform": "xiaohongshu", "draft_id": "D1-xiaohongshu", "status": "generated"}]))
         review.review_draft(self.pid, "D1")
-        review.approve_draft(self.pid, "D1", actor="tester")
+        approve(self.pid, "D1")
         approved = projects.read_json(self.pid, "drafts/D1-xiaohongshu.json", {})
         self.assertEqual("R-D1-xiaohongshu", approved["approved_review"]["review_id"])
         self.assertTrue(approved["approved_review"]["content_sha256"])
@@ -198,21 +199,21 @@ class ReviewGateTest(unittest.TestCase):
     def test_approve_requires_review_record(self) -> None:
         self.write_draft(self.canonical_draft())
         with self.assertRaises(ValueError) as caught:
-            review.approve_draft(self.pid, "D1", actor="tester")
+            approve(self.pid, "D1")
         self.assertIn("审查记录", str(caught.exception))
 
     def test_approve_rejects_content_changed_after_review(self) -> None:
         self.write_draft(self.canonical_draft())
         quality = review.review_draft(self.pid, "D1")
         self.assertNotEqual(quality["verdict"], "FAIL")
-        review.approve_draft(self.pid, "D1", actor="tester")
+        approve(self.pid, "D1")
         changed = dict(
             self.canonical_draft(self.canonical.replace("[E01]。", "[E01]。补充了一句未复核的话。")),
             status="approved",
         )
         self.write_draft(changed)
         with self.assertRaises(ValueError) as caught:
-            review.approve_draft(self.pid, "D1", actor="tester")
+            approve(self.pid, "D1")
         self.assertIn("修改", str(caught.exception))
 
     def test_approve_rejects_review_of_another_draft(self) -> None:
@@ -221,7 +222,7 @@ class ReviewGateTest(unittest.TestCase):
         second = dict(self.canonical_draft(), id="D2", status="draft_ready")
         projects.write_json(self.pid, "drafts/D2.json", second)
         with self.assertRaises(ValueError) as caught:
-            review.approve_draft(self.pid, "D2", actor="tester")
+            approve(self.pid, "D2")
         self.assertIn("不匹配", str(caught.exception))
 
     def test_variant_with_wrong_number_fails_review_and_export(self) -> None:
@@ -236,7 +237,7 @@ class ReviewGateTest(unittest.TestCase):
         self.assertEqual(quality["verdict"], "FAIL")
         self.assertEqual(quality["checks"]["variants"][0]["verdict"], "FAIL")
         with self.assertRaises(ValueError):
-            review.approve_draft(self.pid, "D1", actor="tester")
+            approve(self.pid, "D1")
         with self.assertRaises(ValueError):
             review.export_draft(self.pid, "D1", platform="xiaohongshu")
 
@@ -251,7 +252,7 @@ class ReviewGateTest(unittest.TestCase):
         self.write_draft(self.canonical_draft(variants=[{"platform": "xiaohongshu", "draft_id": "D1-xiaohongshu", "status": "generated"}]))
         quality = review.review_draft(self.pid, "D1")
         self.assertEqual(quality["verdict"], "PASS")
-        approved = review.approve_draft(self.pid, "D1", actor="tester")
+        approved = approve(self.pid, "D1")
         self.assertIn("D1-xiaohongshu", approved["approved_variants"])
         exported = review.export_draft(self.pid, "D1", platform="xiaohongshu")
         self.assertTrue(exported["path"])
@@ -368,8 +369,10 @@ class ReviewGateTest(unittest.TestCase):
         review.review_draft(self.pid, "D1")
         with self.assertRaisesRegex(ValueError, "具名批准人"):
             review.approve_draft(self.pid, "D1", actor=" ")
-        approved = review.approve_draft(self.pid, "D1", actor="editor-roytong",
-                                        note="accepted for publication", channel="cli")
+        with self.assertRaisesRegex(ValueError, "confirmation"):
+            review.approve_draft(self.pid, "D1", actor="editor-roytong")
+        approved = approve(self.pid, "D1", actor="editor-roytong",
+                           note="accepted for publication")
         record = approved["draft"]["approved_review"]
         self.assertEqual("editor-roytong", record["actor"])
         self.assertEqual("cli", record["channel"])
@@ -389,7 +392,7 @@ class ReviewGateTest(unittest.TestCase):
             review.approve_draft(self.pid, "D1", actor="editor")
         with self.assertRaisesRegex(ValueError, "必须记录原因"):
             review.approve_draft(self.pid, "D1", actor="editor", allow_unchecked=True)
-        approved = review.approve_draft(
+        approved = approve(
             self.pid, "D1", actor="editor", allow_unchecked=True,
             exception_reason="外部来源暂时不可达，编辑接受带缺口发布")
         self.assertEqual("UNCHECKED", approved["draft"]["approved_review"]["review_verdict"])
@@ -398,6 +401,40 @@ class ReviewGateTest(unittest.TestCase):
         self.assertEqual("editor", artifact["approval"]["actor"])
         self.assertEqual("UNCHECKED", artifact["approval"]["review_verdict"])
         self.assertIn("外部来源", artifact["approval"]["exception_reason"])
+
+    def test_approval_confirmation_is_bound_and_expires(self) -> None:
+        from datetime import datetime, timedelta, timezone
+        from folovo import approval
+
+        self.write_draft(self.canonical_draft())
+        quality = review.review_draft(self.pid, "D1")
+        token = approval.issue_confirmation(self.pid, "D1", quality, "editor")
+        payload = approval.verify_confirmation(token, self.pid, "D1", quality)
+        self.assertEqual("editor", payload["actor"])
+        with self.assertRaisesRegex(ValueError, "different|does not match|current review"):
+            approval.verify_confirmation(token, self.pid, "D2", quality)
+        old = datetime.now(timezone.utc) - timedelta(seconds=approval.TOKEN_TTL_SECONDS + 1)
+        expired = approval.issue_confirmation(
+            self.pid, "D1", quality, "editor", issued_at=old.isoformat())
+        with self.assertRaisesRegex(ValueError, "expired"):
+            approval.verify_confirmation(expired, self.pid, "D1", quality)
+
+    def test_cli_approval_refuses_a_non_tty(self) -> None:
+        import argparse
+        import contextlib
+        import io
+        from unittest import mock
+        from folovo import cli
+
+        args = argparse.Namespace(project=self.pid, draft_id="D1", actor="editor",
+                                  allow_unchecked=False, exception_reason="",
+                                  note="")
+        with mock.patch("sys.stdin.isatty", return_value=False), \
+                mock.patch("sys.stdout.isatty", return_value=False), \
+                contextlib.redirect_stderr(io.StringIO()) as error:
+            code = cli.cmd_approve(args)
+        self.assertEqual(2, code)
+        self.assertIn("TTY", error.getvalue())
 
     def test_mcp_approve_returns_a_human_confirmation_request(self) -> None:
         from folovo import mcp

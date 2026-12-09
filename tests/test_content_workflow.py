@@ -7,6 +7,7 @@ from pathlib import Path
 
 from folovo import agent, exporting, generate, host_context, ingest, intake, platforms, projects, research, review
 from folovo.normalize import iso, now_utc
+from tests.approval_support import approve
 
 
 class ContentWorkflowTest(unittest.TestCase):
@@ -97,7 +98,7 @@ class ContentWorkflowTest(unittest.TestCase):
         self.assertTrue(result["variants"])
         quality = review.review_draft(self.pid, "D1")
         self.assertIn(quality["verdict"], ("PASS", "PASS_WITH_GAP"))
-        review.approve_draft(self.pid, "D1", actor="tester")
+        approve(self.pid, "D1")
         exported = review.export_draft(self.pid, "D1", platform="wechat")
         self.assertTrue(Path(exported["path"]).exists())
         html = exporting.export_html(self.pid, "D1", platform="wechat")
@@ -183,7 +184,7 @@ class ContentWorkflowTest(unittest.TestCase):
         step = agent.next_step(self.pid)
         self.assertIn(step["stage"], ("approve", "revise"))
         if step["stage"] == "approve":
-            review.approve_draft(self.pid, "D1", actor="tester")
+            approve(self.pid, "D1")
             self.assertEqual(agent.next_step(self.pid)["stage"], "export")
             review.export_draft(self.pid, "D1", platform="wechat")
             self.assertEqual(agent.next_step(self.pid)["stage"], "done")
@@ -411,7 +412,7 @@ class ContentWorkflowTest(unittest.TestCase):
         generate.confirm_outline(self.pid, outline["id"])
         generate.generate_draft(self.pid, platforms=["wechat"], use_model=False)
         review.review_draft(self.pid, "D1")
-        review.approve_draft(self.pid, "D1", actor="tester")
+        approve(self.pid, "D1")
 
         project = host_context.apply_to_project(self.pid, {
             "schema": "folovo.host-context/2",
@@ -439,7 +440,7 @@ class ContentWorkflowTest(unittest.TestCase):
         generate.confirm_outline(self.pid, outline["id"])
         generate.generate_draft(self.pid, platforms=["wechat"], use_model=False)
         review.review_draft(self.pid, "D1")
-        review.approve_draft(self.pid, "D1", actor="tester")
+        approve(self.pid, "D1")
         return topics, outline
 
     def test_length_change_preserves_topics_but_regenerates_outline_and_downstream(self) -> None:
