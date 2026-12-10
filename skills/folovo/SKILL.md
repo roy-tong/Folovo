@@ -1,6 +1,6 @@
 ---
 name: folovo
-description: Folovo 内容生产工作流：从一篇文章、产品、公司、事件、人物、技术、政策或随机文本出发，先由 Agent 引导补齐平台/读者/目标，再扩展研究、建立证据账本、生成选题和大纲；用户确认后按公众号/小红书/知乎/X 等平台写成有引用的成稿。规范场景为 direct-polish（已有文章直接润色）、open-host-collaboration（宿主上下文与语义产物协作）、creative-deck-delivery（已批准稿生成创意静态 HTML，无 PPTX，视觉 QA 待完成）。也保留关键词多信源 sweep、SQLite 时间序列、MCP/CLI（38 个 MCP 工具）和真实盲评入口。触发词：Folovo、直接润色、文章润色、宿主协作、创意 deck、内容生产、选题、大纲、成稿、事件复盘、产品评测、公司观察、平台改写、公众号、小红书、知乎、多信源采集、研究素材、AIHOT 数据。
+description: Folovo 内容生产工作流：从一篇文章、产品、公司、事件、人物、技术、政策或随机文本出发，先由 Agent 引导补齐平台/读者/目标，再扩展研究、建立证据账本、生成选题和大纲；用户确认后按公众号/小红书/知乎/X 等平台写成有引用的成稿。规范场景为 direct-polish（已有文章直接润色）、open-host-collaboration（宿主上下文与语义产物协作）、creative-deck-delivery（已批准稿生成创意静态 HTML，无 PPTX，视觉 QA 待完成）。也保留可选 `folovo signal` 采集插件（关键词多信源 sweep、SQLite 时间序列）、12 个高层 MCP 工具和真实盲评入口。触发词：Folovo、直接润色、文章润色、宿主协作、创意 deck、内容生产、选题、大纲、成稿、事件复盘、产品评测、公司观察、平台改写、公众号、小红书、知乎、多信源采集、研究素材、AIHOT 数据。
 ---
 
 # Folovo
@@ -8,7 +8,7 @@ description: Folovo 内容生产工作流：从一篇文章、产品、公司、
 Folovo 是 OVO Lab 产品线的内容生产产品，**用户在自己的 Agent 里使用**；Skill/MCP 是主入口，CLI 是调试/headless。，内部引擎叫 **Signal**。它有两种用法：
 
 1. **内容工作流**（主）：开放输入 → Agent 引导 → 研究 → 证据 → 选题 → 大纲 → 按模式确认 → 平台成稿。
-2. **关键词 sweep**（辅）：给关键词，跑一次多源采集，输出简报和 JSONL，写入 SQLite 时间序列。
+2. **`folovo signal`**（可选插件）：需要关键词采集时，`folovo signal sweep` 跑一次多源采集，输出简报和 JSONL，写入 SQLite 时间序列；写作主链不依赖它。
 
 **任务驱动，不做定时任务。任务卡和成稿始终由具名本人在交互式终端批准（`approve --actor <name>`，按提示输入 `APPROVE <draft> <指纹>`）；选题与大纲由谁确认取决于协作模式：`copilot` 由用户选选题、确认大纲，`delegated` 与 `managed` 由宿主按目标确认这两步。`watch run` 只是显式检查到期项目，不生成内容，也不是后台守护进程。已有原文的直接润色只确认任务与成稿，不制造中间候选。**
 
@@ -18,7 +18,7 @@ Folovo 是 OVO Lab 产品线的内容生产产品，**用户在自己的 Agent �
 
 ## 协作模式
 
-默认 `copilot`。需要宿主代确认选题和大纲时，用 `folovo mode <project> delegated`；`folovo watch create <project> --interval-hours 24 --by <name>` 后，`folovo watch status` / `run` 显式检查到期项目。MCP 用 `folovo_mode` 和 `folovo_watch`。模式只改变谁确认中间产物；证据门、平台限制、数字核查和成稿批准在三种模式下完全相同。
+默认 `copilot`。需要宿主代确认选题和大纲时，用 `folovo mode <project> delegated`；`folovo watch create <project> --interval-hours 24 --by <name>` 后，`folovo watch status` / `run` 显式检查到期项目。MCP 用 `folovo_project` 的 `action=mode` / `action=watch`。模式只改变谁确认中间产物；证据门、平台限制、数字核查和成稿批准在三种模式下完全相同。
 
 ## 已有材料与宿主委托
 
@@ -34,11 +34,11 @@ Folovo 是 OVO Lab 产品线的内容生产产品，**用户在自己的 Agent �
 
 | 场景 | 什么时候进入 | 第一入口与预期输出 |
 | --- | --- | --- |
-| `direct-polish` | 用户已有文章，只要润色、压缩或按平台改写，不新增事实 | `./scripts/folovo start <article> --project polish --intent polish` → `./scripts/folovo confirm-task polish`；MCP 依次调用 `folovo_start`（设 `intent=polish`）→ `folovo_confirm_task` → `folovo_apply` → `folovo_next`。确认任务后用 `prompt` / `apply` 或 `folovo_apply` 交草稿，`next` 直接进入 review。输出润色稿、原文数字核查与平台审查；最终批准、独立盲评、直接采用和 L2/L3 仍未验收。 |
+| `direct-polish` | 用户已有文章，只要润色、压缩或按平台改写，不新增事实 | `./scripts/folovo start <article> --project polish --intent polish` → `./scripts/folovo confirm-task polish`；MCP 依次调用 `folovo_start`（设 `intent=polish`）→ `folovo_draft`（`action=confirm_task`）→ `folovo_apply` → `folovo_next`。确认任务后用 `prompt` / `apply` 或 `folovo_apply` 交草稿，`next` 直接进入 review。输出润色稿、原文数字核查与平台审查；最终批准、独立盲评、直接采用和 L2/L3 仍未验收。 |
 | `open-host-collaboration` | 宿主已有读者/产品上下文，或已生成选题、大纲、草稿、平台稿 | `context` / `prompt` / `apply` / `next`；MCP `folovo_context` / `folovo_apply` / `folovo_next`。输出带上下文版本（revision）与来源记录的产物、选择性失效状态和下一步；独立跨宿主真实任务、具名结果验收和 L2/L3 仍未完成。 |
-| `creative-deck-delivery` | 已有批准稿，需要宿主完成创意概念、视觉参考与自由页面 | `deck <project> D1 --tier creative`，再用 `--creative-file`；MCP `folovo_deck` 传 `creative`。输出 `creative-plan.json`、deck brief 和静态 `deck.html`（`pending_visual_qa`）；无 PPTX，独立视觉 QA、真实盲评、采用和 L2/L3 仍未完成。 |
+| `creative-deck-delivery` | 已有批准稿，需要宿主完成创意概念、视觉参考与自由页面 | `deck <project> D1 --tier creative`，再用 `--creative-file`；MCP `folovo_export`（`format=deck`）传 `creative`。输出 `creative-plan.json`、deck brief 和静态 `deck.html`（`pending_visual_qa`）；无 PPTX，独立视觉 QA、真实盲评、采用和 L2/L3 仍未完成。 |
 
-真实比较从 `evaluation prepare` / `folovo_evaluation_prepare` 开始，协议见下文「盲评与真实采用」。准备数据不等于独立评审或通过验收。
+真实比较从 CLI `evaluation prepare` 开始，协议见下文「盲评与真实采用」。准备数据不等于独立评审或通过验收。
 
 ## 什么时候用
 
@@ -46,7 +46,7 @@ Folovo 是 OVO Lab 产品线的内容生产产品，**用户在自己的 Agent �
 - 用户说“帮我找选题/大纲/写一篇”，但还没想清楚平台、读者、角度。
 - 用户要把同一篇内容改成公众号/小红书/知乎/X 版本。
 - 用户要一份可追溯的证据清单，再决定写什么。
-- 用户要关键词监测/资料收集（用 sweep）。
+- 用户要关键词监测/资料收集（用 `folovo signal sweep`）。
 
 不用于：纯事实问答、直接洗稿、绕过付费墙、自动发布、无人值守写作。
 
@@ -109,7 +109,21 @@ Folovo 是 OVO Lab 产品线的内容生产产品，**用户在自己的 Agent �
 
 离线/无模型时加 `--no-model`，会生成**骨架稿**并在草稿里标注；接入宿主模型或 API 后才生成完整长稿。
 
-`deck` 是导出后的可选动作，不是第五道门。结构草稿和专业版读取已批准稿及证据，只执行 My Voice `manifest.json` 为 Document Renderer 声明的 executable；本次新生成的非空 HTML 与匹配的有效 `render-manifest.json` 同时存在才算渲染成功。导出记录实际模块与 executable 的完整身份哈希。`--tier creative` 生成 `creative-plan.json`（业务目标、受众、事实、缺口与分镜按证据填好，概念、母题、艺术指导和 3–5 张视觉参考留 `pending_author`）与不含固定页的 `deck-brief.json`；宿主按 pending 字段写完后提交概念、视觉参考及自由 HTML 页面到 `deck ... --creative-file creative.json`（MCP `folovo_deck` 的 `creative` 对象），生成实际 `deck.html`，状态为 `pending_visual_qa`。数字必须能在材料中找到；功能成功不等于视觉验收。不承诺 PPTX，不把 HTML 说成可编辑演示文件。导出同时返回 `layout_audit` 和 `deck_review`（`ovo.deck-review/1`：标题承诺数量与页面条目对账、字号下限、每页文字预算、深浅主题翻转、舞台居中与安全区、实测页/栏版心、卡片中部空洞、页脚重叠、破图、叙事节拍、图表与源锚点覆盖、主线页序、证据边界页位置）。创意档没有浏览器 measurements 时是 `UNCHECKED`，不是 `PASS`；error 级问题须写明 `audit_acknowledgement` 才可放行。改版前跑 `python3 -m ovo_content deck diff 旧.json 新.json`。
+`deck` 是导出后的可选动作，不是第五道门。结构草稿和专业版读取已批准稿及证据，只执行 My Voice `manifest.json` 为 Document Renderer 声明的 executable；本次新生成的非空 HTML 与匹配的有效 `render-manifest.json` 同时存在才算渲染成功。导出记录实际模块与 executable 的完整身份哈希。`--tier creative` 生成 `creative-plan.json`（业务目标、受众、事实、缺口与分镜按证据填好，概念、母题、艺术指导和 3–5 张视觉参考留 `pending_author`）与不含固定页的 `deck-brief.json`；宿主按 pending 字段写完后提交概念、视觉参考及自由 HTML 页面到 `deck ... --creative-file creative.json`（MCP `folovo_export` 的 `format=deck` + `creative` 对象），生成实际 `deck.html`，状态为 `pending_visual_qa`。数字必须能在材料中找到；功能成功不等于视觉验收。不承诺 PPTX，不把 HTML 说成可编辑演示文件。导出同时返回 `layout_audit` 和 `deck_review`（`ovo.deck-review/1`：标题承诺数量与页面条目对账、字号下限、每页文字预算、深浅主题翻转、舞台居中与安全区、实测页/栏版心、卡片中部空洞、页脚重叠、破图、叙事节拍、图表与源锚点覆盖、主线页序、证据边界页位置）。创意档没有浏览器 measurements 时是 `UNCHECKED`，不是 `PASS`；error 级问题须写明 `audit_acknowledgement` 才可放行。改版前跑 `python3 -m ovo_content deck diff 旧.json 新.json`。
+
+## 一次导出公众号、博客和演示稿
+
+准备已审查批准的主稿和所需平台稿。在仓库中安装可选依赖 `python3 -m pip install '.[editions]'`，再运行以下命令。
+
+```bash
+folovo export-draft PROJECT D1 --format editions --targets wechat blog deck pptx
+```
+
+MCP 使用 `folovo_export`，传 `format="editions"` 和 `targets=["wechat","blog","deck","pptx"]`。省略 targets 默认导出四种格式。用 `--out` 指定一个新目录，默认在项目 exports 下创建独立目录。任一目标缺少批准或渲染失败，整包停止，已有导出保留。
+
+- `wechat.html` 是适合粘贴到公众号编辑器的内联样式片段，`blog.html` 是带响应式排版和章节导航的独立页面。两者按平台读取获批文案。缺少博客变体时可只选 `--targets wechat deck pptx`。
+- `deck.html` 与 `deck.pptx` 按主稿或 `--platform` 指定的批准稿共同分页。HTML 演示使用本机 My Voice 的 Document Renderer，可用 `FOLOVO_MYVOICE_HOME` 指定目录。PPTX 使用原生文本框和来源链接。演示版将表格转为逐行文字，图片采用替代文字或链接，原链接进入清单和讲者备注。自由构图请使用 `deck --tier creative`。
+- `editions.json` 记录各目标所用的稿件、审查、内容哈希、区块、引用、分页、对象坐标和文件哈希。区块标识基于内容和同内容出现次数。输出等待视觉复核，公众号还需在编辑器检查链接与图片。此命令只写本地文件。
 
 ## 专业交付闭环（deck 之后）
 
@@ -159,7 +173,7 @@ Folovo 是 OVO Lab 产品线的内容生产产品，**用户在自己的 Agent �
 
 ## 盲评与真实采用
 
-比较内容或视觉候选时，使用同一核心的五个动作：CLI `evaluation prepare|submit|reveal|adopt|report`；MCP `folovo_evaluation_prepare` / `folovo_evaluation_submit` / `folovo_evaluation_reveal` / `folovo_evaluation_adopt` / `folovo_evaluation_report`。
+比较内容或视觉候选时，使用同一核心的五个动作：CLI `evaluation prepare|submit|reveal|adopt|report`；CLI `folovo evaluation prepare|submit|reveal|adopt|report`；盲评不再暴露为 MCP 工具。
 
 - `prepare` 的每个候选必须同时提供原始 `path` 和单独、已授权的盲化 `review_path`（CLI 用成对的 `--candidate` / `--review`）。缺盲化版本就停止。公开包只含盲化字节、随机不透明 ID 和相对文件名；原始字节、双重 hash 与身份映射留在 `private/`。
 - `submit` 只接受真实独立人类评审人的身份与独立性声明，且在 reveal 前锁定全部候选的评审，并写入独立协调者 hash 链。**不得把生产 Agent 自己的评审当作独立验收**，不得代替人类声明、打分或采用。
@@ -259,33 +273,17 @@ Folovo 是 agent 产品，优先用宿主 Agent 的搜索：
 
 verdict：`PASS` / `PASS_WITH_GAP` / `FAIL`。FAIL 不能 `approve`。
 
-## 关键词 sweep（保留）
+## 关键词采集（可选插件）
 
 ```bash
-./scripts/folovo sweep "具身智能" --days 7 --limit 60
-./scripts/folovo sweep "机器人" --profile rsshub
-./scripts/folovo history --query "机器人" --days 30
-./scripts/folovo trend "机器人" --days 30
-./scripts/folovo feeds
+./scripts/folovo signal sweep "具身智能" --days 7 --limit 60
+./scripts/folovo signal history --query "机器人" --days 30
+./scripts/folovo signal trend "机器人" --days 30
 ```
 
 ## 输出
 
-内容项目：
-
-```text
-~/.folovo/projects/<project_id>/
-├── project.json
-├── conversation.jsonl
-├── sources.jsonl / items.jsonl / facts.jsonl / entities.json / coverage.json
-├── topics.json
-├── outlines/<id>.json
-├── drafts/<id>.json / <id>.md / <id>-<platform>.md
-├── reviews/<id>.json
-└── exports/<id>-<platform>.md
-```
-
-sweep 输出仍在 `runs/<时间>-<关键词>-<短id>/`。
+内容项目在 `~/.folovo/projects/<project_id>/`：`project.json`、`conversation.jsonl`、`items.jsonl / facts.jsonl / entities.json / coverage.json`、`topics.json`、`outlines/`、`drafts/`、`reviews/`、`exports/`。`signal sweep` 输出仍在 `runs/<时间>-<关键词>-<短id>/`。
 
 ## 边界
 

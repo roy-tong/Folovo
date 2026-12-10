@@ -102,11 +102,11 @@ class ModeRoutingTest(unittest.TestCase):
 
     def test_mcp_sets_and_reads_the_same_mode(self):
         payload = json.loads(mcp._call_tool(
-            "folovo_mode", {"project": self.pid, "mode": "delegated"})["content"][0]["text"])
+            "folovo_project", {"action": "mode", "project": self.pid, "mode": "delegated"})["content"][0]["text"])
         self.assertEqual("delegated", payload["mode"])
         self.assertFalse(payload["topic"])
         current = json.loads(mcp._call_tool(
-            "folovo_mode", {"project": self.pid})["content"][0]["text"])
+            "folovo_project", {"action": "mode", "project": self.pid})["content"][0]["text"])
         self.assertEqual("delegated", current["mode"])
 
 

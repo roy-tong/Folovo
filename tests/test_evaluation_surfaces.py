@@ -56,32 +56,22 @@ class EvaluationSurfaceTest(unittest.TestCase):
                     self.assertEqual(expected, self.invoke_cli(argv))
                     call.assert_called_once()
 
-    def test_mcp_exposes_all_five_operations_and_delegates(self) -> None:
+    def test_evaluation_is_cli_only_and_not_exposed_over_mcp(self) -> None:
         expected_names = {
             "folovo_evaluation_prepare", "folovo_evaluation_submit", "folovo_evaluation_reveal",
             "folovo_evaluation_adopt", "folovo_evaluation_report",
         }
-        self.assertTrue(expected_names.issubset({tool["name"] for tool in mcp.TOOLS}))
-        cases = [
-            ("prepare", {"candidates": [{"path": str(self.candidate), "review_path": str(self.review_candidate)}], "out": str(self.run), "visual_required": False}, {"result": "not_run"}),
-            ("submit", {"run": str(self.run), "review": {"reviews": []}}, {"ok": True}),
-            ("reveal", {"run": str(self.run)}, {"status": "revealed"}),
-            ("adopt", {"run": str(self.run), "decision": "rejected", "actor": "human-owner"}, {"decision": "rejected"}),
-            ("report", {"run": str(self.run)}, {"result": "not_run"}),
-        ]
-        for function, arguments, expected in cases:
-            with self.subTest(function=function):
-                with mock.patch.object(evaluation, function, return_value=expected) as call:
-                    response = mcp._call_tool("folovo_evaluation_" + function, arguments)
-                    self.assertFalse(response.get("isError", False))
-                    self.assertEqual(expected, json.loads(response["content"][0]["text"]))
-                    call.assert_called_once()
+        self.assertFalse(expected_names & {tool["name"] for tool in mcp.TOOLS})
+        self.assertIn("CLI-only", mcp.SERVER_INSTRUCTIONS)
+        for name in expected_names:
+            response = mcp._call_tool(name, {})
+            self.assertTrue(response.get("isError", False))
 
     def test_skill_forbids_producer_self_certification(self) -> None:
         text = (Path(__file__).resolve().parents[1] / "skills" / "folovo" / "SKILL.md").read_text(encoding="utf-8")
         self.assertIn("不得把生产 Agent 自己的评审当作独立验收", text)
         self.assertIn("pending_human_review", text)
-        self.assertIn("folovo_evaluation_prepare", text)
+        self.assertIn("folovo evaluation prepare", text)
 
 
 if __name__ == "__main__":

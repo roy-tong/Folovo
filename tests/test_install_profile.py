@@ -55,7 +55,7 @@ class PackagingTest(unittest.TestCase):
 
     def test_mcp_profile_reports_the_requirement(self):
         payload = json.loads(mcp._call_tool(
-            "folovo_profile", {"require": "core"})["content"][0]["text"])
+            "folovo_project", {"action": "profile", "require": "core"})["content"][0]["text"])
         self.assertTrue(payload["meets_required"])
         self.assertEqual("core", payload["required"])
 

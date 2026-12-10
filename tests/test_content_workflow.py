@@ -190,7 +190,8 @@ class ContentWorkflowTest(unittest.TestCase):
     def test_next_state_machine(self) -> None:
         step = agent.next_step(self.pid)
         self.assertEqual(step["stage"], "intake")
-        self.assertEqual(step["next_tool"], "folovo_answer")
+        self.assertEqual(step["next_tool"], "folovo_draft")
+        self.assertEqual(step["next_args"], {"action": "answer"})
         intake.apply_defaults(self.pid)
         intake.confirm_task(self.pid)
         self.assertEqual(agent.next_step(self.pid)["stage"], "topics")
@@ -216,7 +217,8 @@ class ContentWorkflowTest(unittest.TestCase):
     def test_host_open_actions_keep_guided_workflow_and_add_recommendations(self) -> None:
         step = agent.next_step(self.pid)
         self.assertEqual("intake", step["stage"])
-        self.assertEqual("folovo_answer", step["next_tool"])
+        self.assertEqual("folovo_draft", step["next_tool"])
+        self.assertEqual({"action": "answer"}, step["next_args"])
         self.assertEqual("in_progress", step["state"])
         self.assertTrue(step["recommended_actions"])
         intake.apply_defaults(self.pid)
@@ -331,7 +333,8 @@ class ContentWorkflowTest(unittest.TestCase):
         })
         step = agent.next_step(pid)
         self.assertEqual(step["stage"], "research")
-        self.assertEqual(step["next_tool"], "folovo_search_plan")
+        self.assertEqual(step["next_tool"], "folovo_research")
+        self.assertEqual(step["next_args"], {"action": "search_plan"})
         self.assertTrue(step["gaps"])
         self.assertIn("accept-gap", step["escape_command"])
         with self.assertRaises(ValueError):

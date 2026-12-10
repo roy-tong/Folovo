@@ -4,7 +4,7 @@
 
 **From signal to folio.**
 
-Folovo is agent-native professional information and content operations. Bring an article, a product, a company, an event, or a half-formed thought. Your agent uses Folovo to find the evidence, propose topics, build an outline, and draft for the platform you actually publish on. The same evidence ledger can become a static HTML deck; reports and PPTX are next.
+Folovo is agent-native professional information and content operations. Bring an article, a product, a company, an event, or a half-formed thought. Your agent uses Folovo to find the evidence, propose topics, build an outline, and draft for the platform you actually publish on. The same evidence ledger can become a static HTML deck; the editions export also supports editable PowerPoint text.
 
 It is not a generic writing tool or a prompt wrapper that writes faster. It keeps an evidence ledger, stops when the evidence is thin, and asks you to confirm the task and the final draft. Topic and outline confirmation follows the collaboration mode you choose.
 
@@ -31,7 +31,7 @@ Folovo closes that gap by making evidence and human judgement part of the produc
 3. **Propose topics, then an outline.** You get 3–5 evidence-grounded angles with the thesis, the gap and the risk. In `copilot` mode you pick one and confirm the outline; in `delegated` or `managed` mode the host may confirm both from the goal you stated.
 4. **Draft for the platform.** WeChat, Xiaohongshu, Zhihu, X, blog, newsletter, LinkedIn or video script. Each platform has its own length, structure and paragraph limits; a draft that breaks them fails review instead of shipping.
 5. **Review before publish.** Citation integrity, unsupported claims, number checks against the full source excerpt, source diversity and platform fit. You approve the final draft.
-6. **Turn the approved draft into a static HTML deck (optional).** Folovo builds a structured deck brief from the same evidence ledger and validates page density, typography, visual collisions, source traceability and narrative coverage before export. Creative decks require browser-measured layout evidence (`UNCHECKED` is never treated as `PASS`), and PowerPoint (`.pptx`) export is not implemented yet.
+6. **Turn the approved draft into a static HTML deck (optional).** Folovo builds a structured deck brief from the same evidence ledger and validates page density, typography, visual collisions, source traceability and narrative coverage before export. Creative decks require browser-measured layout evidence (`UNCHECKED` is never treated as `PASS`), and editable PowerPoint text is available through the editions export.
 
 ## Scenario entries
 
@@ -39,11 +39,17 @@ The public capability manifest and these docs use the same three scenario IDs. F
 
 | Scenario | Entrypoints | Expected output and missing acceptance |
 | --- | --- | --- |
-| `direct-polish` | CLI `start --intent polish` → `confirm-task` → `prompt` / `apply` → `next`; MCP `folovo_start` → `folovo_confirm_task` → `folovo_apply` → `folovo_next` | A polished draft, original-number checks and platform review without research, topics or an outline. Named final approval, independent blind review, direct-use adoption and L2/L3 are still missing. |
+| `direct-polish` | CLI `start --intent polish` → `confirm-task` → `prompt` / `apply` → `next`; MCP `folovo_start` → `folovo_draft`（`action=confirm_task`）→ `folovo_apply` → `folovo_next` | A polished draft, original-number checks and platform review without research, topics or an outline. Named final approval, independent blind review, direct-use adoption and L2/L3 are still missing. |
 | `open-host-collaboration` | CLI `context` / `prompt` / `apply` / `next`; MCP `folovo_context`, `folovo_apply`, `folovo_next` | Revision-bound host artifacts, provenance, selective invalidation and the current next action. Independent cross-host real-task acceptance, named outcome acceptance and L2/L3 are still missing. |
-| `creative-deck-delivery` | CLI `deck --tier creative`, then `--creative-file`; MCP `folovo_deck` with `creative` | `creative-plan.json`, a deck brief and host-attributed static `deck.html` marked `pending_visual_qa`. No PPTX. Independent visual QA, real blind review, adoption and L2/L3 are still missing. |
+| `creative-deck-delivery` | CLI `deck --tier creative`, then `--creative-file`; MCP `folovo_export` with `format=deck` and `creative` | `creative-plan.json`, a deck brief and host-attributed static `deck.html` marked `pending_visual_qa`. No PPTX. Independent visual QA, real blind review, adoption and L2/L3 are still missing. |
 
-For an actual comparison, use `folovo evaluation prepare` or MCP `folovo_evaluation_prepare`, then follow [the evaluation protocol](docs/evaluation.md). Preparation stays `not_run` / `pending_human_review`; the producing agent cannot supply independent review or adoption.
+For an actual comparison, use `folovo evaluation prepare` or CLI `folovo evaluation prepare`, then follow [the evaluation protocol](docs/evaluation.md). Preparation stays `not_run` / `pending_human_review`; the producing agent cannot supply independent review or adoption.
+
+## Export multiple editions
+
+Install `python3 -m pip install '.[editions]'` in the checkout. Run `folovo export-draft PROJECT D1 --format editions --targets wechat blog deck pptx` or use `folovo_export` with `format="editions"` and the same targets as an array. All four are selected by default. Each run creates a new local directory. An existing destination or an unapproved target stops the export.
+
+WeChat gets an inline-styled HTML fragment and the blog gets a responsive page, each from its approved platform text. HTML slides and editable PowerPoint text boxes use the same page plan from the approved primary draft or the version selected with `--platform`. HTML slides require the My Voice Document Renderer (`FOLOVO_MYVOICE_HOME`). Slides show tables as text rows and images as descriptions or links. The manifest `editions.json` records block IDs, evidence, object placement and file hashes. Check each output visually and preview the fragment in the WeChat editor before publication.
 
 ## How the gates work
 
@@ -181,7 +187,7 @@ Folovo is an **early preview** and OVO Lab’s professional information and cont
 - v0.11.1 lets direct polish generate from the original text without an O1 outline and keeps section bodies in the newsletter fallback. Full article evidence and outline gates remain.
 - v0.11.0 adds direct host delegation for sufficient existing material, CLI/MCP context and semantic submission, selective downstream invalidation, compiled shared policies, real shared parsing/acquisition, and free-form Creative Direction HTML. Polish checks numbers against the original without imposing research or article-length gates. Synthetic cross-host and visual fixtures pass; customer acceptance remains unclaimed.
 - v0.10.0 adds intent routing (polish / opinion / hot-take / deep article / report / BP), task-scoped host context and host submissions, open host actions alongside `next_tool`, and a shared knowledge bridge with capability-usage records. Deck export prefers an approved platform variant and records renderer identity; Xiaohongshu uses the profile max of 900 characters instead of a hardcoded 700.
-- Current outputs are articles, platform drafts, and the optional static HTML deck. Reports and PPTX are not shipped yet.
+- Current outputs are articles, platform drafts, and the optional static HTML deck. The editions export includes editable PowerPoint text.
 - The three real topics were produced on v0.6.0; v0.7.0–v0.7.1 added the evidence gate and quality fixes.
 - **Renamed from Topicovo in v0.8.0.** Move an existing `~/.topicovo` to `~/.folovo`, and rename `TOPICOVO_*` environment variables to `FOLOVO_*`.
 - The Skill and MCP surfaces are new; the CLI has the most mileage.

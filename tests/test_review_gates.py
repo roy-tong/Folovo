@@ -439,7 +439,7 @@ class ReviewGateTest(unittest.TestCase):
     def test_mcp_approve_returns_a_human_confirmation_request(self) -> None:
         from folovo import mcp
 
-        payload = mcp._call_tool("folovo_approve", {"project": self.pid})
+        payload = mcp._call_tool("folovo_review", {"action": "approve", "project": self.pid})
         result = json.loads(payload["content"][0]["text"])
         self.assertEqual("human_confirmation_required", result["status"])
         self.assertFalse(result["approved"])

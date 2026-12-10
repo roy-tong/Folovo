@@ -11,7 +11,7 @@ requires-python = ">=3.9"
 license = { text = "MIT" }
 authors = [{ name = "Roy.Tong" }]
 keywords = ["content-production", "document-production", "reports", "presentations", "research", "intelligence", "rss", "aihot", "mcp", "agent-skill"]
-dependencies = []
+dependencies = ["ovo-lab>=0.17.0"]
 
 [project.urls]
 Homepage = "https://roy-tong.github.io/ovo/folovo/"
@@ -26,6 +26,7 @@ extract = ["trafilatura", "feedparser", "beautifulsoup4", "lxml", "lxml_html_cle
 dedupe = ["rapidfuzz"]
 zh = ["jieba"]
 render = ["markdown-it-py"]
+editions = ["markdown-it-py>=3", "python-pptx>=1.0"]
 # Folovo Core is the base install. Professional adds the shared OVO Lab reviewers
 # (deck, language, evidence boundary); Creative also needs a local My Voice renderer.
 professional = ["ovo-lab>=0.15.0"]

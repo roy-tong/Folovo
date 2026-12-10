@@ -36,7 +36,7 @@ class CapabilityDeclarationTest(unittest.TestCase):
                     self.assertIn(marker, text)
 
     def test_direct_polish_mcp_flow_includes_task_confirmation_everywhere(self) -> None:
-        flow = ("folovo_start", "folovo_confirm_task", "folovo_apply", "folovo_next")
+        flow = ("folovo_start", "folovo_draft", "folovo_apply", "folovo_next")
         for path in SURFACES:
             text = path.read_text(encoding="utf-8")
             for name in flow:
@@ -45,7 +45,7 @@ class CapabilityDeclarationTest(unittest.TestCase):
         for name in flow:
             self.assertIn(name, mcp.SERVER_INSTRUCTIONS)
         self.assertIn(
-            "direct-polish uses folovo_start with intent=polish, then folovo_confirm_task, folovo_apply and folovo_next",
+            "direct-polish uses folovo_start with intent=polish, then folovo_draft action=confirm_task, folovo_apply and folovo_next",
             mcp.SERVER_INSTRUCTIONS,
         )
 
@@ -61,25 +61,38 @@ class CapabilityDeclarationTest(unittest.TestCase):
                 self.assertTrue("not a delegated service" in text or "不是委托服务" in text)
 
     def test_mcp_tool_catalog_and_deck_renderers(self) -> None:
-        self.assertEqual(39, len(mcp.TOOLS))
-        for name in ("folovo_mode", "folovo_watch", "folovo_profile", "folovo_editorial_memory"):
+        self.assertEqual(12, len(mcp.TOOLS))
+        for name in ("folovo_project", "folovo_research", "folovo_draft", "folovo_review",
+                     "folovo_export", "folovo_status", "folovo_editorial_memory"):
             self.assertIn(name, {tool["name"] for tool in mcp.TOOLS})
         for scenario_id in SCENARIO_IDS:
             self.assertIn(scenario_id, mcp.SERVER_INSTRUCTIONS)
         for name in ("folovo_evaluation_prepare", "folovo_evaluation_submit", "folovo_evaluation_reveal",
                      "folovo_evaluation_adopt", "folovo_evaluation_report"):
-            self.assertIn(name, mcp.SERVER_INSTRUCTIONS)
-        deck = next(tool for tool in mcp.TOOLS if tool["name"] == "folovo_deck")
+            self.assertNotIn(name, {tool["name"] for tool in mcp.TOOLS})
+        self.assertIn("CLI-only", mcp.SERVER_INSTRUCTIONS)
+        deck = next(tool for tool in mcp.TOOLS if tool["name"] == "folovo_export")
         description = deck["description"].lower()
-        for marker in ("document renderer", "structural", "professional", "host", "pending_visual_qa", "no pptx"):
+        for marker in ("editions", "pptx", "creative", "pending_visual_qa", "deck-review"):
             self.assertIn(marker, description)
         self.assertNotIn("folovo_prompt", {tool["name"] for tool in mcp.TOOLS})
+
+    def test_every_next_tool_is_exposed_by_tools_list(self) -> None:
+        import re
+        from folovo import agent
+
+        source = Path(agent.__file__).read_text(encoding="utf-8")
+        declared = set(re.findall(r'"(?:optional_)?next_tool": "([^"]+)"', source))
+        self.assertTrue(declared, "agent.py 没有声明任何 next_tool")
+        exposed = {tool["name"] for tool in mcp.TOOLS}
+        self.assertLessEqual(declared, exposed,
+                             "agent.py 声明了 tools/list 未暴露的工具：%r" % sorted(declared - exposed))
 
     def test_feature_status_separates_cli_and_mcp_entrypoints(self) -> None:
         text = (ROOT / "docs" / "feature-status.md").read_text(encoding="utf-8")
         self.assertNotIn("CLI/MCP `context` / `prompt`", text)
         self.assertIn("MCP `folovo_context` / `folovo_apply` / `folovo_next`", text)
-        self.assertIn("MCP `folovo_start` / `folovo_confirm_task` / `folovo_apply` / `folovo_next`", text)
+        self.assertIn("MCP `folovo_start` / `folovo_draft` / `folovo_apply` / `folovo_next`", text)
 
 
 if __name__ == "__main__":
