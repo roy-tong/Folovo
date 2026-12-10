@@ -187,7 +187,12 @@ def run_sweep(
                 "error": f"{type(exc).__name__}: {exc}",
             }
     (run_dir / "run.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
-
+    _telemetry.emit(
+        "capability.completed", status="completed",
+        product_event="content.source.discovered",
+        details={"phase": "discovery", "stage_id": "sweep",
+                 "source_count": len(selected), "record_count": len(items),
+                 "record_count_bucket": _bucket(len(items))})
     return {
         "run_dir": str(run_dir),
         "brief": brief,
@@ -209,12 +214,6 @@ def load_run(run_dir: str) -> Dict[str, Any]:
             line = line.strip()
             if line:
                 items.append(json.loads(line))
-    _telemetry.emit(
-        "capability.completed", status="completed",
-        product_event="content.source.discovered",
-        details={"phase": "discovery", "stage_id": "sweep",
-                 "source_count": len(selected), "record_count": len(items),
-                 "record_count_bucket": _bucket(len(items))})
     return {"run_dir": str(path), "manifest": manifest, "brief": brief, "items": items}
 
 

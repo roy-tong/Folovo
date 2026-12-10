@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.20.2 — 2026-12-10
+
+### Fixed
+
+- `load_run` no longer references `selected` or emits a discovery event; `folovo show` reads an existing run safely.
+- `content.source.discovered` is emitted by `run_sweep`, where discovery actually happens.
+- MCP tool calls carry an explicit attempt ID.
+
+### Verification
+
+- Full suite: 260 passed, 7 skipped; new `load_run` regression covers `folovo show`.
 ## 0.20.1 — 2026-12-10
 
 ### Added
