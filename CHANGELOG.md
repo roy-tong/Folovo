@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.20.3 — 2026-12-10
+
+### Added
+
+- Content workflow events carry one stable `content_task_id` (`ct_…`) from research through export and delivery, distinct from `project_id`. Timeline, topic, outline, draft, review, export and delivery events can be grouped into the same content task.
+
+### Verification
+
+- Full suite: 261 passed, 7 skipped.
+
 ## 0.20.2 — 2026-12-10
 
 ### Fixed

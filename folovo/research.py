@@ -492,7 +492,7 @@ def run_research(
     project["status"] = "research_ready"
     save_project(project)
     _telemetry.emit("capability.completed", status="completed",
-                    product_event="content.research.completed",
+                    product_event="content.research.completed", task_id=projects.content_task_id(project_id),
                     details={"phase": "research", "stage_id": "research",
                              "source_count": len(source_rows), "record_count": len(items),
                              "record_count_bucket": (

@@ -108,6 +108,30 @@ class ContentWorkflowTest(unittest.TestCase):
         self.assertTrue((Path(package["package"]) / "draft.md").exists())
         self.assertTrue((Path(package["package"]) / "evidence.jsonl").exists())
 
+    def test_content_events_carry_one_task_identity(self) -> None:
+        task_id = projects.content_task_id(self.pid)
+        self.assertTrue(task_id.startswith("ct_"))
+        self.assertNotEqual(self.pid, task_id)
+        self.assertEqual(task_id, projects.content_task_id(self.pid))
+        intake.apply_defaults(self.pid)
+        intake.confirm_task(self.pid)
+        captured = []
+        original = generate._telemetry.emit
+
+        def capture(event_type, **kwargs):
+            captured.append((event_type, kwargs))
+            return {"recorded": True}
+
+        generate._telemetry.emit = capture
+        try:
+            topics = generate.generate_topics(self.pid, count=3, use_model=False)
+            generate.select_topic(self.pid, topics[0]["id"])
+        finally:
+            generate._telemetry.emit = original
+        self.assertTrue(captured)
+        for _event_type, kwargs in captured:
+            self.assertEqual(task_id, kwargs.get("task_id"))
+
     def test_model_api_path(self) -> None:
         import json
         import threading

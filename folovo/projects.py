@@ -421,6 +421,18 @@ def is_current_dependency(project: Dict[str, Any], artifact: Dict[str, Any]) -> 
     return not dependency_error(project, artifact)
 
 
+def content_task_id(project_id: str) -> str:
+    """Stable task identity for one content workflow, distinct from project_id."""
+    project = load_project(project_id)
+    value = str(project.get("content_task_id") or "")
+    if value:
+        return value
+    value = "ct_" + uuid.uuid4().hex[:24]
+    project["content_task_id"] = value
+    save_project(project)
+    return value
+
+
 def save_project(project: Dict[str, Any]) -> Dict[str, Any]:
     project["updated_at"] = iso(now_utc())
     _write_json(project_dir(project["id"]) / "project.json", project)

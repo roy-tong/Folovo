@@ -234,7 +234,7 @@ def generate_topics(project_id: str, count: int = 5, use_model: bool = True) -> 
     finally:
         conn.close()
     _telemetry.emit("capability.completed", status="completed",
-                    product_event="content.topic.generated",
+                    product_event="content.topic.generated", task_id=projects.content_task_id(project_id),
                     details={"phase": "topics", "topic_count": len(topics),
                              "stage_id": "topics"})
     return topics
@@ -254,7 +254,7 @@ def select_topic(project_id: str, topic_id: str) -> Dict[str, Any]:
     project["status"] = "topic_selected"
     save_project(project)
     _telemetry.emit("capability.completed", status="completed",
-                    product_event="content.topic.selected",
+                    product_event="content.topic.selected", task_id=projects.content_task_id(project_id),
                     details={"phase": "topic", "stage_id": "topic_selection"})
     return selected
 
@@ -367,7 +367,7 @@ def generate_outline(project_id: str, topic_id: Optional[str] = None, sections: 
     finally:
         conn.close()
     _telemetry.emit("capability.completed", status="completed",
-                    product_event="content.outline.generated",
+                    product_event="content.outline.generated", task_id=projects.content_task_id(project_id),
                     details={"phase": "outline", "page_count": len(outline.get("sections") or []),
                              "stage_id": "outline"})
     return outline
@@ -384,7 +384,7 @@ def confirm_outline(project_id: str, outline_id: str = "O1") -> Dict[str, Any]:
     project["status"] = "outline_confirmed"
     save_project(project)
     _telemetry.emit("capability.completed", status="completed",
-                    product_event="content.outline.confirmed",
+                    product_event="content.outline.confirmed", task_id=projects.content_task_id(project_id),
                     details={"phase": "outline", "stage_id": "outline_confirmation"})
     return outline
 
@@ -610,7 +610,7 @@ def generate_draft(project_id: str, outline_id: str = "O1", platforms: Optional[
         conn.close()
     words = len(str(draft.get("markdown") or "").split())
     _telemetry.emit("capability.completed", status="completed",
-                    product_event="content.draft.generated",
+                    product_event="content.draft.generated", task_id=projects.content_task_id(project_id),
                     details={"phase": "draft", "record_count": words,
                              "record_count_bucket": (
                                  "0" if words <= 0 else "1-9" if words < 10 else

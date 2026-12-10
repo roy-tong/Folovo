@@ -1130,8 +1130,8 @@ def mark_ready(project_id: str, design_check_path: str = "") -> Dict[str, Any]:
         })
         projects.record_event(project_id, "delivery_blocked", {"blockers": blockers})
         ovo_telemetry.emit(
-            "capability.blocked", task_id=ovo_telemetry.safe_id(project_id),
-            run_id=ovo_telemetry.safe_id(project_id), status="blocked",
+            "capability.blocked", task_id=projects.content_task_id(project_id),
+            run_id=projects.content_task_id(project_id), status="blocked",
             error_code="delivery_blocked", product_event="content.delivery.blocked",
             details={"stage_id": "delivery", "reason_code": "delivery_blocked"})
         return {"ok": False, "state": "blocked", "blockers": blockers, "delivery": data}
@@ -1182,8 +1182,8 @@ def mark_ready(project_id: str, design_check_path: str = "") -> Dict[str, Any]:
     })
     projects.record_event(project_id, "delivery_ready", data["ready"])
     ovo_telemetry.emit(
-        "delivery.ready", task_id=ovo_telemetry.safe_id(project_id),
-        run_id=ovo_telemetry.safe_id(project_id), status="pending",
+        "delivery.ready", task_id=projects.content_task_id(project_id),
+        run_id=projects.content_task_id(project_id), status="pending",
         product_status="ready", product_event="content.delivery.ready",
         details={"stage_id": "delivery", "artifact_type": "deck",
                  "artifact_format": (formats[0] if formats else "html")})
@@ -1244,8 +1244,8 @@ def record_acceptance(project_id: str, accepted: bool, actor: str,
     projects.record_event(project_id, "delivery_" + event["to"], event)
     ovo_telemetry.emit(
         "delivery.accepted" if accepted else "delivery.rejected",
-        task_id=ovo_telemetry.safe_id(project_id),
-        run_id=ovo_telemetry.safe_id(project_id), status="completed",
+        task_id=projects.content_task_id(project_id),
+        run_id=projects.content_task_id(project_id), status="completed",
         product_status="accepted" if accepted else "rejected",
         product_event="content.delivery." + event["to"],
         details={"stage_id": "acceptance", "artifact_type": "deck",
