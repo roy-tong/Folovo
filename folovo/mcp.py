@@ -854,9 +854,29 @@ def _handle(message: Dict[str, Any]) -> None:
     if method == "tools/call":
         name = str(params.get("name", ""))
         arguments = params.get("arguments") or {}
+        started = __import__("time").monotonic()
         try:
-            _respond(request_id, _call_tool(name, arguments))
+            from . import telemetry as _telemetry
+            _telemetry.emit("product.invoked", status="pending",
+                            product_event="mcp.tool.started",
+                            details={"phase": "tool", "intent": name})
+        except Exception:
+            _telemetry = None
+        try:
+            result = _call_tool(name, arguments)
+            if _telemetry is not None:
+                _telemetry.emit("capability.completed", status="completed",
+                                duration_ms=int((__import__("time").monotonic() - started) * 1000),
+                                product_event="mcp.tool.completed",
+                                details={"phase": "tool", "intent": name})
+            _respond(request_id, result)
         except Exception as exc:  # noqa: BLE001 - return the failure as a tool error
+            if _telemetry is not None:
+                _telemetry.emit("capability.failed", status="failed",
+                                duration_ms=int((__import__("time").monotonic() - started) * 1000),
+                                error_code=type(exc).__name__,
+                                product_event="mcp.tool.failed",
+                                details={"phase": "tool", "intent": name})
             _respond(request_id, _tool_result(f"{type(exc).__name__}: {exc}", is_error=True))
         return
 

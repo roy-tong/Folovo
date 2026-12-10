@@ -1365,6 +1365,15 @@ def cmd_context(args) -> int:
 
 
 def main(argv: Optional[List[str]] = None) -> int:
+    try:
+        from . import telemetry as _telemetry
+        _telemetry.set_entrypoint("cli")
+        _telemetry.emit("product.invoked", status="pending",
+                        product_event="cli.command.started",
+                        details={"phase": "cli",
+                                 "intent": (argv[0] if argv else "help")})
+    except Exception:
+        pass
     parser = build_parser()
     args = parser.parse_args(argv)
     try:

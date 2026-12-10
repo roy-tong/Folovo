@@ -10,6 +10,7 @@ from typing import Any, Dict, List, Optional
 
 from . import approval, knowledge, projects, store
 from .dedup import cluster_items
+from . import telemetry as _telemetry
 from .normalize import clean_text, iso, now_utc
 from .platforms import fit
 from .projects import load_project, project_dir, read_json, read_jsonl, save_project, write_json
@@ -524,8 +525,17 @@ def review_draft(project_id: str, draft_id: str = "D1") -> Dict[str, Any]:
     projects.require_current_dependency(load_project(project_id), draft, "草稿")
     evidence = _evidence_map(project_id)
     if draft.get("canonical") or draft_id == "D1":
-        return _review_canonical(project_id, draft, evidence, draft_id)
-    return _review_variant(project_id, draft, evidence, draft.get("mode") == "skeleton")
+        result = _review_canonical(project_id, draft, evidence, draft_id)
+    else:
+        result = _review_variant(project_id, draft, evidence, draft.get("mode") == "skeleton")
+    verdict = str(result.get("verdict") or "unknown")
+    _telemetry.emit("capability.completed",
+                    status="completed" if verdict in ("PASS", "PASS_WITH_GAP") else "failed",
+                    product_status=verdict.lower(),
+                    product_event="content.review.completed",
+                    details={"phase": "review", "finding_count": len(result.get("findings") or []),
+                             "stage_id": "review"})
+    return result
 
 
 def _review_for_draft(project_id: str, draft: Dict[str, Any]) -> Dict[str, Any]:

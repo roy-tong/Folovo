@@ -10,6 +10,7 @@ from . import SCHEMA_VERSION, __version__
 from . import store
 from .dedup import dedupe
 from .feeds import profile_feeds
+from . import telemetry as _telemetry
 from .normalize import iso, now_utc
 from .rank import rank_items
 from .render import render_brief
@@ -40,6 +41,18 @@ def _source_counts(items: Sequence[Dict[str, Any]]) -> Dict[str, int]:
         key = source_id.split(":", 1)[0] if source_id else "unknown"
         counts[key] = counts.get(key, 0) + 1
     return counts
+
+
+def _bucket(value: int) -> str:
+    if value <= 0:
+        return "0"
+    if value < 10:
+        return "1-9"
+    if value < 100:
+        return "10-99"
+    if value < 1000:
+        return "100-999"
+    return "1000+"
 
 
 def run_sweep(
@@ -196,6 +209,12 @@ def load_run(run_dir: str) -> Dict[str, Any]:
             line = line.strip()
             if line:
                 items.append(json.loads(line))
+    _telemetry.emit(
+        "capability.completed", status="completed",
+        product_event="content.source.discovered",
+        details={"phase": "discovery", "stage_id": "sweep",
+                 "source_count": len(selected), "record_count": len(items),
+                 "record_count_bucket": _bucket(len(items))})
     return {"run_dir": str(path), "manifest": manifest, "brief": brief, "items": items}
 
 
