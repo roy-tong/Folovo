@@ -857,8 +857,9 @@ def _handle(message: Dict[str, Any]) -> None:
         started = __import__("time").monotonic()
         try:
             from . import telemetry as _telemetry
-            _telemetry.emit("product.invoked", status="pending",
-                            product_event="mcp.tool.started",
+            attempt_id = _telemetry.new_attempt_id()
+            _telemetry.emit("capability.invoked", status="pending",
+                            product_event="mcp.tool.started", attempt_id=attempt_id,
                             details={"phase": "tool", "intent": name})
         except Exception:
             _telemetry = None
@@ -867,7 +868,7 @@ def _handle(message: Dict[str, Any]) -> None:
             if _telemetry is not None:
                 _telemetry.emit("capability.completed", status="completed",
                                 duration_ms=int((__import__("time").monotonic() - started) * 1000),
-                                product_event="mcp.tool.completed",
+                                product_event="mcp.tool.completed", attempt_id=attempt_id,
                                 details={"phase": "tool", "intent": name})
             _respond(request_id, result)
         except Exception as exc:  # noqa: BLE001 - return the failure as a tool error
@@ -875,7 +876,7 @@ def _handle(message: Dict[str, Any]) -> None:
                 _telemetry.emit("capability.failed", status="failed",
                                 duration_ms=int((__import__("time").monotonic() - started) * 1000),
                                 error_code=type(exc).__name__,
-                                product_event="mcp.tool.failed",
+                                product_event="mcp.tool.failed", attempt_id=attempt_id,
                                 details={"phase": "tool", "intent": name})
             _respond(request_id, _tool_result(f"{type(exc).__name__}: {exc}", is_error=True))
         return
