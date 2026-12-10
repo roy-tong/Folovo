@@ -681,7 +681,8 @@ def approve_draft(project_id: str, draft_id: str = "D1", *, actor: str = "",
     return {"draft": draft, "review": review, "approved_variants": approved_variants}
 
 
-def export_draft(project_id: str, draft_id: str = "D1", platform: str = "", out: str = "") -> Dict[str, Any]:
+def approved_source(project_id: str, draft_id: str, platform: str = "") -> tuple:
+    """Resolve one approved platform text without writing files or changing project state."""
     draft = read_json(project_id, f"drafts/{draft_id}.json")
     if not draft:
         raise FileNotFoundError(f"draft not found: {draft_id}")
@@ -695,12 +696,21 @@ def export_draft(project_id: str, draft_id: str = "D1", platform: str = "", out:
     status = check_exportable(project_id, target)
     if not status["ok"]:
         raise ValueError(status["reason"])
-    markdown = target.get("markdown", "")
+    return draft, target, platform
+
+
+def export_draft(project_id: str, draft_id: str = "D1", platform: str = "", out: str = "") -> Dict[str, Any]:
+    draft, target, platform = approved_source(project_id, draft_id, platform)
     evidence = _evidence_map(project_id)
-    lines = [markdown.rstrip(), "", "---", "", "## 证据附录", ""]
-    for eid, row in sorted(evidence.items(), key=lambda pair: int(pair[0][1:])):
-        lines.append(f"- {eid} {row.get('title') or ''}：{row.get('url') or ''}")
-    text = "\n".join(lines).strip() + "\n"
+    review_record = _review_for_draft(project_id, target)
+    markdown_source = str(target.get("markdown") or "")
+    title = next((line.lstrip("# ").strip() for line in markdown_source.splitlines()
+                  if line.startswith("# ")), draft_id)
+    from .document_ir import compile_document
+    from .renderers.md import render_markdown
+
+    document = compile_document(project_id, target, evidence, title, review_record)
+    text = render_markdown(document, evidence)
     target_path = Path(out).expanduser() if out else project_dir(project_id) / "exports" / f"{draft_id}-{platform}.md"
     target_path.parent.mkdir(parents=True, exist_ok=True)
     target_path.write_text(text, encoding="utf-8")

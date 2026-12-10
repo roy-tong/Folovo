@@ -4,7 +4,7 @@
 
 **把信号变成可交付的作品。**
 
-Folovo 是 agent 原生的专业信息与内容运营产品。你可以给一篇文章、一个产品、一家公司、一个事件，或者一段还没想清楚的想法。你的 agent 用 Folovo 找证据、提选题、搭大纲，再按你真正要发布的平台成稿。同一套证据账本，可以继续生成静态 deck；报告和 PPTX 是下一步。
+Folovo 是 agent 原生的专业信息与内容运营产品。你可以给一篇文章、一个产品、一家公司、一个事件，或者一段还没想清楚的想法。你的 agent 用 Folovo 找证据、提选题、搭大纲，再按你真正要发布的平台成稿。同一套证据账本，可以继续生成静态 deck；也可将批准稿导出为公众号片段、博客页面和可编辑的 PPTX 文字稿。
 
 它不是通用写作工具，也不是一个让你写得更快的 prompt 外壳。它保留证据账本，在证据不够时停下来，并让你确认任务和成稿。选题与大纲由谁确认，取决于你选择的协作模式。
 
@@ -31,7 +31,7 @@ Folovo 把证据和人的判断放进生产线，而不是留到成稿之后再�
 3. **提选题，再搭大纲。** 给出 3–5 个有证据支撑的角度，附判断、缺口和风险。`copilot` 模式下你选一个并确认大纲；`delegated` 或 `managed` 模式下，宿主可以按你交代的目标确认这两步。
 4. **按平台成稿。** 公众号、小红书、知乎、X、博客、Newsletter、LinkedIn 或视频脚本。每个平台有自己的长度、结构和段落上限；不合规的稿子会被质量门拦下。
 5. **发布前过质量门。** 引用完整性、无依据陈述、全文数字核对、来源多样性、平台适配。你批准后才导出。
-6. **把已批准稿变成演示稿（可选）。** Folovo 用同一份证据账本生成五页 deck brief；装了 My Voice 时再渲染成静态 HTML：封面、论证结构、交付物、结论，以及最后一页一个紧凑的证据边界。brief 保留证据编号和缺口；导出同时返回两层检查：本地 `layout_audit` 标记过密、过空或连续重复的页面；共享层 `deck_review`（`ovo.deck-review/1`）对账「标题承诺的数量与页面实际条目」、检查字号下限与每页文字预算、左右栏的字号与版心、卡片中部空洞、正文是否压到页脚、深浅主题翻转频率、舞台是否居中并在安全边距内、声明的源材料要点与主线小节是否真的落到了页面上，并拒绝出现在收尾之前、超过一页或篇幅过长的证据边界页。同一套审查还接受叙事契约（投资人十节，或七节点主链）并标出缺失节拍、长篇无图表、正文仍是 AI 空话或内部术语的页面；改版用 `python3 -m ovo_content deck diff 旧.json 新.json` 对比删页、加页与主张变化。创意档若没有浏览器实测数据，会报 `UNCHECKED` 而不是 `PASS`；外壳把每页的实测版心与字号放在 `window.__deckLayout`，回填为 `deck.measurements` 后才判字号与版心。出现 error 级问题会被拒绝，宿主须写明 `audit_acknowledgement` 才能放行。PPTX 尚未实现。自动 deck 是**结构草稿**：证据和页序已就位，但对外 BP、发布会或品牌材料仍需 My Voice 的 Creative Direction 重做视觉。
+6. **把已批准稿变成演示稿（可选）。** Folovo 用同一份证据账本生成五页 deck brief；装了 My Voice 时再渲染成静态 HTML：封面、论证结构、交付物、结论，以及最后一页一个紧凑的证据边界。brief 保留证据编号和缺口；导出同时返回两层检查：本地 `layout_audit` 标记过密、过空或连续重复的页面；共享层 `deck_review`（`ovo.deck-review/1`）对账「标题承诺的数量与页面实际条目」、检查字号下限与每页文字预算、左右栏的字号与版心、卡片中部空洞、正文是否压到页脚、深浅主题翻转频率、舞台是否居中并在安全边距内、声明的源材料要点与主线小节是否真的落到了页面上，并拒绝出现在收尾之前、超过一页或篇幅过长的证据边界页。同一套审查还接受叙事契约（投资人十节，或七节点主链）并标出缺失节拍、长篇无图表、正文仍是 AI 空话或内部术语的页面；改版用 `python3 -m ovo_content deck diff 旧.json 新.json` 对比删页、加页与主张变化。创意档若没有浏览器实测数据，会报 `UNCHECKED` 而不是 `PASS`；外壳把每页的实测版心与字号放在 `window.__deckLayout`，回填为 `deck.measurements` 后才判字号与版心。出现 error 级问题会被拒绝，宿主须写明 `audit_acknowledgement` 才能放行。原生 PPTX 文字稿走多版式导出。自动 deck 是**结构草稿**：证据和页序已就位，但对外 BP、发布会或品牌材料仍需 My Voice 的 Creative Direction 重做视觉。
 
 ## 场景入口
 
@@ -39,11 +39,25 @@ Folovo 把证据和人的判断放进生产线，而不是留到成稿之后再�
 
 | 场景 | 入口 | 预期输出与尚缺验收 |
 | --- | --- | --- |
-| `direct-polish` | CLI `start --intent polish` → `confirm-task` → `prompt` / `apply` → `next`；MCP `folovo_start` → `folovo_confirm_task` → `folovo_apply` → `folovo_next` | 润色稿、原文数字检查和平台审查，不重复研究、选题或大纲。仍缺具名批准、独立盲评、直接采用和 L2/L3。 |
+| `direct-polish` | CLI `start --intent polish` → `confirm-task` → `prompt` / `apply` → `next`；MCP `folovo_start` → `folovo_draft`（`action=confirm_task`）→ `folovo_apply` → `folovo_next` | 润色稿、原文数字检查和平台审查，不重复研究、选题或大纲。仍缺具名批准、独立盲评、直接采用和 L2/L3。 |
 | `open-host-collaboration` | CLI `context` / `prompt` / `apply` / `next`；MCP `folovo_context`、`folovo_apply`、`folovo_next` | 绑定 revision 的宿主产物、来源记录、选择性失效和当前下一步。仍缺独立跨宿主真实任务验收、具名结果验收和 L2/L3。 |
-| `creative-deck-delivery` | CLI `deck --tier creative`、`--creative-file`；MCP `folovo_deck` 的 `creative` | `creative-plan.json`、deck brief 和归属宿主的静态 `deck.html`，状态 `pending_visual_qa`；无 PPTX。仍缺独立视觉 QA、真实盲评、采用和 L2/L3。 |
+| `creative-deck-delivery` | CLI `deck --tier creative`、`--creative-file`；MCP `folovo_export` 的 `format=deck` 与 `creative` | `creative-plan.json`、deck brief 和归属宿主的静态 `deck.html`，状态 `pending_visual_qa`；无 PPTX。仍缺独立视觉 QA、真实盲评、采用和 L2/L3。 |
 
-真实比较使用 `folovo evaluation prepare` 或 MCP `folovo_evaluation_prepare`，并按[评测协议](docs/evaluation.md)执行。准备阶段保持 `not_run` / `pending_human_review`；生产 Agent 不能自填独立评审或采用。
+真实比较使用 `folovo evaluation prepare` 或 CLI `folovo evaluation prepare`，并按[评测协议](docs/evaluation.md)执行。准备阶段保持 `not_run` / `pending_human_review`；生产 Agent 不能自填独立评审或采用。
+
+## 一次导出公众号、博客和演示稿
+
+准备已审查批准的主稿和所需平台稿。在仓库中安装可选依赖 `python3 -m pip install '.[editions]'`，再运行以下命令。
+
+```bash
+folovo export-draft PROJECT D1 --format editions --targets wechat blog deck pptx
+```
+
+MCP 使用 `folovo_export`，传 `format="editions"` 和 `targets=["wechat","blog","deck","pptx"]`。省略 targets 默认导出四种格式。用 `--out` 指定一个新目录，默认在项目 exports 下创建独立目录。任一目标缺少批准或渲染失败，整包停止，已有导出保留。
+
+- `wechat.html` 是适合粘贴到公众号编辑器的内联样式片段，`blog.html` 是带响应式排版和章节导航的独立页面。两者按平台读取获批文案。缺少博客变体时可只选 `--targets wechat deck pptx`。
+- `deck.html` 与 `deck.pptx` 按主稿或 `--platform` 指定的批准稿共同分页。HTML 演示使用本机 My Voice 的 Document Renderer，可用 `FOLOVO_MYVOICE_HOME` 指定目录。PPTX 使用原生文本框和来源链接。演示版将表格转为逐行文字，图片采用替代文字或链接，原链接进入清单和讲者备注。自由构图请使用 `deck --tier creative`。
+- `editions.json` 记录各目标所用的稿件、审查、内容哈希、区块、引用、分页、对象坐标和文件哈希。区块标识基于内容和同内容出现次数。输出等待视觉复核，公众号还需在编辑器检查链接与图片。此命令只写本地文件。
 
 ## 门是怎么卡的
 
@@ -170,7 +184,7 @@ Folovo 是 **early preview**，也是 OVO Lab 的专业信息与内容运营方�
 - v0.11.1 支持纯润色在无 O1 大纲时从用户原文生成，并让 Newsletter 回退保留各节正文。完整文章的证据与大纲门禁不变。
 - v0.11.0 支持材料充分时直接调用所需能力、CLI/MCP 宿主上下文与语义提交、下游选择性失效、公共最终策略和真实解析/采集，以及自由创意 HTML。润色按原文核查数字，不套研究或文章最小长度门。合成跨宿主与视觉夹具通过，不宣称客户验收。
 - v0.10.0 增加意图路由（润色 / 观点 / 热点 / 深度文章 / 报告 / BP）、任务级宿主上下文与宿主提交记录、`next_tool` 之外的推荐动作与可选能力，以及共享知识桥和能力使用记录。Deck 导出优先使用已批准的平台变体并记录渲染器身份；小红书改用 profile 上限 900 字，不再硬编码 700。
-- 当前输出是文章、平台稿，以及可选的静态 HTML 演示稿。报告和 PPTX 尚未发布。
+- 当前输出是文章、平台稿，以及可选的静态 HTML 演示稿。多版式导出支持可编辑 PPTX 文字稿。
 - 三个真实选题是在 v0.6.0 上跑的；v0.7.0–v0.7.1 增加了证据门和质量修复。
 - **v0.8.0 起由 Topicovo 更名而来。** 已有 `~/.topicovo` 请迁移到 `~/.folovo`，`TOPICOVO_*` 环境变量改为 `FOLOVO_*`。
 - Skill 和 MCP 两个表面较新，CLI 走得最久。

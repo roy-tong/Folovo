@@ -45,15 +45,15 @@ class WatchTest(unittest.TestCase):
             watch.create(self.pid, interval_hours=24, by="")
 
     def test_mcp_exposes_the_same_watch_state(self):
-        created = json.loads(mcp._call_tool("folovo_watch", {
-            "action": "create", "project": self.pid, "interval_hours": 1,
+        created = json.loads(mcp._call_tool("folovo_project", { "action": "watch",
+            "watch_action": "create", "project": self.pid, "interval_hours": 1,
             "by": "owner", "now": "2026-12-01T00:00:00+00:00"})["content"][0]["text"])
         self.assertEqual("active", created["status"])
-        status = json.loads(mcp._call_tool("folovo_watch", {
-            "action": "status", "now": "2026-12-02T00:00:00+00:00"})["content"][0]["text"])
+        status = json.loads(mcp._call_tool("folovo_project", { "action": "watch",
+            "watch_action": "status", "now": "2026-12-02T00:00:00+00:00"})["content"][0]["text"])
         self.assertTrue(status["watches"][0]["due"])
-        ran = json.loads(mcp._call_tool("folovo_watch", {
-            "action": "run", "project": self.pid,
+        ran = json.loads(mcp._call_tool("folovo_project", { "action": "watch",
+            "watch_action": "run", "project": self.pid,
             "now": "2026-12-02T00:00:00+00:00"})["content"][0]["text"])
         self.assertEqual(1, len(ran["runs"]))
 

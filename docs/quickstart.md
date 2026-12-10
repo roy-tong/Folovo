@@ -6,11 +6,11 @@ Folovo runs inside your own agent. The CLI is the shortest path to see the whole
 
 ## Choose a scenario
 
-- `direct-polish`: start with an existing article using `folovo start <article> --project polish --intent polish`, then run `confirm-task`, `prompt` / `apply` and `next`. MCP equivalents are `folovo_start` → `folovo_confirm_task` → `folovo_apply` → `folovo_next`. The expected output is a reviewed polished draft with original-number checks; named approval, independent blind review, direct-use adoption and L2/L3 remain open.
+- `direct-polish`: start with an existing article using `folovo start <article> --project polish --intent polish`, then run `confirm-task`, `prompt` / `apply` and `next`. MCP equivalents are `folovo_start` → `folovo_draft` (`action=confirm_task`) → `folovo_apply` → `folovo_next`. The expected output is a reviewed polished draft with original-number checks; named approval, independent blind review, direct-use adoption and L2/L3 remain open.
 - `open-host-collaboration`: use `context`, `prompt`, `apply` and `next`, or MCP `folovo_context`, `folovo_apply` and `folovo_next`. Echo the issued revision and writing bindings. Expected outputs are revision-bound host artifacts, provenance and the current next action; independent cross-host acceptance, named outcome acceptance and L2/L3 remain open.
-- `creative-deck-delivery`: after draft approval, run `folovo deck <project> D1 --tier creative`, complete the pending author fields, then submit `--creative-file creative.json`; MCP uses `folovo_deck`. Expect `creative-plan.json`, a brief and static `deck.html` marked `pending_visual_qa`. There is no PPTX; independent visual QA, real blind review, adoption and L2/L3 remain open.
+- `creative-deck-delivery`: after draft approval, run `folovo deck <project> D1 --tier creative`, complete the pending author fields, then submit `--creative-file creative.json`; MCP uses `folovo_export` (`format=deck`). Expect `creative-plan.json`, a brief and static `deck.html` marked `pending_visual_qa`. There is no PPTX; independent visual QA, real blind review, adoption and L2/L3 remain open.
 
-For content or visual comparison, the actual entry is `folovo evaluation prepare` / `folovo_evaluation_prepare`; see [evaluation](evaluation.md). A prepared run is `not_run` / `pending_human_review`, not a passed blind review.
+For content or visual comparison, the actual entry is `folovo evaluation prepare` (CLI only); see [evaluation](evaluation.md). A prepared run is `not_run` / `pending_human_review`, not a passed blind review.
 
 ## 1. Get the code
 

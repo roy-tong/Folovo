@@ -492,7 +492,8 @@ print(json.dumps({"ok": True, "slides": len(brief["slides"]), "html": a.out}))
         self._approved()
         step = agent.next_step(self.pid)
         self.assertEqual(step["stage"], "done")
-        self.assertEqual(step["optional_next_tool"], "folovo_deck")
+        self.assertEqual(step["optional_next_tool"], "folovo_export")
+        self.assertEqual(step["optional_next_args"], {"format": "deck"})
         self.assertIn("folovo deck", step["optional_next_command"])
 
 

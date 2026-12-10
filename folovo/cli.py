@@ -656,6 +656,10 @@ def cmd_export_r2p(args: argparse.Namespace) -> int:
 
 def cmd_export_draft(args: argparse.Namespace) -> int:
     results = {}
+    if args.format == "editions":
+        from .editions import export_editions
+        results = export_editions(args.project, args.draft_id, args.platform or "",
+                                  args.out or "", args.targets)
     if args.format == "artifact":
         results = exporting.export_artifact(args.project, args.draft_id,
                                             args.platform or "", args.out or "")
@@ -920,12 +924,17 @@ def cmd_evaluation_memory(args: argparse.Namespace) -> int:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="folovo",
-        description="关键词驱动的多信源情报采集：归一化、去重、排序，输出简报和 JSONL。",
+        description="Folovo：证据驱动的内容生产（写作主链）；可选 `signal` 子命令做多信源采集与时序。",
     )
     parser.add_argument("--version", action="version", version=f"folovo {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    sweep = sub.add_parser("sweep", aliases=["search"], help="按关键词执行一次采集")
+    signal = sub.add_parser(
+        "signal",
+        help="Signal 采集与本地时序（可选信源插件；写作主链不依赖）")
+    signal_sub = signal.add_subparsers(dest="signal_command", required=True)
+
+    sweep = signal_sub.add_parser("sweep", aliases=["search"], help="按关键词执行一次采集")
     sweep.add_argument("query", help="关键词；多个词用逗号、顿号或分号分隔")
     sweep.add_argument("--days", type=int, default=7, help="回溯天数（默认 7）")
     sweep.add_argument("--limit", type=int, default=60, help="返回条数上限（默认 60）")
@@ -945,7 +954,7 @@ def build_parser() -> argparse.ArgumentParser:
     sweep.add_argument("--quiet", action="store_true", help="只打印路径和计数")
     sweep.set_defaults(func=cmd_sweep)
 
-    doctor = sub.add_parser("doctor", help="逐源体检，检查网络和解析")
+    doctor = signal_sub.add_parser("doctor", help="逐源体检，检查网络和解析")
     doctor.add_argument("--query", default="AI", help="体检用关键词")
     doctor.add_argument("--days", type=int, default=7)
     doctor.add_argument("--limit", type=int, default=3)
@@ -954,18 +963,18 @@ def build_parser() -> argparse.ArgumentParser:
     doctor.add_argument("--profile", action="append", default=[], help="同时体检 feed profile")
     doctor.set_defaults(func=cmd_doctor)
 
-    sources = sub.add_parser("sources", help="列出信源和默认 RSS")
+    sources = signal_sub.add_parser("sources", help="列出信源和默认 RSS")
     sources.set_defaults(func=cmd_sources)
 
-    story = sub.add_parser("story", help="读取 AIHOT 事件详情")
+    story = signal_sub.add_parser("story", help="读取 AIHOT 事件详情")
     story.add_argument("public_id", help="AIHOT storyPublicId")
     story.set_defaults(func=cmd_story)
 
-    feeds = sub.add_parser("feeds", help="查看 RSSHub / 公众号源清单")
+    feeds = signal_sub.add_parser("feeds", help="查看 RSSHub / 公众号源清单")
     feeds.add_argument("--json", action="store_true")
     feeds.set_defaults(func=cmd_feeds)
 
-    history = sub.add_parser("history", help="查看 SQLite 中的历史运行")
+    history = signal_sub.add_parser("history", help="查看 SQLite 中的历史运行")
     history.add_argument("--query", default=None)
     history.add_argument("--days", type=int, default=30)
     history.add_argument("--limit", type=int, default=50)
@@ -973,14 +982,14 @@ def build_parser() -> argparse.ArgumentParser:
     history.add_argument("--json", action="store_true")
     history.set_defaults(func=cmd_history)
 
-    trend = sub.add_parser("trend", help="按天查看某个关键词的累积趋势")
+    trend = signal_sub.add_parser("trend", help="按天查看某个关键词的累积趋势")
     trend.add_argument("query")
     trend.add_argument("--days", type=int, default=30)
     trend.add_argument("--db", default=None)
     trend.add_argument("--json", action="store_true")
     trend.set_defaults(func=cmd_trend)
 
-    export = sub.add_parser("export", help="从 SQLite 导出累积条目")
+    export = signal_sub.add_parser("export", help="从 SQLite 导出累积条目")
     export.add_argument("--query", default=None)
     export.add_argument("--since", default=None, help="ISO 时间，例如 2026-11-01T00:00:00Z")
     export.add_argument("--out", default="./export.jsonl")
@@ -1164,8 +1173,10 @@ def build_parser() -> argparse.ArgumentParser:
     export_draft.add_argument("project")
     export_draft.add_argument("draft_id", nargs="?", default="D1")
     export_draft.add_argument("--platform", default=None)
-    export_draft.add_argument("--format", choices=["md", "html", "both", "artifact"], default="md")
-    export_draft.add_argument("--out", default=None, help="Markdown 输出路径")
+    export_draft.add_argument("--format", choices=["md", "html", "both", "artifact", "editions"], default="md")
+    export_draft.add_argument("--out", default=None, help="输出文件或 editions 的新目录")
+    export_draft.add_argument("--targets", nargs="+", choices=["wechat", "blog", "deck", "pptx"],
+                              help="editions 输出目标，默认全部")
     export_draft.add_argument("--html-out", default=None, help="HTML 输出路径")
     export_draft.set_defaults(func=cmd_export_draft)
 
@@ -1325,7 +1336,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     evaluation_adopt = evaluation_sub.add_parser("adopt", help="记录真实采用决定和产物 hash")
     evaluation_adopt.add_argument("--run", required=True)
-    evaluation_adopt.add_argument("--decision", required=True, choices=list(evaluation.ADOPTION_VALUES))
+    evaluation_adopt.add_argument("--decision", required=True, choices=["direct", "edit_then_use", "rejected"])
     evaluation_adopt.add_argument("--packet", default="", help="direct/edit_then_use 的选中 packet_id")
     evaluation_adopt.add_argument("--artifact", default="", help="实际采用/编辑后采用的产物")
     evaluation_adopt.add_argument("--actor", required=True, help="真实决定人身份")
@@ -1342,12 +1353,6 @@ def build_parser() -> argparse.ArgumentParser:
     evaluation_memory.add_argument("--publication", action="append", help="可选的发布读数 JSON，须绑定实际采用文件的哈希")
     evaluation_memory.set_defaults(func=cmd_evaluation_memory)
 
-    show = sub.add_parser("show", help="查看最近一次运行")
-    show.add_argument("--run", default=None, help="指定运行目录")
-    show.add_argument("--runs", default="./runs", help="运行目录根路径")
-    show.add_argument("--lines", type=int, default=80, help="打印简报行数")
-    show.add_argument("--json", action="store_true", help="只打印 manifest")
-    show.set_defaults(func=cmd_show)
     return parser
 
 
