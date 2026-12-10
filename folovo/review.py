@@ -532,7 +532,7 @@ def review_draft(project_id: str, draft_id: str = "D1") -> Dict[str, Any]:
     _telemetry.emit("capability.completed",
                     status="completed" if verdict in ("PASS", "PASS_WITH_GAP") else "failed",
                     product_status=verdict.lower(),
-                    product_event="content.review.completed",
+                    product_event="content.review.completed", task_id=projects.content_task_id(project_id),
                     details={"phase": "review", "finding_count": len(result.get("findings") or []),
                              "stage_id": "review"})
     return result
