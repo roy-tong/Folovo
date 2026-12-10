@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, Dict, Optional
 
 from . import __version__, knowledge, platforms, review
+from . import telemetry as _telemetry
 from .normalize import clean_text, iso, now_utc
 from .projects import read_jsonl
 from .platforms import title_of
@@ -74,6 +75,10 @@ def export_artifact(project_id: str, draft_id: str = "D1", platform: str = "",
         with Path(out).expanduser().open("x", encoding="utf-8") as stream:
             json.dump(artifact, stream, ensure_ascii=False, indent=2)
             stream.write("\n")
+    _telemetry.emit("capability.completed", status="completed",
+                    product_event="content.export.completed",
+                    details={"phase": "export", "stage_id": "artifact",
+                             "artifact_type": "document", "artifact_format": "md"})
     return {"artifact": artifact, "digest": shared.artifact_digest(artifact)}
 
 
@@ -143,6 +148,10 @@ def export_html(project_id: str, draft_id: str = "D1", platform: str = "", out: 
         else:
             method = "fallback"
             target.write_text(_fallback_html(markdown, title), encoding="utf-8")
+    _telemetry.emit("capability.completed", status="completed",
+                    product_event="content.export.completed",
+                    details={"phase": "export", "stage_id": "html",
+                             "artifact_type": "document", "artifact_format": "html"})
     return {"path": str(target), "html_chars": target.stat().st_size, "md_chars": len(markdown), "method": method, "platform": platform}
 
 

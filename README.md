@@ -128,7 +128,7 @@ python3 -m folovo.cli deck humanoid D1 --theme executive-editorial
 From PyPI:
 
 ```bash
-pipx install folovo==0.20.0
+pipx install folovo==0.20.1
 folovo --version
 ```
 
