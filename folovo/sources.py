@@ -529,6 +529,21 @@ def _shared_feed(feed: Dict[str, Any]):
                             source=feed["id"], opener=opener)
 
 
+def _shared_hn(query: str, limit: int):
+    from . import knowledge
+    shared = knowledge.shared_acquisition()
+    if shared is None or not callable(getattr(shared, "fetch_hn_search", None)):
+        return None
+
+    def opener(request, timeout):
+        response = fetch_cached(request.full_url, ttl_seconds=1800, timeout=timeout)
+        if response.status != 200:
+            raise ValueError("HN HTTP %s: %s" % (response.status, response.error or "failed"))
+        return _CachedHTTPResponse(response)
+
+    return shared.fetch_hn_search(query, limit=limit, sort_by_date=True, opener=opener)
+
+
 def _feed_source(feed: Dict[str, Any]) -> Dict[str, Any]:
     return make_source(
         source_id=f"rss:{feed['id']}",
@@ -687,6 +702,42 @@ def fetch_hn(
     query = (en_query or " ".join(terms)).strip()
     if not query or CJK_RE.search(query):
         result.warnings.append("Hacker News 跳过：中文关键词请用 --en 提供英文别名。")
+        return result
+    records = _shared_hn(query, max(1, min(50, limit)))
+    if records is not None:
+        result.requests += 1
+        cutoff = now_utc() - timedelta(days=max(1, days))
+        for record in records:
+            meta = record.get("metadata") or {}
+            parsed = parse_datetime(meta.get("created_at"))
+            if parsed and parsed < cutoff:
+                continue
+            content = str(record.get("content") or "")
+            title = str(meta.get("title") or content.split("\n", 1)[0])
+            summary = content[len(title):].strip() if content.startswith(title) else content
+            if not summary:
+                summary = "%s points, %s comments" % (
+                    meta.get("points", 0), meta.get("num_comments", 0))
+            item = build_item(
+                source=source,
+                title=title,
+                summary=summary,
+                url=record.get("url"),
+                url_page="https://news.ycombinator.com/item?id=%s" % meta.get("object_id", ""),
+                published_at=meta.get("created_at"),
+                author=meta.get("author"),
+                native={
+                    "score": meta.get("points"),
+                    "score_kind": "hn_points",
+                    "hn_id": meta.get("object_id"),
+                    "comments": meta.get("num_comments"),
+                },
+                category_hint="industry",
+            )
+            if item:
+                result.items.append(item)
+        if not result.items:
+            result.warnings.append(f"Hacker News 没有命中「{query}」")
         return result
     params = {"query": query, "tags": "story", "hitsPerPage": max(1, min(50, limit))}
     url = f"https://hn.algolia.com/api/v1/search_by_date?{urlencode(params)}"
