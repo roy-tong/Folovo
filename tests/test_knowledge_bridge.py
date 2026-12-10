@@ -1,6 +1,7 @@
 """Shared knowledge pack consumption: provenance, overlay, and explicit fallback."""
 from __future__ import annotations
 
+import json
 import os
 import tempfile
 import unittest
@@ -73,6 +74,26 @@ class KnowledgeBridgeTest(unittest.TestCase):
             got = sources.fetch_rss(["Real"], days=30, limit=5, feeds=[feed["url"]])
         self.assertEqual(1, len([item for item in got.items
                                  if item["source"]["id"] == "rss:custom-1"]))
+        run.assert_called_once()
+
+    def test_hn_runtime_executes_shared_acquisition(self):
+        shared = knowledge.shared_acquisition()
+        if shared is None or not callable(getattr(shared, "fetch_hn_search", None)):
+            self.skipTest("ovo_runtime.acquisition unavailable")
+        payload = json.dumps({"hits": [{
+            "objectID": "1", "title": "HN title", "story_text": "HN story",
+            "url": "https://example.com/hn", "author": "a", "points": 10,
+            "num_comments": 2, "created_at": "2026-12-01T00:00:00Z",
+        }]}).encode("utf-8")
+        response = mock.Mock(status=200, error=None, headers={"content-type": "application/json"},
+                             url="https://hn.algolia.com/api/v1/search_by_date")
+        response.body = payload
+        response.text.return_value = payload.decode("utf-8")
+        with mock.patch.object(sources, "fetch_cached", return_value=response), \
+             mock.patch.object(shared, "fetch_hn_search", wraps=shared.fetch_hn_search) as run:
+            got = sources.fetch_hn(["HN title"], days=30, limit=5)
+        self.assertEqual(1, len(got.items))
+        self.assertEqual("HN title", got.items[0]["title"])
         run.assert_called_once()
 
     def test_old_shared_acquisition_falls_back_without_crashing(self) -> None:
