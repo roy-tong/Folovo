@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.20.0 — 2026-12-10
+
+### Added
+
+- Signal discovery, research, topic generation/selection, outline generation/confirmation, draft generation and review now emit content-chain events.
+- MCP `tools/call` and CLI startup emit per-invocation lifecycle events.
+
+### Verification
+
+- Full suite: 259 passed, 7 skipped.
 ## 0.19.0 — 2026-12-10
 
 ### Added

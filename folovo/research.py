@@ -9,6 +9,7 @@ from typing import Any, Dict, Iterable, List, Optional
 from . import routing, store
 from .dedup import cluster_items, dedupe
 from .ingest import fetch_article, seed_entities, seed_queries
+from . import telemetry as _telemetry
 from .normalize import canonical_url, clean_text, iso, now_utc, parse_datetime
 from .projects import (
     append_jsonl,
@@ -490,6 +491,13 @@ def run_research(
     project = load_project(project_id)
     project["status"] = "research_ready"
     save_project(project)
+    _telemetry.emit("capability.completed", status="completed",
+                    product_event="content.research.completed",
+                    details={"phase": "research", "stage_id": "research",
+                             "source_count": len(source_rows), "record_count": len(items),
+                             "record_count_bucket": (
+                                 "0" if len(items) <= 0 else "1-9" if len(items) < 10 else
+                                 "10-99" if len(items) < 100 else "100-999" if len(items) < 1000 else "1000+")})
     return {
         "project": project,
         "queries": queries,

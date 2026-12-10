@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "folovo"
-version = "0.19.0"
+version = "0.20.0"
 description = "Folovo: from signal to folio. Keyword-driven multi-source content and document intelligence with local time series."
 readme = "README.md"
 requires-python = ">=3.9"
@@ -21,6 +21,7 @@ Documentation = "https://github.com/roy-tong/Folovo/tree/main/docs"
 Changelog = "https://github.com/roy-tong/Folovo/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
+telemetry = ["ovo-lab>=0.17.0"]
 extract = ["trafilatura", "feedparser", "beautifulsoup4", "lxml", "lxml_html_clean", "pypdf", "python-docx"]
 dedupe = ["rapidfuzz"]
 zh = ["jieba"]
