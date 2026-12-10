@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.20.1 — 2026-12-10
+
+### Added
+
+- Markdown, HTML and R2P export emit `content.export.completed` with the artifact format.
+
+### Verification
+
+- Full suite: 259 passed, 7 skipped.
 ## 0.20.0 — 2026-12-10
 
 ### Added
