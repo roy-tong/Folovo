@@ -88,6 +88,11 @@ class CapabilityDeclarationTest(unittest.TestCase):
         self.assertLessEqual(declared, exposed,
                              "agent.py 声明了 tools/list 未暴露的工具：%r" % sorted(declared - exposed))
 
+    def test_folovo_evaluation_cli_is_a_deprecation_hint(self) -> None:
+        from folovo import cli
+
+        self.assertEqual(2, cli.main(["evaluation"]))
+
     def test_feature_status_separates_cli_and_mcp_entrypoints(self) -> None:
         text = (ROOT / "docs" / "feature-status.md").read_text(encoding="utf-8")
         self.assertNotIn("CLI/MCP `context` / `prompt`", text)

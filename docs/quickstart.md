@@ -10,7 +10,7 @@ Folovo runs inside your own agent. The CLI is the shortest path to see the whole
 - `open-host-collaboration`: use `context`, `prompt`, `apply` and `next`, or MCP `folovo_context`, `folovo_apply` and `folovo_next`. Echo the issued revision and writing bindings. Expected outputs are revision-bound host artifacts, provenance and the current next action; independent cross-host acceptance, named outcome acceptance and L2/L3 remain open.
 - `creative-deck-delivery`: after draft approval, run `folovo deck <project> D1 --tier creative`, complete the pending author fields, then submit `--creative-file creative.json`; MCP uses `folovo_export` (`format=deck`). Expect `creative-plan.json`, a brief and static `deck.html` marked `pending_visual_qa`. There is no PPTX; independent visual QA, real blind review, adoption and L2/L3 remain open.
 
-For content or visual comparison, the actual entry is `folovo evaluation prepare` (CLI only); see [evaluation](evaluation.md). A prepared run is `not_run` / `pending_human_review`, not a passed blind review.
+For content or visual comparison, the actual entry is `python3 -m ovo_eval` (CLI only); see [evaluation](evaluation.md). A prepared run is `not_run` / `pending_human_review`, not a passed blind review.
 
 ## 1. Get the code
 

@@ -23,7 +23,7 @@ Folovo is built for personal research and content work. Input can be an article,
 - `open-host-collaboration`: CLI `context` / `prompt` / `apply` / `next`; MCP `folovo_context`, `folovo_apply`, `folovo_next`. Outputs revision-bound artifacts, provenance, selective invalidation and next action. Missing: independent cross-host real-task acceptance, named outcome acceptance and L2/L3.
 - `creative-deck-delivery`: CLI `deck --tier creative` then `--creative-file`; MCP `folovo_export` (`format=deck`). Outputs `creative-plan.json`, deck brief and static `deck.html` with `pending_visual_qa`; no PPTX. Missing: independent visual QA, real blind review, adoption and L2/L3.
 
-Actual evaluation entry: `folovo evaluation prepare` (CLI only), followed by submit/reveal/report/adopt only with a real independent human reviewer. Initial state is `not_run` / `pending_human_review`; see `docs/evaluation.md`. Scenario test refs, evidence/status refs and missing acceptance are also registered in the OVO website `agent-tools.json`.
+Actual evaluation entry: `python3 -m ovo_eval` (the blind-review engine lives in ovo-lab; Folovo only keeps a one-version CLI hint), followed by submit/reveal/report/adopt only with a real independent human reviewer. Initial state is `not_run` / `pending_human_review`; see `docs/evaluation.md`. Scenario test refs, evidence/status refs and missing acceptance are also registered in the OVO website `agent-tools.json`.
 
 ## Quick start
 

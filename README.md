@@ -43,7 +43,7 @@ The public capability manifest and these docs use the same three scenario IDs. F
 | `open-host-collaboration` | CLI `context` / `prompt` / `apply` / `next`; MCP `folovo_context`, `folovo_apply`, `folovo_next` | Revision-bound host artifacts, provenance, selective invalidation and the current next action. Independent cross-host real-task acceptance, named outcome acceptance and L2/L3 are still missing. |
 | `creative-deck-delivery` | CLI `deck --tier creative`, then `--creative-file`; MCP `folovo_export` with `format=deck` and `creative` | `creative-plan.json`, a deck brief and host-attributed static `deck.html` marked `pending_visual_qa`. No PPTX. Independent visual QA, real blind review, adoption and L2/L3 are still missing. |
 
-For an actual comparison, use `folovo evaluation prepare` or CLI `folovo evaluation prepare`, then follow [the evaluation protocol](docs/evaluation.md). Preparation stays `not_run` / `pending_human_review`; the producing agent cannot supply independent review or adoption.
+For an actual comparison, use `python3 -m ovo_eval` (the blind-review engine now lives in ovo-lab), then follow [the evaluation protocol](docs/evaluation.md). Preparation stays `not_run` / `pending_human_review`; the producing agent cannot supply independent review or adoption.
 
 ## Export multiple editions
 

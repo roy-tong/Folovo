@@ -43,7 +43,7 @@ Folovo 把证据和人的判断放进生产线，而不是留到成稿之后再�
 | `open-host-collaboration` | CLI `context` / `prompt` / `apply` / `next`；MCP `folovo_context`、`folovo_apply`、`folovo_next` | 绑定 revision 的宿主产物、来源记录、选择性失效和当前下一步。仍缺独立跨宿主真实任务验收、具名结果验收和 L2/L3。 |
 | `creative-deck-delivery` | CLI `deck --tier creative`、`--creative-file`；MCP `folovo_export` 的 `format=deck` 与 `creative` | `creative-plan.json`、deck brief 和归属宿主的静态 `deck.html`，状态 `pending_visual_qa`；无 PPTX。仍缺独立视觉 QA、真实盲评、采用和 L2/L3。 |
 
-真实比较使用 `folovo evaluation prepare` 或 CLI `folovo evaluation prepare`，并按[评测协议](docs/evaluation.md)执行。准备阶段保持 `not_run` / `pending_human_review`；生产 Agent 不能自填独立评审或采用。
+真实比较使用 `python3 -m ovo_eval`（盲评引擎已迁至 ovo-lab），并按[评测协议](docs/evaluation.md)执行。准备阶段保持 `not_run` / `pending_human_review`；生产 Agent 不能自填独立评审或采用。
 
 ## 一次导出公众号、博客和演示稿
 

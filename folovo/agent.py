@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List
 
-from . import adaptive_strategy, delivery, intake, projects, research
+from . import adaptive_strategy, intake, projects, research
 from .projects import load_project, read_json, read_jsonl
 from .review import content_sha256
 
@@ -148,6 +148,7 @@ def _draft_next_step(project_id: str, draft: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _delivery_step(project_id: str, project: Dict[str, Any]) -> Dict[str, Any]:
+    from . import delivery
     """After a deck exists, drive coverage -> spine -> request -> check -> ready.
 
     A project that has never started the delivery loop keeps the existing
@@ -318,9 +319,10 @@ def _next_step_raw(project_id: str) -> Dict[str, Any]:
 
     if status == "exported":
         last_deck = project.get("last_deck") or {}
-        delivery_step = _delivery_step(project_id, project)
-        if delivery_step:
-            return delivery_step
+        if last_deck.get("html"):
+            delivery_step = _delivery_step(project_id, project)
+            if delivery_step:
+                return delivery_step
         step = {
             "stage": "done",
             "project_id": project_id,
@@ -485,7 +487,11 @@ def task_result(project_id: str) -> Dict[str, Any]:
     evidence = []
     missing = []
     actions = []
-    scope = "deck" if delivery.delivery_required(project_id)["required"] else "article"
+    scope = "article"
+    if (project.get("last_deck") or {}).get("html"):
+        from . import delivery
+        if delivery.delivery_required(project_id)["required"]:
+            scope = "deck"
     command = step.get("next_command")
     tool = step.get("next_tool")
 

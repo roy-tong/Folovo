@@ -38,7 +38,7 @@ Folovo 是 OVO Lab 产品线的内容生产产品，**用户在自己的 Agent �
 | `open-host-collaboration` | 宿主已有读者/产品上下文，或已生成选题、大纲、草稿、平台稿 | `context` / `prompt` / `apply` / `next`；MCP `folovo_context` / `folovo_apply` / `folovo_next`。输出带上下文版本（revision）与来源记录的产物、选择性失效状态和下一步；独立跨宿主真实任务、具名结果验收和 L2/L3 仍未完成。 |
 | `creative-deck-delivery` | 已有批准稿，需要宿主完成创意概念、视觉参考与自由页面 | `deck <project> D1 --tier creative`，再用 `--creative-file`；MCP `folovo_export`（`format=deck`）传 `creative`。输出 `creative-plan.json`、deck brief 和静态 `deck.html`（`pending_visual_qa`）；无 PPTX，独立视觉 QA、真实盲评、采用和 L2/L3 仍未完成。 |
 
-真实比较从 CLI `evaluation prepare` 开始，协议见下文「盲评与真实采用」。准备数据不等于独立评审或通过验收。
+真实比较从 `python3 -m ovo_eval` 开始，协议见下文「盲评与真实采用」。准备数据不等于独立评审或通过验收。
 
 ## 什么时候用
 
@@ -173,7 +173,7 @@ MCP 使用 `folovo_export`，传 `format="editions"` 和 `targets=["wechat","blo
 
 ## 盲评与真实采用
 
-比较内容或视觉候选时，使用同一核心的五个动作：CLI `evaluation prepare|submit|reveal|adopt|report`；CLI `folovo evaluation prepare|submit|reveal|adopt|report`；盲评不再暴露为 MCP 工具。
+比较内容或视觉候选时，使用同一核心的五个动作：CLI `evaluation prepare|submit|reveal|adopt|report`；`python3 -m ovo_eval`；Folovo 只保留一版 `folovo evaluation` 迁移提示，盲评不再暴露为 MCP 工具。
 
 - `prepare` 的每个候选必须同时提供原始 `path` 和单独、已授权的盲化 `review_path`（CLI 用成对的 `--candidate` / `--review`）。缺盲化版本就停止。公开包只含盲化字节、随机不透明 ID 和相对文件名；原始字节、双重 hash 与身份映射留在 `private/`。
 - `submit` 只接受真实独立人类评审人的身份与独立性声明，且在 reveal 前锁定全部候选的评审，并写入独立协调者 hash 链。**不得把生产 Agent 自己的评审当作独立验收**，不得代替人类声明、打分或采用。

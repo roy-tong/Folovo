@@ -108,6 +108,14 @@ class ContentWorkflowTest(unittest.TestCase):
         self.assertTrue((Path(package["package"]) / "draft.md").exists())
         self.assertTrue((Path(package["package"]) / "evidence.jsonl").exists())
 
+    def test_article_path_does_not_import_the_delivery_state_machine(self) -> None:
+        import subprocess
+        import sys
+
+        code = "import sys; import folovo.agent; print('folovo.delivery' in sys.modules)"
+        out = subprocess.check_output([sys.executable, "-c", code], text=True)
+        self.assertEqual("False", out.strip())
+
     def test_content_events_carry_one_task_identity(self) -> None:
         task_id = projects.content_task_id(self.pid)
         self.assertTrue(task_id.startswith("ct_"))
