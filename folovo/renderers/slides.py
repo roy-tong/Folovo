@@ -314,15 +314,9 @@ def render_slides(stage: Path, dest: Path, document: CompiledDocument,
             }
             for page in pages
         ]
-        explicit_myvoice = bool(os.environ.get("FOLOVO_MYVOICE_HOME") or os.environ.get("OVO_MYVOICE_HOME") or os.environ.get("MYVOICE_HOME"))
-        rendered = deck._render_creative_with_myvoice({"title": document.title, "theme": theme}, slides, stage)
-        if not rendered["ok"]:
-            if explicit_myvoice:
-                raise ValueError("缺少 My Voice HTML 渲染器，请设置 FOLOVO_MYVOICE_HOME")
-            builtin = _render_builtin_slides(document.title, theme, colors, slides, stage)
-            if builtin is None:
-                raise ValueError("缺少 My Voice HTML 渲染器，请设置 FOLOVO_MYVOICE_HOME")
-            rendered = builtin
+        rendered = _render_builtin_slides(document.title, theme, colors, slides, stage)
+        if rendered is None:
+            raise ValueError("缺少内置 HTML Deck 渲染器（ovo_content.slide_renderer）")
         result["renderer"] = rendered["renderer_identity"]
         manifest = rendered["rendered_manifest"]
         manifest["html"] = str(dest / "deck.html")

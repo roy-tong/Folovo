@@ -321,26 +321,21 @@ def apply_creative(project_id: str, draft_id: str, response: Dict[str, Any],
         json.dumps(direction, ensure_ascii=False, indent=2), encoding="utf-8")
     css = str(response.get("css") or "")
     canvas = review_doc.get("canvas") or {"width": 1600, "height": 900}
-    render_result = _render_creative_with_myvoice(brief, slides, package)
-    if render_result.get("ok"):
-        html_path = Path(render_result["html"])
-        renderer_name = "my-voice"
-    else:
-        themes_css = ""
-        home = myvoice_home()
-        if home:
-            try:
-                themes_css = (Path(home) / "assets" / "themes.css").read_text(encoding="utf-8")
-            except OSError:
-                themes_css = ""
-        html = _creative_shell(
-            str(brief.get("title") or "Folovo Creative Deck"), css, slides, canvas,
-            theme=str(brief.get("theme") or "executive-editorial"),
-            themes_css=themes_css,
-        )
-        html_path = package / "deck.html"
-        html_path.write_text(html, encoding="utf-8")
-        renderer_name = "host"
+    themes_css = ""
+    home = myvoice_home()
+    if home:
+        try:
+            themes_css = (Path(home) / "assets" / "themes.css").read_text(encoding="utf-8")
+        except OSError:
+            themes_css = ""
+    html = _creative_shell(
+        str(brief.get("title") or "Folovo Creative Deck"), css, slides, canvas,
+        theme=str(brief.get("theme") or "executive-editorial"),
+        themes_css=themes_css,
+    )
+    html_path = package / "deck.html"
+    html_path.write_text(html, encoding="utf-8")
+    renderer_name = "ovo_content"
     notes_path = package / "deck.md"
     notes_path.write_text("\n".join(["# %s" % (brief.get("title") or "Creative Deck"), "",
                                      concept, ""] + ["## %s" % (slide.get("title") or "Slide")
@@ -368,12 +363,12 @@ def apply_creative(project_id: str, draft_id: str, response: Dict[str, Any],
         "renderer": renderer_name, "generated_at": iso(now_utc()),
         "boundary": "宿主已生成实际 HTML；视觉质量、事实复核和负责人签核仍是独立验收",
     }
-    if render_result.get("ok"):
-        manifest["renderer_identity"] = render_result.get("renderer_identity")
-        manifest["render_manifest"] = render_result.get("render_manifest")
-        manifest["page_modes"] = render_result.get("page_modes") or []
-    else:
-        manifest["renderer_reason"] = str(render_result.get("reason") or "")
+    manifest["page_modes"] = [
+        "custom" if not slide.get("component")
+        else ("composition" if str(slide.get("mode") or "").strip().lower()
+              in ("composition", "compose", "组合") else "standard")
+        for slide in slides
+    ]
     manifest_path = package / "manifest.json"
     manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
     project = load_project(project_id)

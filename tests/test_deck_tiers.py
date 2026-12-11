@@ -201,7 +201,7 @@ class DeckTierTest(unittest.TestCase):
             result = deck.apply_creative(self.pid, "D1", response)
         self.assertTrue(result["ok"])
         self.assertEqual(2, result["slides"])
-        self.assertEqual("host", result["renderer"])
+        self.assertEqual("ovo_content", result["renderer"])
         html = Path(result["html"]).read_text(encoding="utf-8")
         self.assertIn("free-hero", html)
         self.assertIn("free-scene", html)

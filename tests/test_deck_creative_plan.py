@@ -271,7 +271,7 @@ class CreativePlanTest(unittest.TestCase):
                             for item in direction["visual_qa_contract"]["items"]))
         manifest = json.loads((Path(result["package"]) / "manifest.json").read_text(encoding="utf-8"))
         self.assertEqual(direction["plan"]["digest"], manifest["creative"]["plan_digest"])
-        self.assertEqual("host", manifest["renderer"])
+        self.assertEqual("ovo_content", manifest["renderer"])
         self.assertEqual("7.0.0", (manifest["creative"].get("module") or {}).get("manifest_version"))
         self.assertNotIn("renderer_identity", manifest)
 
@@ -306,40 +306,13 @@ class CreativePlanTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "wrong metric"):
                 deck.apply_creative(self.pid, "D1", self._response(slides=slides))
 
-    def test_creative_submission_uses_myvoice_renderer_when_available(self) -> None:
-        script = Path(self.tmp.name) / "render.py"
-        script.write_text(
-            "import argparse, json, pathlib\n"
-            "p=argparse.ArgumentParser()\n"
-            "for name in ('--brief','--out','--manifest-out'): p.add_argument(name)\n"
-            "p.add_argument('--json', action='store_true')\n"
-            "a=p.parse_args()\n"
-            "brief=json.loads(pathlib.Path(a.brief).read_text(encoding='utf-8'))\n"
-            "html='<html><body><main class=\"deck-stage\">' + ''.join(\n"
-            "  '<section class=\"slide\">'+str(s.get('html') or '')+'</section>'\n"
-            "  for s in brief['slides']) + '</main></body></html>'\n"
-            "pathlib.Path(a.out).write_text(html, encoding='utf-8')\n"
-            "pathlib.Path(a.manifest_out).write_text(json.dumps({\n"
-            "  'schema':'my-voice.deck-manifest/1','title':brief.get('title') or '',\n"
-            "  'theme':brief.get('theme') or 'dark','slide_count':len(brief['slides']),\n"
-            "  'components':[s.get('component') for s in brief['slides']],\n"
-            "  'html':str(pathlib.Path(a.out).resolve())}), encoding='utf-8')\n"
-            "print(json.dumps({'ok': True}))\n", encoding="utf-8")
-        digest = "sha256:" + hashlib.sha256(script.read_bytes()).hexdigest()
-        record = {"available": True, "executables": [{"path": str(script.resolve()), "sha256": digest}],
-                  "home": str(self.home), "manifest_version": "7.0.0",
-                  "module_version": "1.4.0"}
+    def test_creative_submission_uses_shared_html_renderer(self) -> None:
         with mock.patch.object(knowledge, "shared_voice_modules",
-                               return_value=fake_module(self.home)), \
-             mock.patch.object(deck, "document_renderer", return_value=record), \
-             mock.patch.object(deck, "renderer_identity",
-                               return_value={"name": "document_renderer",
-                                             "module_version": "1.4.0"}):
+                               return_value=fake_module(self.home)):
             result = deck.apply_creative(self.pid, "D1", self._response())
-        self.assertEqual("my-voice", result["renderer"])
+        self.assertEqual("ovo_content", result["renderer"])
         manifest = json.loads((Path(result["package"]) / "manifest.json").read_text(encoding="utf-8"))
         self.assertEqual(["custom"], manifest["page_modes"])
-        self.assertTrue(Path(manifest["render_manifest"]).is_file())
         self.assertIn("deck-stage", Path(result["html"]).read_text(encoding="utf-8"))
 
     def test_host_required_export_writes_the_plan_with_its_pending_fields(self) -> None:

@@ -106,9 +106,9 @@ class EditionsTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "E01"):
             editions.compile_blocks("缺失 [E01]", {})
 
-    def test_failed_renderer_leaves_no_partial_export(self):
-        with patch.dict(os.environ, FOLOVO_MYVOICE_HOME=str(self.out / "missing")):
-            with self.assertRaisesRegex(ValueError, "My Voice"):
+    def test_failed_builtin_renderer_leaves_no_partial_export(self):
+        with patch("folovo.renderers.slides._render_builtin_slides", return_value=None):
+            with self.assertRaisesRegex(ValueError, "HTML"):
                 editions.export_editions(self.pid, targets=["wechat", "deck"], out=str(self.out))
         self.assertFalse(self.out.exists())
 
