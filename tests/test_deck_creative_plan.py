@@ -1,4 +1,4 @@
-"""F-01：创意档真正调用 My Voice Creative Direction 的创意规划。
+"""F-01：创意档真正调用 My Taste Creative Direction 的创意规划。
 
 之前创意档只把模块的 SKILL.md 原样塞进 brief，然后 `slides = []` 等宿主——「等设计」
 不是调用。现在 Folovo 按模块声明的输入/输出生成一份带来源的创意规划：
@@ -88,12 +88,12 @@ class CreativePlanTest(unittest.TestCase):
         generate.generate_draft(self.pid, platforms=["wechat"], use_model=False)
         review.review_draft(self.pid, "D1")
         approve(self.pid, "D1")
-        self.home = Path(self.tmp.name) / "myvoice"
+        self.home = Path(self.tmp.name) / "mytaste"
         (self.home / "assets").mkdir(parents=True)
         (self.home / "assets" / "qa-scorecard.md").write_text(SCORECARD, encoding="utf-8")
         (self.home / "design").mkdir(parents=True)
         (self.home / "design" / "tokens.json").write_text(
-            '{"name": "my-voice deck system", "version": "9.9.9"}', encoding="utf-8")
+            '{"name": "my-taste deck system", "version": "9.9.9"}', encoding="utf-8")
 
     def _restore_home(self) -> None:
         if self.old_home is None:
@@ -202,7 +202,8 @@ class CreativePlanTest(unittest.TestCase):
     # ---- 降级锁 ----
 
     def test_creative_off_is_identical_to_professional_pages(self) -> None:
-        with mock.patch.object(knowledge, "shared_voice_modules", return_value=None):
+        with mock.patch.object(knowledge, "shared_voice_modules", return_value=None), \
+                mock.patch.object(knowledge, "_voice_home", return_value=None):
             creative_brief = deck.build_brief(self.pid, "D1", tier="creative")
         professional = deck.build_brief(self.pid, "D1", tier="professional")
         self.assertEqual(json.dumps(professional["slides"], ensure_ascii=False),
@@ -214,7 +215,8 @@ class CreativePlanTest(unittest.TestCase):
         with mock.patch.object(knowledge, "shared_voice_modules",
                                return_value=fake_module(self.home)):
             with_module = deck.build_brief(self.pid, "D1", tier="professional")
-        with mock.patch.object(knowledge, "shared_voice_modules", return_value=None):
+        with mock.patch.object(knowledge, "shared_voice_modules", return_value=None), \
+                mock.patch.object(knowledge, "_voice_home", return_value=None):
             without = deck.build_brief(self.pid, "D1", tier="professional")
         self.assertEqual(json.dumps(without, ensure_ascii=False, sort_keys=True),
                          json.dumps(with_module, ensure_ascii=False, sort_keys=True))

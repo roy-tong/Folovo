@@ -6,7 +6,7 @@ Three profiles, one package:
   review and no renderer.
 * ``professional`` — core + ``ovo-lab`` (``ovo_content.deck`` and the other
   shared reviewers).
-* ``creative`` — professional + a local My Voice renderer.
+* ``creative`` — professional + the shared HTML renderer and My Taste assets.
 
 The profile is detected, not configured. ``folovo profile --require
 professional`` exits non-zero when the declared capability is missing, so a
@@ -32,8 +32,11 @@ def _version(distribution: str):
 
 def detect() -> Dict[str, Any]:
     shared = knowledge.shared_deck()
-    renderer = deck.myvoice_home()
-    if shared is not None and renderer is not None:
+    renderer = knowledge._load("slide_renderer")
+    taste_home = deck.mytaste_home()
+    creative_direction = knowledge.load_voice_module("creative_direction")
+    has_taste = taste_home is not None and creative_direction.get("available", False)
+    if shared is not None and renderer is not None and has_taste:
         profile = "creative"
     elif shared is not None:
         profile = "professional"
@@ -48,9 +51,15 @@ def detect() -> Dict[str, Any]:
         })
     if renderer is None:
         missing.append({
-            "capability": "my-voice-renderer",
-            "install": "安装 My Voice，或设置 FOLOVO_MYVOICE_HOME 指向含 registry/render_deck.py 的目录",
-            "detail": "缺少渲染器时只生成 deck-brief.json，不产出静态 HTML",
+            "capability": "shared-html-renderer",
+            "install": 'python3 -m pip install "folovo[creative]"',
+            "detail": "ovo_content.slide_renderer 不可导入",
+        })
+    if not has_taste:
+        missing.append({
+            "capability": "my-taste-assets",
+            "install": "安装 My Taste，或设置 FOLOVO_MYTASTE_HOME 指向含 manifest.json 的目录",
+            "detail": "创意版需要 My Taste 的创意方向和设计资产",
         })
     return {
         "schema": "folovo.install-profile/1",
@@ -59,11 +68,10 @@ def detect() -> Dict[str, Any]:
         "folovo_version": _version("folovo"),
         "shared_version": _version("ovo-lab"),
         "shared_review": shared is not None,
-        "my_voice_renderer": str(renderer) if renderer else None,
+        "shared_renderer": renderer is not None,
+        "my_taste_home": str(taste_home) if taste_home else None,
         "missing": missing,
-        "boundary": ("Profile detection only: professional means the shared reviewer imports, "
-                     "not that a deck passed it; creative means a renderer exists, not that "
-                     "visual acceptance was signed."),
+        "boundary": "Profile detection reports installed capabilities. Visual acceptance requires a reviewed artifact.",
     }
 
 

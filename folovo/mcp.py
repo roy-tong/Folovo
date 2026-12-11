@@ -158,12 +158,21 @@ TOOLS: List[Dict[str, Any]] = [
                 "action": {"type": "string", "enum": ["status", "task_result", "delivery"]},
                 "delivery_action": {"type": "string", "enum": [
                     "coverage", "coverage-check", "spine", "path", "request", "check",
-                    "measure", "pdf-check", "status", "ready", "accept", "false-ready"]},
+                    "measure", "pdf-check", "audit", "diff", "status", "ready", "accept", "false-ready"]},
                 "profile": {"type": "string", "default": "bp-investor"},
                 "gold": {"type": "string"},
                 "references": {"type": "string"},
                 "result": {"type": "string"},
                 "html": {"type": "string"},
+                "file": {"type": "string"},
+                "old": {"type": "string"},
+                "new": {"type": "string"},
+                "mode": {"type": "string", "enum": ["auto", "brief", "creative"]},
+                "redline": {"type": "string"},
+                "redline_terms": {"type": "array", "items": {"type": "string"}},
+                "pdf_out": {"type": "string"},
+                "png_dir": {"type": "string"},
+                "out": {"type": "string"},
                 "chrome": {"type": "string"},
                 "measure": {"type": "boolean"},
                 "pdf": {"type": "string"},
@@ -463,13 +472,31 @@ def _call_export(arguments: Dict[str, Any]) -> Dict[str, Any]:
 def _call_delivery(arguments: Dict[str, Any]) -> Dict[str, Any]:
     action = str(arguments.get("delivery_action") or arguments.get("action") or "").strip()
     project = str(arguments.get("project") or "").strip()
-    if action in ("false-ready", "measure", "pdf-check"):
+    if action in ("false-ready", "measure", "pdf-check", "audit", "diff"):
         if action == "measure":
             result = delivery.measure_html(str(arguments.get("html") or ""),
                                            chrome=str(arguments.get("chrome") or ""))
         elif action == "pdf-check":
             result = delivery.check_pdf(str(arguments.get("pdf") or ""),
                                         expect_pages=int(arguments.get("expect_pages") or 0))
+        elif action == "audit":
+            from . import deck_workbench
+            result = deck_workbench.audit_deck_file(
+                str(arguments.get("file") or arguments.get("html") or ""),
+                mode=str(arguments.get("mode") or "auto"),
+                redline_path=str(arguments.get("redline") or ""),
+                redline_terms=arguments.get("redline_terms") or None,
+                pdf_out=str(arguments.get("pdf_out") or ""),
+                png_dir=str(arguments.get("png_dir") or ""),
+                expect_pages=int(arguments.get("expect_pages") or 0),
+                chrome=str(arguments.get("chrome") or ""),
+                out=str(arguments.get("out") or ""),
+            )
+        elif action == "diff":
+            from . import deck_workbench
+            result = deck_workbench.diff_deck_files(
+                str(arguments.get("old") or ""), str(arguments.get("new") or ""),
+                chrome=str(arguments.get("chrome") or ""))
         else:
             result = delivery.false_ready_summary()
     elif not project:

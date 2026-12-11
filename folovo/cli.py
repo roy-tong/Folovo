@@ -340,9 +340,9 @@ def cmd_profile(args: argparse.Namespace) -> int:
         print(json.dumps(payload, ensure_ascii=False, indent=2))
     else:
         print("安装配置：%s（可用 %s）" % (payload["profile"], ", ".join(payload["profiles"])))
-        print("共享审查：%s；My Voice 渲染器：%s"
+        print("共享审查：%s；My Taste 资产：%s"
               % ("可用" if payload["shared_review"] else "缺失",
-                 payload["my_voice_renderer"] or "缺失"))
+                 payload["my_taste_home"] or "缺失"))
         for item in payload["missing"]:
             print("  · %s：%s" % (item["capability"], item["install"]))
         print(f"边界：{payload['boundary']}")
@@ -706,7 +706,7 @@ def cmd_deck(args: argparse.Namespace) -> int:
             if review.get("status") == "unavailable":
                 print(review.get("reason", "共享层不可用，本次未做完整审查"))
         if result.get("renderer") == "missing":
-            print(result.get("hint", "未找到 My Voice 渲染器。"))
+            print(result.get("hint", "未找到 My Taste 渲染器。"))
         if result.get("error"):
             print(f"渲染失败：{result['error']}", file=sys.stderr)
     return 0 if result.get("ok") else 1
@@ -734,6 +734,15 @@ def cmd_delivery(args: argparse.Namespace) -> int:
         result = delivery.check_pdf(args.pdf, expect_pages=args.expect_pages)
         if args.out:
             Path(args.out).expanduser().write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
+    elif action == "audit":
+        from . import deck_workbench
+        result = deck_workbench.audit_deck_file(
+            args.file, mode=args.mode, redline_path=args.redline or "",
+            pdf_out=args.pdf_out or "", png_dir=args.png_dir or "",
+            expect_pages=args.expect_pages, chrome=args.chrome or "", out=args.out or "")
+    elif action == "diff":
+        from . import deck_workbench
+        result = deck_workbench.diff_deck_files(args.old, args.new, chrome=args.chrome or "")
     elif action == "status":
         result = delivery.delivery_state(args.project)
     elif action == "ready":
@@ -780,6 +789,23 @@ def cmd_delivery(args: argparse.Namespace) -> int:
             print("PDF：%s（%s 页，%s 个中文字，%s 个替换字符）" % (
                 result.get("verdict"), result.get("pages", 0), result.get("cjk_chars", 0),
                 result.get("replacement_chars", 0)))
+        elif action == "audit":
+            rev = result.get("review") or {}
+            cnt = rev.get("counts") or {}
+            print("Deck 审计（%s）：%s · %d error / %d warning · %d 页 · 红线 %d 项" % (
+                result.get("kind"), result.get("verdict"), cnt.get("error", 0),
+                cnt.get("warning", 0), result.get("slide_count", 0), result.get("redline_checked", 0)))
+            for finding in (rev.get("findings") or [])[:15]:
+                p = "p%s " % finding["page"] if finding.get("page") else ""
+                print("  [%s/%s] %s%s" % (finding.get("severity"), finding.get("code"), p, finding.get("detail")))
+        elif action == "diff":
+            pc = (result.get("pages") or {}).get("counts") or {}
+            rc = (result.get("review") or {}).get("counts") or {}
+            print("页序：%d → %d（+%d / -%d / 移动 %d / 改动 %d）｜审查：%s → %s（新 error %d）" % (
+                pc.get("pages_before", 0), pc.get("pages_after", 0), pc.get("added", 0),
+                pc.get("removed", 0), pc.get("moved", 0), pc.get("changed", 0),
+                (result.get("review") or {}).get("verdict", {}).get("before"),
+                (result.get("review") or {}).get("verdict", {}).get("after"), rc.get("new_errors", 0)))
         elif action == "check":
             print("设计检查：%s" % result.get("verdict"))
             for finding in result.get("findings") or []:
@@ -802,6 +828,10 @@ def cmd_delivery(args: argparse.Namespace) -> int:
         else:
             print(json.dumps(result, ensure_ascii=False, indent=2))
     if action == "check" and result.get("verdict") == "blocked":
+        return 1
+    if action == "audit" and not result.get("ok", True):
+        return 1
+    if action == "diff" and ((result.get("review") or {}).get("regressions") or []):
         return 1
     if action in ("ready", "accept") and not result.get("ok", True):
         return 1
@@ -1154,7 +1184,7 @@ def build_parser() -> argparse.ArgumentParser:
     export_r2p.add_argument("--run", action="store_true", help="调用 r2p 建 source/topic/brief")
     export_r2p.set_defaults(func=cmd_export_r2p)
 
-    deck_cmd = sub.add_parser("deck", help="把已批准稿导出为 My Voice 静态演示稿（可选）")
+    deck_cmd = sub.add_parser("deck", help="把已批准稿导出为 My Taste 静态演示稿（可选）")
     deck_cmd.add_argument("project")
     deck_cmd.add_argument("draft_id", nargs="?", default="D1")
     deck_cmd.add_argument("--platform", default=None)
@@ -1162,9 +1192,9 @@ def build_parser() -> argparse.ArgumentParser:
     deck_cmd.add_argument("--theme", default=None, help="executive-editorial / venture-narrative / ...")
     deck_cmd.add_argument("--tier", default="", choices=["", *deck.DECK_TIERS],
                           help="structural-draft（结构草稿）/ professional（议程+逐节论证+附录）/ "
-                               "creative（需 My Voice Creative Direction，缺则降级）；"
+                               "creative（需 My Taste Creative Direction，缺则降级）；"
                                "不填按生产意图的默认档")
-    deck_cmd.add_argument("--no-render", action="store_true", help="只生成 deck brief 和讲者备注，不调用 My Voice")
+    deck_cmd.add_argument("--no-render", action="store_true", help="只生成 deck brief 和讲者备注，不调用 My Taste")
     deck_cmd.add_argument("--creative-file", default="", help="宿主创意方向与自由页面 JSON；生成实际 HTML")
     deck_cmd.add_argument("--json", action="store_true")
     deck_cmd.set_defaults(func=cmd_deck)
@@ -1212,6 +1242,23 @@ def build_parser() -> argparse.ArgumentParser:
     d_pdf.add_argument("--out", default="")
     d_pdf.add_argument("--json", action="store_true")
     d_pdf.set_defaults(func=cmd_delivery)
+    d_audit = delivery_sub.add_parser("audit", help="独立审计任意 .html / .pptx / .json deck（版式、红线、内部痕迹与可选 PDF/PNG 导出）")
+    d_audit.add_argument("file", help=".html / .pptx / .json 文件")
+    d_audit.add_argument("--mode", choices=["auto", "brief", "creative"], default="auto")
+    d_audit.add_argument("--redline", default="", help="保密红线词表（JSON 或按行文本）")
+    d_audit.add_argument("--pdf-out", default="", help="HTML 同步导出 16:9 矢量 PDF 并校验")
+    d_audit.add_argument("--png-dir", default="", help="HTML 逐页渲染 PNG 供视觉复核")
+    d_audit.add_argument("--expect-pages", type=int, default=0)
+    d_audit.add_argument("--chrome", default="")
+    d_audit.add_argument("--out", default="", help="写出完整审计报告 JSON")
+    d_audit.add_argument("--json", action="store_true")
+    d_audit.set_defaults(func=cmd_delivery)
+    d_diff = delivery_sub.add_parser("diff", help="对比两版 .pptx / .html / .json deck 的页序改动与审查回归")
+    d_diff.add_argument("old", help="旧版文件")
+    d_diff.add_argument("new", help="新版文件")
+    d_diff.add_argument("--chrome", default="")
+    d_diff.add_argument("--json", action="store_true")
+    d_diff.set_defaults(func=cmd_delivery)
     d_status = delivery_sub.add_parser("status", help="查看交付状态")
     d_status.add_argument("project")
     d_status.add_argument("--json", action="store_true")

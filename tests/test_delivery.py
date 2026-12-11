@@ -109,7 +109,7 @@ class DeliveryTest(unittest.TestCase):
             "html": str(html), "html_sha256": digest,
             "design_request_digest": request_digest,
             "measurement_source": {"kind": "browser", "engine": "test", "html_sha256": digest},
-            "renderer": {"name": "my-voice", "version": "2.5.0", "fingerprint": "sha256:test"},
+            "renderer": {"name": "my-taste", "version": "2.5.0", "fingerprint": "sha256:test"},
             "references": [
                 {"source": "ref-a", "use": "构图", "analysis": "借用网格与留白"},
                 {"source": "ref-b", "use": "字号", "analysis": "借用标题比例"},

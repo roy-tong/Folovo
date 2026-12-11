@@ -9,12 +9,12 @@ from pathlib import Path
 
 from folovo import deck
 
-MYVOICE = deck.myvoice_home()
-RENDERER = (Path(MYVOICE) / "registry" / "render_creative.py") if MYVOICE else None
+MYTASTE = deck.mytaste_home()
+RENDERER = (Path(MYTASTE) / "registry" / "render_creative.py") if MYTASTE else None
 
 
-@unittest.skipUnless(MYVOICE and RENDERER and RENDERER.is_file(),
-                     "needs the My Voice creative renderer")
+@unittest.skipUnless(MYTASTE and RENDERER and RENDERER.is_file(),
+                     "needs the My Taste creative renderer")
 class CreativeThemeTest(unittest.TestCase):
     def test_named_themes_are_applied_to_html(self) -> None:
         themes = (
@@ -30,7 +30,7 @@ class CreativeThemeTest(unittest.TestCase):
                 brief = Path(tmp) / (theme + ".json")
                 out = Path(tmp) / (theme + ".html")
                 brief.write_text(json.dumps({
-                    "schema": "my-voice.creative-brief/1",
+                    "schema": "my-taste.creative-brief/1",
                     "title": "Theme test",
                     "theme": theme,
                     "slides": [{"html": "<h1>Test</h1>", "theme": "dark"}],
@@ -49,7 +49,7 @@ class CreativeThemeTest(unittest.TestCase):
             brief = Path(tmp) / "alias.json"
             out = Path(tmp) / "alias.html"
             brief.write_text(json.dumps({
-                "schema": "my-voice.creative-brief/1",
+                "schema": "my-taste.creative-brief/1",
                 "title": "Alias test",
                 "theme": "dark",
                 "slides": [{"html": "<h1>Test</h1>"}],
@@ -61,12 +61,13 @@ class CreativeThemeTest(unittest.TestCase):
             html = out.read_text(encoding="utf-8")
             self.assertIn('data-theme="brand-keynote"', html)
 
+    @unittest.skipUnless(deck.document_renderer().get("available"), "requires a declared legacy executable")
     def test_pure_creative_uses_declared_executable_and_final_manifest_path(self) -> None:
         import tempfile
         from pathlib import Path
         with tempfile.TemporaryDirectory() as tmp:
             package = Path(tmp)
-            result = deck._render_creative_with_myvoice(
+            result = deck._render_creative_with_mytaste(
                 {"title": "Pure", "theme": "technical-precision", "id": "x"},
                 [{"html": "<h1>Hello</h1>", "theme": "dark", "title": "A"}],
                 package,
@@ -80,12 +81,13 @@ class CreativeThemeTest(unittest.TestCase):
             html = Path(result["html"]).read_text(encoding="utf-8")
             self.assertIn('data-theme="technical-precision"', html)
 
+    @unittest.skipUnless(deck.document_renderer().get("available"), "requires a declared legacy executable")
     def test_mixed_deck_allows_blank_standard_theme(self) -> None:
         import tempfile
         from pathlib import Path
         with tempfile.TemporaryDirectory() as tmp:
             package = Path(tmp)
-            result = deck._render_creative_with_myvoice(
+            result = deck._render_creative_with_mytaste(
                 {"title": "Mixed", "theme": "venture-narrative", "id": "x"},
                 [
                     {"component": "brand.hero-statement", "mode": "standard",
@@ -98,10 +100,11 @@ class CreativeThemeTest(unittest.TestCase):
             self.assertEqual(["standard", "custom"], result["rendered_manifest"]["page_modes"])
             self.assertTrue(Path(result["html"]).read_text(encoding="utf-8").count("Custom") >= 1)
 
+    @unittest.skipUnless(deck.document_renderer().get("available"), "requires a declared legacy executable")
     def test_unknown_theme_is_rejected(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             with self.assertRaisesRegex(ValueError, "theme must be one of"):
-                deck._render_creative_with_myvoice(
+                deck._render_creative_with_mytaste(
                     {"title": "Bad theme", "theme": "unknown-theme"},
                     [{"html": "<h1>Test</h1>"}],
                     Path(tmp),

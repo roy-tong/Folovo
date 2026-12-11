@@ -2,13 +2,14 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Dict, List
+from typing import Dict, List, Optional
 
 from .slides import DEFAULT_PPTX_FONT, Box
 
 
 def render_powerpoint(path: Path, pages: List[List[Box]], colors: Dict[str, str],
-                      notes: List[str], font_name: str = DEFAULT_PPTX_FONT) -> None:
+                      notes: List[str], font_name: str = DEFAULT_PPTX_FONT,
+                      page_media: Optional[List[List[Dict[str, str]]]] = None) -> None:
     try:
         from pptx import Presentation
         from pptx.dml.color import RGBColor
@@ -22,15 +23,23 @@ def render_powerpoint(path: Path, pages: List[List[Box]], colors: Dict[str, str]
 
     presentation = Presentation()
     presentation.slide_width, presentation.slide_height = pt(1600), pt(900)
-    for page, note in zip(pages, notes):
+    media_rows = page_media or [[] for _ in pages]
+    for page, note, media in zip(pages, notes, media_rows):
         slide = presentation.slides.add_slide(presentation.slide_layouts[6])
         slide.background.fill.solid()
         slide.background.fill.fore_color.rgb = RGBColor.from_string(colors["bg"][1:])
         slide.notes_slide.notes_text_frame.text = note
+        local_img = None
+        for item in media or []:
+            candidate = Path(str(item.get("src") or "")).expanduser()
+            if candidate.is_file() and candidate.suffix.lower() in (".png", ".jpg", ".jpeg", ".gif"):
+                local_img = candidate
+                break
         for box in page:
             # Give a modest vertical cushion so cross-OS font fallback never clips.
             box_height = max(box.height, box.line)
-            shape = slide.shapes.add_textbox(pt(box.x), pt(box.y), pt(box.width), pt(box_height))
+            box_width = min(box.width, 720) if (local_img and box.key != "folio" and not (box.bold and box.y <= 120)) else box.width
+            shape = slide.shapes.add_textbox(pt(box.x), pt(box.y), pt(box_width), pt(box_height))
             shape.name = box.key
             frame = shape.text_frame
             frame.auto_size = MSO_AUTO_SIZE.NONE
@@ -47,4 +56,6 @@ def render_powerpoint(path: Path, pages: List[List[Box]], colors: Dict[str, str]
                     run.font.size = pt(box.size)
                     run.font.bold = box.bold
                     run.font.color.rgb = RGBColor.from_string(colors[box.color][1:])
+        if local_img is not None:
+            slide.shapes.add_picture(str(local_img), pt(860), pt(180), width=pt(620))
     presentation.save(str(path))

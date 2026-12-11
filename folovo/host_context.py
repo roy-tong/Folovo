@@ -12,7 +12,12 @@ TOP_LEVEL = {"schema", "title", "seed_type", "primary_platform", "audience", "la
              "notes", "urls", "constraints", "product", "source"}
 SCALAR_KEYS = ("title", "seed_type", "primary_platform", "audience", "language", "notes")
 CONSTRAINT_KEYS = {"length", "format", "angle_hint", "tone", "forbidden", "marketing", "cta",
-                   "editorial_risk"}
+                   "editorial_risk", "disclosure_level", "risk_posture", "verbosity",
+                   "redline", "visual_assets"}
+LIST_CONSTRAINT_KEYS = {"forbidden", "redline", "visual_assets"}
+DISCLOSURE_LEVELS = ("internal", "board", "external_pre_nda", "public")
+RISK_POSTURES = ("constructive", "balanced", "audit")
+VERBOSITIES = ("executive_concise", "standard", "deep")
 PRODUCT_KEYS = {"name", "description", "url", "category", "stage", "audience"}
 SOURCE_KEYS = {"host", "model", "session", "task_id"}
 OBJECT_KEYS = {"constraints": CONSTRAINT_KEYS, "product": PRODUCT_KEYS, "source": SOURCE_KEYS}
@@ -32,7 +37,13 @@ def _bounded_object(value: Any, allowed: set, label: str) -> Dict[str, Any]:
     for key, item in value.items():
         if key == "editorial_risk" and item not in ("standard", "elevated", "high"):
             raise ValueError("editorial_risk must be standard, elevated or high")
-        if isinstance(item, (dict, list)) and key != "forbidden":
+        if key == "disclosure_level" and item not in DISCLOSURE_LEVELS:
+            raise ValueError("disclosure_level must be %s" % ", ".join(DISCLOSURE_LEVELS))
+        if key == "risk_posture" and item not in RISK_POSTURES:
+            raise ValueError("risk_posture must be %s" % ", ".join(RISK_POSTURES))
+        if key == "verbosity" and item not in VERBOSITIES:
+            raise ValueError("verbosity must be %s" % ", ".join(VERBOSITIES))
+        if isinstance(item, (dict, list)) and key not in LIST_CONSTRAINT_KEYS:
             raise ValueError("unsupported nested host context field: %s.%s" % (label, key))
         out[str(key)] = item
     return out
@@ -216,7 +227,12 @@ def _affected(project: Dict[str, Any], changed: List[str], changed_paths: List[s
                             ("audience", "language", "title", "seed_type", "notes", "urls", "product")) or \
         any(path in changed_paths for path in ("/constraints/format", "/constraints/angle_hint",
                                                "/constraints/editorial_risk"))
-    regenerate_outlines = regenerate_topics or "/constraints/length" in changed_paths
+    regenerate_outlines = regenerate_topics or any(
+        path in changed_paths for path in (
+            "/constraints/length", "/constraints/disclosure_level",
+            "/constraints/risk_posture", "/constraints/verbosity",
+        )
+    )
     if regenerate_topics:
         affected.append("topics.json")
     if regenerate_outlines:

@@ -95,7 +95,7 @@ PLANS: Dict[str, Dict[str, Any]] = {
         "optional_stages": [],
         "deck_tier": "professional",
         "effort": "周级",
-        "notes": "对外方案默认走专业版演示稿；创意版要 My Voice Creative Direction 并人工签核。",
+        "notes": "对外方案默认走专业版演示稿；创意版要 My Taste Creative Direction 并人工签核。",
     },
 }
 

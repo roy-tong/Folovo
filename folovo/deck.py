@@ -30,12 +30,13 @@ from .deck_render import (
     _executable_change_error,
     _note_render,
     _publish_render_output,
-    _render_creative_with_myvoice,
+    _render_creative_with_mytaste,
     _render_publication_lock,
     _validate_render_output,
     _write_notes,
     apply_creative,
     export_deck,
+    render_builtin_deck,
 )
 from .slide_plan import (
     BRIEF_SCHEMA,
@@ -75,8 +76,9 @@ from .slide_plan import (
     creative_direction,
     design_system,
     document_renderer,
-    myvoice_home,
+    mytaste_home,
     normalize_tier,
+    plan_from_brief,
     renderer_identity,
 )
 
@@ -98,8 +100,10 @@ __all__ = [
     "document_renderer",
     "enforce_deck_review",
     "export_deck",
-    "myvoice_home",
+    "mytaste_home",
     "normalize_tier",
+    "plan_from_brief",
+    "render_builtin_deck",
     "renderer_identity",
     "run_deck_review",
 ]

@@ -124,7 +124,8 @@ class DeckTierTest(unittest.TestCase):
             self.assertEqual(fact["id"], "—")
 
     def test_creative_without_creative_direction_is_downgraded_and_reported(self) -> None:
-        with mock.patch.object(knowledge, "shared_voice_modules", return_value=None):
+        with mock.patch.object(knowledge, "shared_voice_modules", return_value=None), \
+                mock.patch.object(knowledge, "_voice_home", return_value=None):
             brief = deck.build_brief(self.pid, "D1", tier="creative")
         creative = brief["creative"]
         self.assertEqual(creative["requested"], "creative")
@@ -134,10 +135,10 @@ class DeckTierTest(unittest.TestCase):
         self.assertNotIn("review", creative)
 
     def test_creative_tier_binds_design_system_and_waits_for_signoff(self) -> None:
-        home = Path(self.tmp.name) / "myvoice"
+        home = Path(self.tmp.name) / "mytaste"
         (home / "design").mkdir(parents=True)
         (home / "design" / "tokens.json").write_text(
-            '{"name": "my-voice deck system", "version": "9.9.9"}', encoding="utf-8")
+            '{"name": "my-taste deck system", "version": "9.9.9"}', encoding="utf-8")
         fake = mock.Mock()
         fake.discover.return_value = {
             "home": str(home),
@@ -156,10 +157,10 @@ class DeckTierTest(unittest.TestCase):
         self.assertEqual([], brief["slides"])
 
     def test_creative_brief_is_a_fact_pack_not_fixed_component_pages(self) -> None:
-        home = Path(self.tmp.name) / "myvoice"
+        home = Path(self.tmp.name) / "mytaste"
         (home / "design").mkdir(parents=True)
         (home / "design" / "tokens.json").write_text(
-            '{"name": "my-voice deck system", "version": "9.9.9"}', encoding="utf-8")
+            '{"name": "my-taste deck system", "version": "9.9.9"}', encoding="utf-8")
         fake = mock.Mock()
         fake.discover.return_value = {
             "home": str(home), "available": {"creative_direction": True},

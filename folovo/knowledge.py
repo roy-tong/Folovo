@@ -133,15 +133,25 @@ def voice_identity(record: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-MYVOICE_MANIFEST_SCHEMA = "my-voice.modules/1"
-MYVOICE_MODULES = ("voice_profile", "writing_engine", "creative_direction", "document_renderer")
+MYTASTE_MANIFEST_SCHEMA = "my-taste.modules/1"
+LEGACY_MYTASTE_MANIFEST_SCHEMA = "my-voice.modules/1"
+MYTASTE_MODULES = ("voice_profile", "writing_engine", "creative_direction", "document_renderer")
 
 
 def _voice_home(selected_home: Optional[str]) -> Optional[Path]:
+    home = Path.home()
     if selected_home:
         path = Path(selected_home).expanduser()
-        if path.is_dir():
-            return path
+        return path if path.is_dir() else None
+    for candidate in (
+        home / ".agents" / "skills" / "my-taste",
+        home / ".config" / "ovo" / "my-taste",
+        home / ".codex" / "skills" / "my-taste",
+        home / ".agents" / "skills" / "my-voice",
+        home / ".config" / "ovo" / "my-voice",
+    ):
+        if candidate.is_dir():
+            return candidate
     return None
 
 
@@ -151,7 +161,7 @@ def _declared_file(home: Path, value: Any, kind: str) -> Path:
     root = home.resolve()
     path = (home / str(value)).resolve()
     if root != path and root not in path.parents:
-        raise ValueError("module %s must stay inside My Voice home" % kind)
+        raise ValueError("module %s must stay inside My Taste home" % kind)
     if not path.is_file():
         raise ValueError("module %s does not exist: %s" % (kind, value))
     return path
@@ -165,23 +175,24 @@ def _local_voice_record(name: str, home: Path) -> Dict[str, Any]:
     """Read one module directly when ``ovo_content`` is not installed.
 
     Same schema and path/hash checks as the shared reader, so a standalone
-    Folovo install does not silently ignore a valid local My Voice manifest.
+    Folovo install does not silently ignore a valid local My Taste manifest.
     """
-    if name not in MYVOICE_MODULES:
-        raise ValueError("unknown My Voice module: %s" % name)
+    if name not in MYTASTE_MODULES:
+        raise ValueError("unknown My Taste module: %s" % name)
     manifest_path = home / "manifest.json"
     manifest_bytes = manifest_path.read_bytes()
     manifest = json.loads(manifest_bytes)
-    if not isinstance(manifest, dict) or manifest.get("schema") != MYVOICE_MANIFEST_SCHEMA:
-        raise ValueError("My Voice manifest schema must be %s" % MYVOICE_MANIFEST_SCHEMA)
+    if not isinstance(manifest, dict) or manifest.get("schema") not in (
+            MYTASTE_MANIFEST_SCHEMA, LEGACY_MYTASTE_MANIFEST_SCHEMA):
+        raise ValueError("My Taste manifest schema must be %s" % MYTASTE_MANIFEST_SCHEMA)
     if not str(manifest.get("version") or "").strip():
-        raise ValueError("My Voice manifest version is required")
+        raise ValueError("My Taste manifest version is required")
     modules = manifest.get("modules")
     if not isinstance(modules, dict):
-        raise ValueError("My Voice manifest modules must be an object")
+        raise ValueError("My Taste manifest modules must be an object")
     spec = modules.get(name)
     if not isinstance(spec, dict):
-        raise ValueError("My Voice module %s is unavailable: not declared" % name)
+        raise ValueError("My Taste module %s is unavailable: not declared" % name)
     for key in ("version", "entry"):
         if not str(spec.get(key) or "").strip():
             raise ValueError("module %s is required" % key)
@@ -216,16 +227,19 @@ def _local_voice_record(name: str, home: Path) -> Dict[str, Any]:
 
 def load_voice_module(name: str, home: Optional[str] = None) -> Dict[str, Any]:
     """Load actual module text and identity, with a legacy shared-layer fallback."""
-    selected_home = home or os.environ.get("FOLOVO_MYVOICE_HOME") or None
+    selected_home = (home or os.environ.get("FOLOVO_MYTASTE_HOME")
+                     or os.environ.get("OVO_MYTASTE_HOME") or os.environ.get("MYTASTE_HOME")
+                     or os.environ.get("FOLOVO_MYVOICE_HOME") or os.environ.get("OVO_MYVOICE_HOME")
+                     or os.environ.get("MYVOICE_HOME") or None)
     if selected_home and not Path(selected_home).expanduser().is_dir():
         return {"name": name, "home": selected_home, "text": "", "available": False,
-                "reason": "configured My Voice home is not a directory: %s" % selected_home}
+                "reason": "configured My Taste home is not a directory: %s" % selected_home}
     module = shared_voice_modules()
-    if module is None:
+    if module is None or getattr(module, "MANIFEST_SCHEMA", None) == LEGACY_MYTASTE_MANIFEST_SCHEMA:
         root = _voice_home(selected_home)
         if root is None:
             return {"name": name, "home": selected_home or "", "text": "",
-                    "available": False, "reason": "My Voice home not found"}
+                    "available": False, "reason": "My Taste home not found"}
         try:
             return dict(_local_voice_record(name, root), available=True)
         except (OSError, ValueError) as exc:

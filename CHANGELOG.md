@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.21.0 — 2026-12-11
+
+### Added
+
+- Unified deck page contract (`ovo.deck-plan/1`) connecting `slide_plan.py` and `renderers/slides.py`: `plan_from_brief()`, `plan_deck_from_document()`, built-in HTML and editable PPTX rendering via `render_builtin_deck()` / `export_deck(..., renderer="builtin")`, and real `ovo.deck-review/1` verdicts for `editions`.
+- Added `deck_workbench.py` (`folovo delivery audit|diff`), `editorial_policy.py`, multi-format visual renderers (`renderers/{blog,pptx,slides,wechat}.py`), and the 12-tool unified MCP surface.
+
+### Changed
+
+- Migrated blind review CLI to `ovo-eval`, routed HN acquisition through `ovo_runtime.acquisition`, rendered HTML decks through `ovo_content.slide_renderer` without external executables, adopted declarative `my-taste` design packs, and switched telemetry to shared `ProductTelemetry`.
+
+### Verification
+
+- Full suite: 277 passed (12 skipped); `.venv` editions/PPTX/deck suite: 81 passed (1 skipped).
+
 ## 0.20.3 — 2026-12-10
 
 ### Added
@@ -108,9 +123,9 @@
 
 ### Fixed
 
-- Creative rendering works with the published My Voice `main` as well as newer local checkouts: blank page themes are omitted instead of rejected, and only manifest-declared renderer executables are used.
+- Creative rendering works with the published My Taste `main` as well as newer local checkouts: blank page themes are omitted instead of rejected, and only manifest-declared renderer executables are used.
 - Folovo validates named themes before invoking an external renderer and normalizes creative `page_modes` in the render manifest when the upstream renderer leaves them as `standard`.
-- The full 232-test suite passes with both the local and published-upstream My Voice paths. No evidence, delivery or adoption gate is relaxed.
+- The full 232-test suite passes with both the local and published-upstream My Taste paths. No evidence, delivery or adoption gate is relaxed.
 
 ## 0.15.2 — 2026-12-05
 
@@ -141,7 +156,7 @@
 
 ### Added
 
-- **Design plan before rendering.** `delivery request` now writes `theme` and `design_plan` (`folovo.design-plan/1`) into `design_request.json`: 4–8 design primitives selected from `folovo/design_primitives.json`, a named My Voice theme, renderer-specific degradation and motion limits. DOCX/PDF plans exclude motion; only HTML may use a sticky primitive, capped at 1.5 viewports.
+- **Design plan before rendering.** `delivery request` now writes `theme` and `design_plan` (`folovo.design-plan/1`) into `design_request.json`: 4–8 design primitives selected from `folovo/design_primitives.json`, a named My Taste theme, renderer-specific degradation and motion limits. DOCX/PDF plans exclude motion; only HTML may use a sticky primitive, capped at 1.5 viewports.
 - **Page contract at creative planning time.** `creative-plan.json` now states the three fields every page must carry into review: printed `label`, `metrics` (value, unit, label, scope, source) and measured `blocks`. This is a request to the host, not a post-hoc rejection.
 - **Organisation-table review.** The quality gate calls the shared `ovo.table-review/1` when `ovo_content.tables` is installed: vendor, platform, account and competitor tables need a role column and a source/link column, with a fixed role vocabulary.
 - **Deck review can name the page the reader sees.** Measured `label` values, text-block rectangles and metric bindings survive into `ovo.deck-review/1`; text collisions, printed labels and metric scope are checked instead of inferred from array indexes.
@@ -149,10 +164,10 @@
 
 ### Fixed
 
-- My Voice creative briefs accept the six named themes plus legacy `light/dark` aliases, and write the named root theme into `data-theme`. Per-page `light/dark` overrides still work without replacing the root tokens.
-- `render_creative.py` now has `--manifest-out` and `--theme`, writes `my-voice.creative-manifest/1`, and is listed as a document-renderer executable. Folovo selects it for pure creative briefs and keeps `render_deck.py` for mixed decks.
+- My Taste creative briefs accept the six named themes plus legacy `light/dark` aliases, and write the named root theme into `data-theme`. Per-page `light/dark` overrides still work without replacing the root tokens.
+- `render_creative.py` now has `--manifest-out` and `--theme`, writes `my-taste.creative-manifest/1`, and is listed as a document-renderer executable. Folovo selects it for pure creative briefs and keeps `render_deck.py` for mixed decks.
 - Mixed decks no longer fail when a standard page leaves `theme` blank; blank inherits the root theme. The creative manifest records `custom` page modes and the final HTML path instead of the staging path.
-- The Folovo host fallback shell uses My Voice theme tokens when available instead of hard-coded dark colors; it remains an explicit fallback.
+- The Folovo host fallback shell uses My Taste theme tokens when available instead of hard-coded dark colors; it remains an explicit fallback.
 
 ### Verification
 
@@ -164,7 +179,7 @@
 
 ### Fixed
 
-- A standalone Folovo install now reads a local My Voice `manifest.json` when `ovo_content` is not importable. The fallback uses the same schema, path-containment and SHA-256 checks as the shared reader, so `FOLOVO_MYVOICE_HOME` is no longer silently ignored.
+- A standalone Folovo install now reads a local My Taste `manifest.json` when `ovo_content` is not importable. The fallback uses the same schema, path-containment and SHA-256 checks as the shared reader, so `FOLOVO_MYTASTE_HOME` is no longer silently ignored.
 - The release and test workflows install `ovo-lab==0.10.1`; shared-reviewer tests skip with a named reason when the layer is absent instead of reporting a product failure.
 
 ### Verification
@@ -179,7 +194,7 @@
 - **Immutable delivery snapshot.** `delivery ready` binds project/content revisions, HTML and PDF SHA-256, coverage-check and design-check hashes, and required formats. Any later content or file change makes the state `ready_stale`; acceptance then needs an explicit recorded exception.
 - **One delivery event ledger.** Ready, blocked, accepted and rejected append to `delivery_events.jsonl`; false-Ready, pending rate, reviewed error rate and direct adoption rate derive from the same ledger.
 - **Metric-value binding.** Structured facts (`metric`, `value`, `unit`) are checked against the nearest metric in the rendered text; a swapped metric/value pair fails. Without structured facts the QA status is explicitly `passed_existence_only`.
-- **Unified creative rendering.** The creative path uses the My Voice renderer when available and records `page_modes`; the host shell remains an explicit fallback with a reason.
+- **Unified creative rendering.** The creative path uses the My Taste renderer when available and records `page_modes`; the host shell remains an explicit fallback with a reason.
 
 ### Fixed
 
@@ -210,7 +225,7 @@
 - **Professional delivery loop.** `folovo delivery` adds content coverage, independent `coverage-gold` comparison, narrative spine/page intents, production-path selection, design requests, product-side browser measurement, design checks, PDF checks, Ready/Accepted and false-Ready. Ordinary articles and one-off drafts are not forced through the deck loop.
 - **Hardened blind evaluation.** Every candidate now requires a separate authorized original and blinded rendition. Public packets use neutral relative names; originals, dual hashes and mapping stay private. Reviews are coordinator-anchored before reveal, visual evidence is copied and revalidated from private storage, reveal/report/adoption derive from verified records, and direct adoption compares the used artifact with the verified original hash.
 - **Explicit host-context mutations and dependency invalidation.** `/2` supports whitelisted `patch` / `replace` / `remove`; product fields enter prompt packs, effective changes increment a revision, stale responses and approvals are rejected, and `next` returns to the earliest affected generation stage.
-- **Actual My Voice identity.** Writing Engine, Creative Direction and Document Renderer are resolved through the manifest, with full module/entry/executable hashes. Renderer output must be newly created, non-empty, manifest-matched and re-hashed after execution.
+- **Actual My Taste identity.** Writing Engine, Creative Direction and Document Renderer are resolved through the manifest, with full module/entry/executable hashes. Renderer output must be newly created, non-empty, manifest-matched and re-hashed after execution.
 
 ### Changed
 
@@ -220,7 +235,7 @@
 
 ### Verification
 
-- 196 tests, CLI/MCP smoke, `twine check`, isolated wheel smoke, website declaration gates and a real My Voice 2.6.0 integration pass. The repository-level blind-review harness remains `not_run` without an actual independent reviewer and adopted artifact.
+- 196 tests, CLI/MCP smoke, `twine check`, isolated wheel smoke, website declaration gates and a real My Taste 2.6.0 integration pass. The repository-level blind-review harness remains `not_run` without an actual independent reviewer and adopted artifact.
 
 ## 0.12.0 — 2026-12-02
 
@@ -297,9 +312,9 @@
 
 ## 0.9.0 — 2026-11-30
 
-- Added an optional deck output for approved drafts: `folovo deck <project> [draft_id]` builds a five-page deck brief from the project title, selected topic, confirmed outline, evidence ledger, coverage gaps and review verdict, then calls My Voice's `registry/render_deck.py` to produce a self-contained static HTML deck and speaker notes.
-- The deck keeps evidence IDs, source names and coverage gaps visible. It is explicitly a structural draft (`creative.mode = structural-draft`), not a finished brand deck; external BP/launch material still needs My Voice Creative Direction. It refuses an unapproved draft, a draft edited after review, or a project with no usable facts; it never invents a chart or fills a gap.
-- If My Voice is not installed, the command still writes `deck-brief.json` and `deck.md`, returns `renderer: missing`, and reports the gap instead of pretending to render. Set `FOLOVO_MYVOICE_HOME` to the My Voice skill directory; no vendored design system.
+- Added an optional deck output for approved drafts: `folovo deck <project> [draft_id]` builds a five-page deck brief from the project title, selected topic, confirmed outline, evidence ledger, coverage gaps and review verdict, then calls My Taste's `registry/render_deck.py` to produce a self-contained static HTML deck and speaker notes.
+- The deck keeps evidence IDs, source names and coverage gaps visible. It is explicitly a structural draft (`creative.mode = structural-draft`), not a finished brand deck; external BP/launch material still needs My Taste Creative Direction. It refuses an unapproved draft, a draft edited after review, or a project with no usable facts; it never invents a chart or fills a gap.
+- If My Taste is not installed, the command still writes `deck-brief.json` and `deck.md`, returns `renderer: missing`, and reports the gap instead of pretending to render. Set `FOLOVO_MYTASTE_HOME` to the My Taste skill directory; no vendored design system.
 - Added `folovo_deck` MCP tool, `deck` CLI command, `--no-render` / `--theme` options, `last_deck` project state, and an optional `next` hint after export.
 - Added 5 deck tests (26 total): brief mapping, unapproved draft rejection, missing renderer, fake renderer, and `next` hints.
 

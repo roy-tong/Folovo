@@ -14,6 +14,7 @@ from .renderers.slides import (
     _join_wrapped_slice,
     _render_builtin_slides,
     _wrap,
+    plan_deck_from_document,
     plan_pages,
     render_slides,
 )
@@ -26,6 +27,7 @@ __all__ = [
     "_join_wrapped_slice",
     "_render_builtin_slides",
     "_wrap",
+    "plan_deck_from_document",
     "plan_pages",
     "render_slides",
 ]

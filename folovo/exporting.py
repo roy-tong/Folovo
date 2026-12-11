@@ -51,19 +51,25 @@ def export_artifact(project_id: str, draft_id: str = "D1", platform: str = "",
     return {"artifact": artifact, "digest": shared.artifact_digest(artifact)}
 
 
-def export_html(project_id: str, draft_id: str = "D1", platform: str = "", out: str = "") -> Dict[str, Any]:
-    document, _, _, target_platform = _document(project_id, draft_id, platform)
-    html = blog_renderer.render_blog(document)
+def export_html(project_id: str, draft_id: str = "D1", platform: str = "", out: str = "",
+                theme: str = "") -> Dict[str, Any]:
+    document, project, _, target_platform = _document(project_id, draft_id, platform)
+    from . import design as design_mod, knowledge
+    chosen_theme = theme or design_mod.plan_for_project(project, format_name="html").get("theme") or "cloud-teal"
+    html = blog_renderer.render_blog(document, theme=chosen_theme)
     target = Path(out).expanduser() if out else project_dir(project_id) / "exports" / f"{draft_id}-{target_platform}.html"
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(html, encoding="utf-8")
+    compat_mod = knowledge._load("frontend_compat")
+    compat = compat_mod.audit_article_html(html, base_dir=target.parent) if compat_mod is not None else {}
     _telemetry.emit("capability.completed", status="completed",
                     product_event="content.export.completed", task_id=projects.content_task_id(project_id),
                     details={"phase": "export", "stage_id": "html",
                              "artifact_type": "document", "artifact_format": "html"})
     return {"path": str(target), "html_chars": target.stat().st_size,
             "md_chars": len(document.markdown), "method": "compiled-document",
-            "platform": target_platform, "document": document.manifest()}
+            "platform": target_platform, "theme": chosen_theme,
+            "frontend_compat": compat, "document": document.manifest()}
 
 
 def _slug(value: str) -> str:

@@ -22,7 +22,7 @@ Folovo 是 OVO Lab 产品线的内容生产产品，**用户在自己的 Agent �
 
 ## 已有材料与宿主委托
 
-- 宿主已经知道读者、平台或产品信息时，用 `context <project> --file context.json`（MCP `folovo_context`，直接传 `context` 对象），不要重复问已知答案。嵌套字段有白名单；目标变化会让受影响的旧稿和审查失效。
+- 宿主已经知道读者、平台或产品信息时，用 `context <project> --file context.json`（MCP `folovo_context`，直接传 `context` 对象），不要重复问已知答案。嵌套字段有白名单；`constraints` 原生支持 `risk_posture`（默认 `constructive`：少说风险、聚焦把事做成、结尾一处写清「已有解法 + 需支持」；仅审计类任务设 `audit`）、`verbosity`（决策/deck 自动启用 `executive_concise`：大白话、短句、5 秒扫完、单一主口径、不跨节重复）、`disclosure_level`（`internal` / `board` / `external_pre_nda` / `public`）、`redline`（保密红线禁词表）与 `visual_assets`（真实产品图/样例素材清单）。这些规则会自动进入所有 `prompt`、`outline`、`draft`、`review`、`deck-brief` 与 `design-plan`，目标变化会让受影响的旧稿和审查失效。
 - 精确修改用 `folovo.host-context/2`：`operations` 是按顺序执行的数组，每项为 `{"op":"patch|replace|remove","path":"/product/name","value":...}`；`remove` 不带 `value`。`patch /product` 只合并给定字段，`replace /urls` 替换整个数组，`remove /constraints/tone` 删除该约束，`replace` 空字符串也是有效修改。只有有效业务变化增加 revision；旧 revision 或 invalidated 产物必须按 `next` 从最早阶段重新生成，不能 review/approve/export/deck。旧 `/1` 上下文仍可使用。
 - 宿主完成选题、大纲、成稿或平台改写时，用 `apply <project> <stage> --file response.json`（MCP `folovo_apply`，直接传 `response` 对象）。把所用 prompt pack 的 `host_context_revision` 原样放回 response；省略按 0 处理，项目更新后会拒绝旧响应。成稿和平台改写还要原样放回 `prompt_sha256` 与 `writing_engine`；apply 只接受已签发且 stage/platform/revision 匹配的绑定，不在提交时重载模块，没有已验证 prompt 的直接提交不记 Writing Engine 身份。来源身份可写在 provenance；这不替代质量门。
 - 修改后重新 review 不等于重新 approve。export/deck 会核对当前 review ID、草稿/评审/批准内容哈希和批准 revision；变体也必须有自己的批准证据，不会静默退回 canonical。
@@ -102,14 +102,12 @@ Folovo 是 OVO Lab 产品线的内容生产产品，**用户在自己的 Agent �
 ./scripts/folovo export-draft embodied D1 --platform wechat
 ./scripts/folovo export-draft embodied D1 --platform wechat --format both --html-out ./wechat.html
 ./scripts/folovo export-r2p embodied D1 --platform wechat --out ./r2p-package
-
-# 10. 可选：已批准稿 → 静态演示稿（需要 My Voice）
-./scripts/folovo deck embodied D1 --theme executive-editorial
+./scripts/folovo export-draft embodied D1 --format editions --targets deck
 ```
 
 离线/无模型时加 `--no-model`，会生成**骨架稿**并在草稿里标注；接入宿主模型或 API 后才生成完整长稿。
 
-`deck` 是导出后的可选动作，不是第五道门。结构草稿和专业版读取已批准稿及证据，只执行 My Voice `manifest.json` 为 Document Renderer 声明的 executable；本次新生成的非空 HTML 与匹配的有效 `render-manifest.json` 同时存在才算渲染成功。导出记录实际模块与 executable 的完整身份哈希。`--tier creative` 生成 `creative-plan.json`（业务目标、受众、事实、缺口与分镜按证据填好，概念、母题、艺术指导和 3–5 张视觉参考留 `pending_author`）与不含固定页的 `deck-brief.json`；宿主按 pending 字段写完后提交概念、视觉参考及自由 HTML 页面到 `deck ... --creative-file creative.json`（MCP `folovo_export` 的 `format=deck` + `creative` 对象），生成实际 `deck.html`，状态为 `pending_visual_qa`。数字必须能在材料中找到；功能成功不等于视觉验收。不承诺 PPTX，不把 HTML 说成可编辑演示文件。导出同时返回 `layout_audit` 和 `deck_review`（`ovo.deck-review/1`：标题承诺数量与页面条目对账、字号下限、每页文字预算、深浅主题翻转、舞台居中与安全区、实测页/栏版心、卡片中部空洞、页脚重叠、破图、叙事节拍、图表与源锚点覆盖、主线页序、证据边界页位置）。创意档没有浏览器 measurements 时是 `UNCHECKED`，不是 `PASS`；error 级问题须写明 `audit_acknowledgement` 才可放行。改版前跑 `python3 -m ovo_content deck diff 旧.json 新.json`。
+`deck` 是导出后的可选动作，不是第五道门。已有的结构草稿和专业版可使用清单声明的旧版渲染器。标准多版式 HTML 走 `export-draft --format editions --targets deck`；本次新生成的非空 HTML 与匹配的有效 `render-manifest.json` 同时存在才算渲染成功。导出记录实际模块与 executable 的完整身份哈希。`--tier creative` 生成 `creative-plan.json`（业务目标、受众、事实、缺口与分镜按证据填好，概念、母题、艺术指导和 3–5 张视觉参考留 `pending_author`）与不含固定页的 `deck-brief.json`；宿主按 pending 字段写完后提交概念、视觉参考及自由 HTML 页面到 `deck ... --creative-file creative.json`（MCP `folovo_export` 的 `format=deck` + `creative` 对象），生成实际 `deck.html`，状态为 `pending_visual_qa`。数字必须能在材料中找到；功能成功不等于视觉验收。不承诺 PPTX，不把 HTML 说成可编辑演示文件。导出同时返回 `layout_audit` 和 `deck_review`（`ovo.deck-review/1`：标题承诺数量与页面条目对账、字号下限、每页文字预算、深浅主题翻转、舞台居中与安全区、实测页/栏版心、卡片中部空洞、页脚重叠、破图、叙事节拍、图表与源锚点覆盖、主线页序、证据边界页位置）。创意档没有浏览器 measurements 时是 `UNCHECKED`，不是 `PASS`；error 级问题须写明 `audit_acknowledgement` 才可放行。改版前跑 `python3 -m ovo_content deck diff 旧.json 新.json`。
 
 ## 一次导出公众号、博客和演示稿
 
@@ -121,8 +119,8 @@ folovo export-draft PROJECT D1 --format editions --targets wechat blog deck pptx
 
 MCP 使用 `folovo_export`，传 `format="editions"` 和 `targets=["wechat","blog","deck","pptx"]`。省略 targets 默认导出四种格式。用 `--out` 指定一个新目录，默认在项目 exports 下创建独立目录。任一目标缺少批准或渲染失败，整包停止，已有导出保留。
 
-- `wechat.html` 是适合粘贴到公众号编辑器的内联样式片段，`blog.html` 是带响应式排版和章节导航的独立页面。两者按平台读取获批文案。缺少博客变体时可只选 `--targets wechat deck pptx`。
-- `deck.html` 与 `deck.pptx` 按主稿或 `--platform` 指定的批准稿共同分页。HTML 演示使用本机 My Voice 的 Document Renderer，可用 `FOLOVO_MYVOICE_HOME` 指定目录。PPTX 使用原生文本框和来源链接。演示版将表格转为逐行文字，图片采用替代文字或链接，原链接进入清单和讲者备注。自由构图请使用 `deck --tier creative`。
+- `wechat.html` 是严格适配公众号编辑器的纯内联十六进制样式片段（无 `<style>` / CSS 变量 / CSS Grid，暗色主题自动映射为公众号浅底可读高对比，正文外链自动转脚标+文末纯文本 URL，宽表自动包手机端横向滚动容器，配图带居中图注并支持本地图内联）；`blog.html` 是带报头、宽屏悬浮目录、`<figure>` 图注、响应式表格、打印样式与 12 套主题即时切换的独立页面。
+- `deck.html` 与 `deck.pptx` 按主稿或 `--platform` 指定的批准稿共同分页；文稿中带图片时自动切换为「左文右图画框」图文分栏（本地图自动 base64 内联 / PPTX 原生 `add_picture` 嵌入），支持 12 套跨界配色与 6 种图形母题。`prompt` 与 `review` 自动生成按章节绑定的 `visual_plan`（配图类型、比例与找图/生图 brief），`editions.json` 同时记录三端 `frontend_compat` 适配体检结果。
 - `editions.json` 记录各目标所用的稿件、审查、内容哈希、区块、引用、分页、对象坐标和文件哈希。区块标识基于内容和同内容出现次数。输出等待视觉复核，公众号还需在编辑器检查链接与图片。此命令只写本地文件。
 
 ## 专业交付闭环（deck 之后）
@@ -148,6 +146,11 @@ MCP 使用 `folovo_export`，传 `format="editions"` 和 `targets=["wechat","blo
 ./scripts/folovo delivery check <project> --result design-result.json --measure
 ./scripts/folovo delivery pdf-check --pdf deck.pdf --expect-pages 34 --out pdf-check.json
 
+# 5b. 已有 HTML / PPTX deck 独立审计与改版对比（无需从头跑完整文章项目）
+./scripts/folovo delivery audit deck.html --redline redline.json --pdf-out deck.pdf --png-dir ./rendered --json
+./scripts/folovo delivery audit presentation.pptx --redline redline.json --json
+./scripts/folovo delivery diff old.pptx new.pptx --json
+
 # 6. Ready 与用户接受
 ./scripts/folovo delivery ready <project>
 ./scripts/folovo delivery accept <project> --actor roy
@@ -162,14 +165,15 @@ MCP 使用 `folovo_export`，传 `format="editions"` 和 `targets=["wechat","blo
 - `design-check` 只检查合同与测量：参考至少 3 条且有 analysis/use、结果有 renderer 身份、页面有 intent/takeaway、覆盖项有映射、有 measurements。缺测量是 `unchecked`，不是 PASS。
 - `design_request.json` 带 `theme` 与 `design_plan`：按任务意图和格式选 4–8 个原语；DOCX/PDF 不含动效，HTML 才允许 1.5 屏以内的 sticky；计划是设计起点，不是审美结论。
 - `delivery measure` 让产品自己用 headless Chrome 测量 `data-deck-layout`，写出 `measurement_source`（browser + HTML SHA-256）；`check --measure` 会覆盖宿主自报的 measurements。测量仍可被伪造，但不再默认信任宿主数字。
+- `delivery audit` 直接审计任意已有 `.html` 或 `.pptx` deck（HTML 自动注入无损测量探针，PPTX 零依赖直读 XML），统一执行 `ovo.deck-review/1`（含字段别名防假通过、保密红线扫描、内部编号/修改自述泄露、防御性风险页堆积、跨页非相邻重复、高管多口径术语、连续纯文字视觉荒漠检查），并可一键导出矢量 PDF + 逐页 PNG；`delivery diff` 对比两版 `.pptx`/`.html`/`.json` 的增删移改页与新增 error，防止覆盖本地人工修改。MCP 通过 `folovo_status(action="delivery", delivery_action="audit"|"diff")` 暴露同一能力。
+- 多赛道商务 HTML deck 支持在页面声明 `track`（如 `common` / `film` / `embodied` / `llm`），内置壳（`ovo_content.slide_renderer.render_measured_deck`）自动提供切赛道筛选栏、重排页码与「导出当前 PDF」，并支持 `?hud=0&slide=N` 无噪点逐页截图。
 - `design-check` 会加载 deck 文档并自己重跑 `ovo_content.deck.review`，不信任宿主提交的 verdict；没有 deck 文档直接 block。
 - `pdf-check` 检查页数、可抽取中文字符、替换字符和空页；HTML 通过不等于 PDF 可交付。
 - 有图/图表的页面必须声明 `visual.subject / carries / source`；缺一项即 error。它不判断美，但能防“图很好看但和业务无关”。
 - `delivery_required` 只对 BP/deck/pitch、creative/professional tier 或 deck/design/report 格式启用完整门；普通文章、单页草稿不强制走六步。
 - `Ready` 必须同时有 coverage-check 和 design-check；`Ready` 后被用户拒绝会写一条 `false_ready`。
 - `Accepted` 必须有真实的人或使用记录；不能由生产 Agent 自填。
-- `renderer` 身份只做工程记录，不做质量指标；不要为了 `renderer: my-voice` 牺牲作品质量。
-- 缺设计能力时返回 `blocked` / `missing`，不伪造 deck。
+- `renderer` 记录实际渲染身份。缺设计能力时返回 `blocked` / `missing`。
 
 ## 盲评与真实采用
 

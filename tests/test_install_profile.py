@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from folovo import mcp, profile
 
@@ -13,8 +14,21 @@ class ProfileTest(unittest.TestCase):
     def test_detection_is_one_of_three_profiles(self):
         doc = profile.detect()
         self.assertIn(doc["profile"], profile.PROFILES)
-        for key in ("shared_review", "my_voice_renderer", "missing", "boundary"):
+        for key in ("shared_review", "shared_renderer", "my_taste_home", "missing", "boundary"):
             self.assertIn(key, doc)
+
+    def test_declarative_assets_activate_creative_profile(self):
+        home = ROOT / "my-taste"
+        def load(name):
+            return {"available": True, "home": str(home), "executables": []}
+
+        with mock.patch.object(profile.knowledge, "load_voice_module", side_effect=load), \
+                mock.patch.object(profile.knowledge, "shared_deck", return_value=object()), \
+                mock.patch.object(profile.knowledge, "_load", return_value=object()):
+            detected = profile.detect()
+        self.assertEqual("creative", detected["profile"])
+        self.assertEqual(str(home), detected["my_taste_home"])
+        self.assertEqual([], detected["missing"])
 
     def test_requirement_compares_by_rank(self):
         doc = {"profile": "professional"}

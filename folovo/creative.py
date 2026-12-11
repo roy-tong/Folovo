@@ -1,4 +1,4 @@
-"""F-01：把 My Voice 的 Creative Direction 真正接进 Folovo 的创意档。
+"""F-01：把 My Taste 的 Creative Direction 真正接进 Folovo 的创意档。
 
 模块声明的输入是 business_goal / audience / fact_pack / visual_references，
 输出是 creative_contract / art_direction / scene_plan / visual_qa_contract。
@@ -84,7 +84,7 @@ def hard_failures(home: Optional[str]) -> Dict[str, Any]:
                 body = _text(body, 200)
                 if body:
                     items.append(body)
-    reason = "" if items else "读不到 My Voice 的 qa-scorecard.md 硬失败清单"
+    reason = "" if items else "读不到 My Taste 的 qa-scorecard.md 硬失败清单"
     return {"source": str(SCORECARD), "items": items, "reason": reason}
 
 
@@ -243,11 +243,18 @@ def build_plan(
                        "scope（总体/分母与时间范围）、source",
             "blocks": "浏览器实测的文字块位置（0–1 归一化坐标，含 parent 与字号）；"
                       "Folovo 测量运行时会写入 window.__deckLayout",
-            "measured_by": "delivery measure / 浏览器打开 deck.html 读取 data-deck-layout",
+            "measured_by": "delivery measure / delivery audit / 浏览器读取 data-deck-layout",
+            "visual_assets": "优先嵌入真实产品照片、实拍样例帧、图表与结构图；避免连续 3 页纯文字排布",
+            "disclosure_redline": "对外/Pre-NDA 材料需先定保密红线词表（料号/成本/未公开客户/内部编号），导出后跑 delivery audit --redline",
+            "executive_hygiene": "决策汇报保持单一主口径；风险与止损只放收尾 1 页（已有解法 + 需决策方支持），不连铺多页风险",
+            "tracks": "多赛道商务 deck 可在页面声明 track（如 common/film/embodied/llm），内置壳自动提供切赛道抽页与导出当前 PDF",
+            "design_systems": "内置 12 套跨界美学体系（cloud-teal / mocha-lacquer / obsidian-signal / future-dusk / terracotta-atelier / klein-editorial / executive-editorial / venture-narrative / product-minimalism / technical-precision / research-intelligence / brand-keynote），附带 6 种图形母题与 .ov-* 布局原语",
             "failure_modes": {
                 "label": "人和机器各说一套页码，返工先花在对页上",
                 "blocks": "两块文字叠在左下角，整页并集仍然看着正常",
                 "metrics": "「5,000 万次」「98%」没有说清数的是什么",
+                "redline": "对外 deck 残留料号、BOM 或内部编号（如 MTG-01/N58）",
+                "risk_overuse": "末尾连铺多页风险与止损门，分散高管对核心决策的注意力",
             },
         },
         "visual_qa_contract": visual_qa_contract(home),

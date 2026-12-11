@@ -2,7 +2,7 @@
 
 Why this module exists
 ----------------------
-My Voice already owns the tokens, themes and renderer. Folovo owns the task
+My Taste already owns the tokens, themes and renderer. Folovo owns the task
 contract: what is being delivered, to whom, and which design mechanisms are
 appropriate. Without that contract the host has to choose a theme and a pile
 of effects from memory, which is how a deck ends up with ten unrelated ideas.
@@ -14,7 +14,7 @@ acceptance still decide whether the result is good.
 
 Four questions (Folovo AGENTS.md):
 - Host alone: it can write CSS, but not a stable product-side design contract.
-- Existing tool: My Voice has tokens/components, not a task-to-primitive plan.
+- Existing tool: My Taste has tokens/components, not a task-to-primitive plan.
 - Open source: no standard planner for this product's delivery vocabulary.
 - Differentiation: the mapping from task type to proof/process primitives is
   Folovo's own judgment; keep it in the product, not in each prompt.
@@ -25,11 +25,19 @@ import json
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence
 
+from . import editorial_policy, knowledge
+
 PLAN_SCHEMA = "folovo.design-plan/1"
 REGISTRY_SCHEMA = "folovo.design-primitives/1"
 REGISTRY_FILE = Path(__file__).with_name("design_primitives.json")
 
 THEMES = (
+    "cloud-teal",
+    "mocha-lacquer",
+    "obsidian-signal",
+    "future-dusk",
+    "terracotta-atelier",
+    "klein-editorial",
     "executive-editorial",
     "venture-narrative",
     "product-minimalism",
@@ -41,6 +49,12 @@ THEMES = (
 THEME_ALIASES = {
     "light": "executive-editorial",
     "dark": "brand-keynote",
+    "swiss": "klein-editorial",
+    "luxury": "mocha-lacquer",
+    "hardware": "obsidian-signal",
+    "dusk": "future-dusk",
+    "warm": "terracotta-atelier",
+    "teal": "cloud-teal",
 }
 
 
@@ -56,6 +70,12 @@ THEME_BY_TASK = {
     "technical": "technical-precision",
     "research": "research-intelligence",
     "brand": "brand-keynote",
+    "luxury": "mocha-lacquer",
+    "hardware": "obsidian-signal",
+    "ai_frontier": "future-dusk",
+    "humanities": "terracotta-atelier",
+    "swiss": "klein-editorial",
+    "bio_tech": "cloud-teal",
 }
 
 #: Base primitives that every substantial deliverable can use.
@@ -74,6 +94,12 @@ ADD_BY_TASK = {
     "technical": ("narrative.process-flow", "visual.hairline-grid"),
     "research": ("visual.hairline-grid", "layout.bento-proof"),
     "brand": ("visual.ambient-light", "motion.scroll-pin"),
+    "luxury": ("visual.material-frame", "layout.bento-proof"),
+    "hardware": ("visual.material-frame", "visual.hairline-grid", "motion.tab-morph"),
+    "ai_frontier": ("visual.ambient-light", "visual.hairline-grid", "narrative.process-flow"),
+    "humanities": ("layout.bento-proof",),
+    "swiss": ("visual.hairline-grid", "layout.bento-proof"),
+    "bio_tech": ("visual.hairline-grid", "layout.bento-proof"),
 }
 
 MOTION_PREFIX = "motion."
@@ -169,10 +195,28 @@ def infer_task_type(project: Dict[str, Any], signals: Optional[Sequence[str]] = 
 
 
 def choose_theme(task_type: str, requested: str = "") -> str:
-    raw = str(requested or "").strip().lower()
+    raw = normalize_theme(requested)
     if raw in THEMES:
         return raw
     return THEME_BY_TASK.get(str(task_type or "").lower(), "executive-editorial")
+
+
+def theme_spec(theme: str) -> Dict[str, Any]:
+    """Return full curated visual system (palette, typography, motif, chart series)."""
+    chosen = normalize_theme(theme) or "cloud-teal"
+    mod = knowledge._load("design_systems")
+    if mod is not None:
+        return mod.get_theme(chosen)
+    return {"id": chosen, "name": chosen, "polarity": "light", "motif": "optical-axis",
+            "colors": {"bg": "#F0EEE9", "surface": "#FAF9F5", "ink": "#152326",
+                       "muted": "#4C5E61", "accent": "#1F5F63", "accent_2": "#B86B43", "line": "#D3D6D0"}}
+
+
+def list_themes() -> List[Dict[str, Any]]:
+    mod = knowledge._load("design_systems")
+    if mod is not None:
+        return mod.list_themes()
+    return [theme_spec(name) for name in THEMES]
 
 
 def _supports(primitive: Dict[str, Any], renderer_key: str) -> bool:
@@ -217,7 +261,7 @@ def validate_plan(plan: Dict[str, Any], registry: Optional[Dict[str, Any]] = Non
     if plan.get("schema") != PLAN_SCHEMA:
         problems.append("schema must be %s" % PLAN_SCHEMA)
     if plan.get("theme") not in THEMES:
-        problems.append("theme is not a named My Voice theme: %s" % plan.get("theme"))
+        problems.append("theme is not a named My Taste theme: %s" % plan.get("theme"))
     rows = plan.get("primitives")
     if not isinstance(rows, list) or not (MIN_PRIMITIVES <= len(rows) <= MAX_PRIMITIVES):
         problems.append("primitives must contain %s-%s entries" % (MIN_PRIMITIVES, MAX_PRIMITIVES))
@@ -258,6 +302,7 @@ def plan_design(
     theme: str = "",
     max_primitives: int = MAX_PRIMITIVES,
     registry: Optional[Dict[str, Any]] = None,
+    constraints: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Build a small design plan from task type, format and signals."""
     registry = registry or load_registry()
@@ -298,16 +343,24 @@ def plan_design(
             if len(selected) >= MIN_PRIMITIVES:
                 break
     chosen_theme = choose_theme(task, theme)
+    visual_system = theme_spec(chosen_theme)
+    editorial = editorial_policy.directives_for(
+        {"audience": audience, "constraints": constraints or {}, "intent": "deck" if "deck" in renderer_key else "report"},
+        stage="deck" if "deck" in renderer_key else "draft",
+        kind="deck" if "deck" in renderer_key else "report",
+    )
     plan = {
         "schema": PLAN_SCHEMA,
         "task_type": task,
         "format": renderer_key,
         "theme": chosen_theme,
         "theme_reason": "任务类型 %s 的默认主题；显式主题优先" % task,
+        "visual_system": visual_system,
         "audience": str(audience or ""),
         "renderer": renderer_key,
         "primitives": selected,
         "constraints": _plan_constraints(),
+        "expression_rules": editorial["rules"],
         "renderer_notes": {
             "html": "完整实现；允许 1.5 屏以内的 sticky，不做滚动锁定",
             "html-deck": "完整实现；每页一个主张，动效总时长不超过 700ms",
@@ -346,4 +399,5 @@ def plan_for_project(project: Dict[str, Any], format_name: str = "", theme: str 
         audience=str(project.get("audience") or ""),
         signals=signals,
         theme=theme,
+        constraints=constraints,
     )

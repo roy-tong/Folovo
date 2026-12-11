@@ -19,7 +19,7 @@ class DeckExportTest(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
         self.old_home = os.environ.get("FOLOVO_HOME")
-        self.old_myvoice = os.environ.get("FOLOVO_MYVOICE_HOME")
+        self.old_mytaste = os.environ.get("FOLOVO_MYTASTE_HOME")
         os.environ["FOLOVO_HOME"] = self.tmp.name
         self.project = projects.create_project(
             "某公司发布会翻车，用户想写事件复盘",
@@ -33,10 +33,10 @@ class DeckExportTest(unittest.TestCase):
             os.environ.pop("FOLOVO_HOME", None)
         else:
             os.environ["FOLOVO_HOME"] = self.old_home
-        if self.old_myvoice is None:
-            os.environ.pop("FOLOVO_MYVOICE_HOME", None)
+        if self.old_mytaste is None:
+            os.environ.pop("FOLOVO_MYTASTE_HOME", None)
         else:
-            os.environ["FOLOVO_MYVOICE_HOME"] = self.old_myvoice
+            os.environ["FOLOVO_MYTASTE_HOME"] = self.old_mytaste
         self.tmp.cleanup()
 
     def _seed_evidence(self) -> None:
@@ -94,14 +94,14 @@ class DeckExportTest(unittest.TestCase):
         review.export_draft(self.pid, "D1", platform="wechat")
 
     def _fake_renderer(self) -> Path:
-        root = Path(self.tmp.name) / "fake-myvoice"
+        root = Path(self.tmp.name) / "fake-mytaste"
         script = root / "tools" / "manifest-selected-renderer.py"
         script.parent.mkdir(parents=True)
         entry = root / "declarations" / "renderer.txt"
         entry.parent.mkdir()
         entry.write_text("manifest declared renderer", encoding="utf-8")
         (root / "manifest.json").write_text(json.dumps({
-            "schema": "my-voice.modules/1", "version": "6.7.8",
+            "schema": "my-taste.modules/1", "version": "6.7.8",
             "modules": {"document_renderer": {
                 "version": "2.3.4", "entry": "declarations/renderer.txt",
                 "inputs": ["approved_content"], "outputs": ["html", "render_manifest"],
@@ -121,7 +121,7 @@ brief = json.loads(pathlib.Path(a.brief).read_text(encoding="utf-8"))
 html = "<html><body>" + "".join("<section class=\\"slide\\">" + s["component"] + "</section>" for s in brief["slides"]) + "</body></html>"
 pathlib.Path(a.out).write_text(html, encoding="utf-8")
 pathlib.Path(a.manifest_out).write_text(json.dumps({
-    "schema": "my-voice.deck-manifest/1",
+    "schema": "my-taste.deck-manifest/1",
     "title": brief["title"], "theme": a.theme or brief.get("theme") or "executive-editorial",
     "slide_count": len(brief["slides"]), "components": [s["component"] for s in brief["slides"]],
     "html": str(pathlib.Path(a.out).resolve()),
@@ -135,7 +135,7 @@ print(json.dumps({"ok": True, "slides": len(brief["slides"]), "html": a.out}))
     def test_build_brief_uses_project_evidence(self) -> None:
         self._approved()
         brief = deck.build_brief(self.pid, "D1")
-        self.assertEqual(brief["schema"], "my-voice.deck-brief/1")
+        self.assertEqual(brief["schema"], "my-taste.deck-brief/1")
         self.assertEqual(len(brief["slides"]), 5)
         self.assertEqual(brief["source"]["evidence_count"], 5)
         self.assertEqual(brief["source"]["fact_count"], 5)
@@ -173,7 +173,7 @@ print(json.dumps({"ok": True, "slides": len(brief["slides"]), "html": a.out}))
 
     def test_missing_renderer_still_writes_brief(self) -> None:
         self._approved()
-        os.environ["FOLOVO_MYVOICE_HOME"] = str(Path(self.tmp.name) / "empty")
+        os.environ["FOLOVO_MYTASTE_HOME"] = str(Path(self.tmp.name) / "empty")
         result = deck.export_deck(self.pid, "D1")
         self.assertFalse(result["ok"])
         self.assertEqual(result["renderer"], "missing")
@@ -183,14 +183,14 @@ print(json.dumps({"ok": True, "slides": len(brief["slides"]), "html": a.out}))
 
     def test_filename_decoy_does_not_replace_missing_manifest_renderer(self) -> None:
         self._approved()
-        home = Path(self.tmp.name) / "decoy-myvoice"
+        home = Path(self.tmp.name) / "decoy-mytaste"
         script = home / "registry" / "render_deck.py"
         script.parent.mkdir(parents=True)
         script.write_text("raise RuntimeError('filename guess was used')", encoding="utf-8")
         (home / "manifest.json").write_text(json.dumps({
-            "schema": "my-voice.modules/1", "version": "1.0.0", "modules": {},
+            "schema": "my-taste.modules/1", "version": "1.0.0", "modules": {},
         }), encoding="utf-8")
-        os.environ["FOLOVO_MYVOICE_HOME"] = str(home)
+        os.environ["FOLOVO_MYTASTE_HOME"] = str(home)
         result = deck.export_deck(self.pid, "D1")
         self.assertFalse(result["ok"])
         self.assertEqual("missing", result["renderer"])
@@ -198,16 +198,16 @@ print(json.dumps({"ok": True, "slides": len(brief["slides"]), "html": a.out}))
 
     def test_fake_renderer_produces_html_and_next_hint(self) -> None:
         self._approved()
-        os.environ["FOLOVO_MYVOICE_HOME"] = str(self._fake_renderer())
+        os.environ["FOLOVO_MYTASTE_HOME"] = str(self._fake_renderer())
         result = deck.export_deck(self.pid, "D1")
         self.assertTrue(result["ok"], result)
-        self.assertEqual(result["renderer"], "my-voice")
+        self.assertEqual(result["renderer"], "my-taste")
         self.assertTrue(Path(result["html"]).exists())
         self.assertTrue(Path(result["manifest"]).exists())
         notes = Path(result["notes"]).read_text(encoding="utf-8")
         self.assertIn("结构草稿", notes)
         project = projects.load_project(self.pid)
-        self.assertEqual(project["last_deck"]["renderer"], "my-voice")
+        self.assertEqual(project["last_deck"]["renderer"], "my-taste")
 
         step = agent.next_step(self.pid)
         self.assertEqual(step["stage"], "done")
@@ -257,7 +257,7 @@ print(json.dumps({"ok": True, "slides": len(brief["slides"]), "html": a.out}))
 
     def test_export_deck_timeout_is_reported(self) -> None:
         self._approved()
-        os.environ["FOLOVO_MYVOICE_HOME"] = str(self._fake_renderer())
+        os.environ["FOLOVO_MYTASTE_HOME"] = str(self._fake_renderer())
         with mock.patch.object(deck.subprocess, "run",
                                side_effect=subprocess.TimeoutExpired(cmd="render", timeout=180)):
             result = deck.export_deck(self.pid, "D1")
@@ -270,7 +270,7 @@ print(json.dumps({"ok": True, "slides": len(brief["slides"]), "html": a.out}))
     def test_renderer_identity_is_recorded(self) -> None:
         self._approved()
         home = self._fake_renderer()
-        os.environ["FOLOVO_MYVOICE_HOME"] = str(home)
+        os.environ["FOLOVO_MYTASTE_HOME"] = str(home)
         result = deck.export_deck(self.pid, "D1")
         self.assertTrue(result["ok"], result)
         identity = result["renderer_identity"]
@@ -289,19 +289,19 @@ print(json.dumps({"ok": True, "slides": len(brief["slides"]), "html": a.out}))
         self.assertRegex(identity["fingerprint"], r"^sha256:[0-9a-f]{64}$")
         self.assertEqual("unknown", identity["compatibility"])
         render_manifest = json.loads(Path(result["render_manifest"]).read_text(encoding="utf-8"))
-        self.assertEqual("my-voice.deck-manifest/1", render_manifest["schema"])
+        self.assertEqual("my-taste.deck-manifest/1", render_manifest["schema"])
         self.assertEqual(str(Path(result["html"]).resolve()), render_manifest["html"])
 
     def test_stale_html_and_render_manifest_are_not_success(self) -> None:
         self._approved()
         home = self._fake_renderer()
-        os.environ["FOLOVO_MYVOICE_HOME"] = str(home)
+        os.environ["FOLOVO_MYTASTE_HOME"] = str(home)
         package = projects.project_dir(self.pid) / "exports" / "deck-D1"
         package.mkdir(parents=True)
         (package / "deck.html").write_text("stale HTML", encoding="utf-8")
         (package / "render-manifest.json").write_text("stale manifest", encoding="utf-8")
         completed = subprocess.CompletedProcess(["renderer"], 0, stdout='{"ok": true}', stderr="")
-        with mock.patch.object(deck, "myvoice_home", return_value=home), \
+        with mock.patch.object(deck, "mytaste_home", return_value=home), \
              mock.patch.object(deck.subprocess, "run", return_value=completed):
             result = deck.export_deck(self.pid, "D1")
         self.assertFalse(result["ok"])
@@ -310,7 +310,7 @@ print(json.dumps({"ok": True, "slides": len(brief["slides"]), "html": a.out}))
 
     def test_touch_only_renderer_cannot_revalidate_stale_pair(self) -> None:
         self._approved()
-        os.environ["FOLOVO_MYVOICE_HOME"] = str(self._fake_renderer())
+        os.environ["FOLOVO_MYTASTE_HOME"] = str(self._fake_renderer())
         first = deck.export_deck(self.pid, "D1")
         self.assertTrue(first["ok"], first)
         package = Path(first["package"])
@@ -327,7 +327,7 @@ print(json.dumps({"ok": True, "slides": len(brief["slides"]), "html": a.out}))
 
     def test_concurrent_final_write_cannot_complete_noop_invocation(self) -> None:
         self._approved()
-        os.environ["FOLOVO_MYVOICE_HOME"] = str(self._fake_renderer())
+        os.environ["FOLOVO_MYTASTE_HOME"] = str(self._fake_renderer())
         first = deck.export_deck(self.pid, "D1")
         self.assertTrue(first["ok"], first)
         package = Path(first["package"])
@@ -349,7 +349,7 @@ print(json.dumps({"ok": True, "slides": len(brief["slides"]), "html": a.out}))
     def test_executable_replacement_after_execution_fails_validation(self) -> None:
         self._approved()
         home = self._fake_renderer()
-        os.environ["FOLOVO_MYVOICE_HOME"] = str(home)
+        os.environ["FOLOVO_MYTASTE_HOME"] = str(home)
         script = home / "tools" / "manifest-selected-renderer.py"
         real_run = deck.subprocess.run
         def replace_after_render(cmd, **kwargs):
@@ -364,7 +364,7 @@ print(json.dumps({"ok": True, "slides": len(brief["slides"]), "html": a.out}))
 
     def test_second_quarantine_failure_restores_previous_pair(self) -> None:
         self._approved()
-        os.environ["FOLOVO_MYVOICE_HOME"] = str(self._fake_renderer())
+        os.environ["FOLOVO_MYTASTE_HOME"] = str(self._fake_renderer())
         first = deck.export_deck(self.pid, "D1")
         self.assertTrue(first["ok"], first)
         html_path = Path(first["html"])
@@ -389,7 +389,7 @@ print(json.dumps({"ok": True, "slides": len(brief["slides"]), "html": a.out}))
 
     def test_renderer_success_without_output_is_error(self) -> None:
         self._approved()
-        os.environ["FOLOVO_MYVOICE_HOME"] = str(self._fake_renderer())
+        os.environ["FOLOVO_MYTASTE_HOME"] = str(self._fake_renderer())
         completed = subprocess.CompletedProcess(["renderer"], 0, stdout='{"ok": true}', stderr="")
         with mock.patch.object(deck.subprocess, "run", return_value=completed):
             result = deck.export_deck(self.pid, "D1")
@@ -399,7 +399,7 @@ print(json.dumps({"ok": True, "slides": len(brief["slides"]), "html": a.out}))
     def test_empty_new_html_is_not_success(self) -> None:
         self._approved()
         home = self._fake_renderer()
-        os.environ["FOLOVO_MYVOICE_HOME"] = str(home)
+        os.environ["FOLOVO_MYTASTE_HOME"] = str(home)
         for content in ("", " \n\t"):
             with self.subTest(content=repr(content)):
                 def render_empty(cmd, **kwargs):
@@ -407,13 +407,13 @@ print(json.dumps({"ok": True, "slides": len(brief["slides"]), "html": a.out}))
                     out.write_text(content, encoding="utf-8")
                     brief = json.loads(Path(cmd[cmd.index("--brief") + 1]).read_text(encoding="utf-8"))
                     Path(cmd[cmd.index("--manifest-out") + 1]).write_text(json.dumps({
-                        "schema": "my-voice.deck-manifest/1", "title": brief["title"],
+                        "schema": "my-taste.deck-manifest/1", "title": brief["title"],
                         "theme": brief["theme"], "slide_count": len(brief["slides"]),
                         "components": [slide["component"] for slide in brief["slides"]],
                         "html": str(out.resolve()),
                     }), encoding="utf-8")
                     return subprocess.CompletedProcess(cmd, 0, stdout='{"ok": true}', stderr="")
-                with mock.patch.object(deck, "myvoice_home", return_value=home), \
+                with mock.patch.object(deck, "mytaste_home", return_value=home), \
                      mock.patch.object(deck.subprocess, "run", side_effect=render_empty):
                     result = deck.export_deck(self.pid, "D1")
                 self.assertFalse(result["ok"])
@@ -422,11 +422,11 @@ print(json.dumps({"ok": True, "slides": len(brief["slides"]), "html": a.out}))
     def test_new_html_without_render_manifest_is_not_success(self) -> None:
         self._approved()
         home = self._fake_renderer()
-        os.environ["FOLOVO_MYVOICE_HOME"] = str(home)
+        os.environ["FOLOVO_MYTASTE_HOME"] = str(home)
         def render_without_manifest(cmd, **kwargs):
             Path(cmd[cmd.index("--out") + 1]).write_text("new HTML", encoding="utf-8")
             return subprocess.CompletedProcess(cmd, 0, stdout='{"ok": true}', stderr="")
-        with mock.patch.object(deck, "myvoice_home", return_value=home), \
+        with mock.patch.object(deck, "mytaste_home", return_value=home), \
              mock.patch.object(deck.subprocess, "run", side_effect=render_without_manifest):
             result = deck.export_deck(self.pid, "D1")
         self.assertFalse(result["ok"])
@@ -435,28 +435,28 @@ print(json.dumps({"ok": True, "slides": len(brief["slides"]), "html": a.out}))
     def test_mismatched_render_manifest_is_not_success(self) -> None:
         self._approved()
         home = self._fake_renderer()
-        os.environ["FOLOVO_MYVOICE_HOME"] = str(home)
+        os.environ["FOLOVO_MYTASTE_HOME"] = str(home)
         def render_mismatch(cmd, **kwargs):
             out = Path(cmd[cmd.index("--out") + 1])
             out.write_text("new HTML", encoding="utf-8")
             Path(cmd[cmd.index("--manifest-out") + 1]).write_text(json.dumps({
-                "schema": "my-voice.deck-manifest/1", "html": str(out.resolve()),
+                "schema": "my-taste.deck-manifest/1", "html": str(out.resolve()),
                 "slide_count": 999, "components": [],
             }), encoding="utf-8")
             return subprocess.CompletedProcess(cmd, 0, stdout='{"ok": true}', stderr="")
-        with mock.patch.object(deck, "myvoice_home", return_value=home), \
+        with mock.patch.object(deck, "mytaste_home", return_value=home), \
              mock.patch.object(deck.subprocess, "run", side_effect=render_mismatch):
             result = deck.export_deck(self.pid, "D1")
         self.assertFalse(result["ok"])
         self.assertIsNone(result["html"])
 
-    def test_real_myvoice_manifest_renderer_when_explicitly_enabled(self) -> None:
-        if os.environ.get("FOLOVO_TEST_REAL_MYVOICE") != "1":
-            self.skipTest("set FOLOVO_TEST_REAL_MYVOICE=1 for real module acceptance")
-        home = Path("/Users/tongxiarui/Documents/AI 工作台/05-工具中心/skills/my-voice")
-        self.assertTrue((home / "manifest.json").is_file(), "gated real My Voice is unavailable")
+    def test_real_mytaste_manifest_renderer_when_explicitly_enabled(self) -> None:
+        if os.environ.get("FOLOVO_TEST_REAL_MYTASTE") != "1":
+            self.skipTest("set FOLOVO_TEST_REAL_MYTASTE=1 for real module acceptance")
+        home = Path("/Users/tongxiarui/Documents/AI 工作台/05-工具中心/skills/my-taste")
+        self.assertTrue((home / "manifest.json").is_file(), "gated real My Taste is unavailable")
         self._approved()
-        os.environ["FOLOVO_MYVOICE_HOME"] = str(home)
+        os.environ["FOLOVO_MYTASTE_HOME"] = str(home)
         records = {}
         for name in ("writing_engine", "creative_direction", "document_renderer"):
             record = knowledge.load_voice_module(name, home=str(home))
@@ -479,13 +479,13 @@ print(json.dumps({"ok": True, "slides": len(brief["slides"]), "html": a.out}))
                          creative_brief["creative"]["instructions"])
         result = deck.export_deck(self.pid, "D1")
         self.assertTrue(result["ok"], result)
-        self.assertEqual("my-voice", result["renderer"])
+        self.assertEqual("my-taste", result["renderer"])
         self.assertGreater(Path(result["html"]).stat().st_size, 0)
         self.assertEqual("2.6.0", result["renderer_identity"]["manifest_version"])
         self.assertEqual("1.0.0", result["renderer_identity"]["module_version"])
         self.assertRegex(result["renderer_identity"]["executable_sha256"], r"^sha256:[0-9a-f]{64}$")
         render_manifest = json.loads(Path(result["render_manifest"]).read_text(encoding="utf-8"))
-        self.assertEqual("my-voice.deck-manifest/1", render_manifest["schema"])
+        self.assertEqual("my-taste.deck-manifest/1", render_manifest["schema"])
         self.assertEqual(str(Path(result["html"]).resolve()), render_manifest["html"])
 
     def test_next_suggests_optional_deck_before_export(self) -> None:
@@ -495,6 +495,43 @@ print(json.dumps({"ok": True, "slides": len(brief["slides"]), "html": a.out}))
         self.assertEqual(step["optional_next_tool"], "folovo_export")
         self.assertEqual(step["optional_next_args"], {"format": "deck"})
         self.assertIn("folovo deck", step["optional_next_command"])
+
+    def test_plan_from_brief_and_builtin_render_without_mytaste(self) -> None:
+        from importlib.util import find_spec
+        self._approved()
+        os.environ["FOLOVO_MYTASTE_HOME"] = str(Path(self.tmp.name) / "empty")
+        brief = deck.build_brief(self.pid, "D1", tier="professional")
+        plan = deck.plan_from_brief(brief)
+        self.assertEqual("ovo.deck-plan/1", plan.schema)
+        self.assertEqual(len(brief["slides"]), len(plan.pages))
+        for page in plan.pages:
+            self.assertTrue(page.boxes)
+            self.assertTrue(any(b.role == "footer" and b.key == "folio" for b in page.boxes))
+
+        # Built-in renderer works explicitly or via builtin_fallback=True.
+        out_dir = Path(self.tmp.name) / "builtin-out"
+        want_pptx = bool(find_spec("pptx"))
+        built = deck.render_builtin_deck(brief, out_dir, pptx=want_pptx)
+        self.assertTrue(built["ok"])
+        self.assertEqual("builtin", built["renderer"])
+        html = Path(built["html"]).read_text(encoding="utf-8")
+        self.assertIn('data-deck-mode="builtin-editorial"', html)
+        self.assertIn('data-index="1"', html)
+        self.assertIn("window.__deckLayout", html)
+        if want_pptx:
+            from pptx import Presentation
+            prs = Presentation(built["pptx"])
+            self.assertEqual(len(plan.pages), len(prs.slides))
+
+        exported = deck.export_deck(self.pid, "D1", renderer="builtin")
+        self.assertTrue(exported["ok"], exported)
+        self.assertEqual("builtin", exported["renderer"])
+        self.assertTrue(Path(exported["html"]).is_file())
+
+        fallback = deck.export_deck(self.pid, "D1", out=str(Path(self.tmp.name) / "fb"), builtin_fallback=True)
+        self.assertTrue(fallback["ok"], fallback)
+        self.assertEqual("builtin", fallback["renderer"])
+        self.assertTrue(Path(fallback["html"]).is_file())
 
 
 if __name__ == "__main__":
