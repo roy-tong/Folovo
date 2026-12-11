@@ -1,4 +1,4 @@
-"""Deck rendering: HTML shells, My Voice execution and atomic publication."""
+"""Deck rendering: HTML shells, My Taste execution and atomic publication."""
 from __future__ import annotations
 
 import fcntl
@@ -16,7 +16,7 @@ from typing import Any, Dict, List, Optional
 
 from . import creative as creative_mod
 from . import design as design_mod
-from . import factcheck, platforms, projects
+from . import factcheck, knowledge, platforms, projects
 from .deck_audit import enforce_deck_review, run_deck_review
 from .normalize import iso, now_utc
 from .projects import load_project, project_dir
@@ -28,6 +28,7 @@ from .slide_plan import (
     audit_brief,
     build_brief,
     build_review_document,
+    plan_from_brief,
 )
 
 
@@ -39,10 +40,10 @@ def document_renderer():
     return deck.document_renderer()
 
 
-def myvoice_home():
+def mytaste_home():
     from . import deck
 
-    return deck.myvoice_home()
+    return deck.mytaste_home()
 
 
 def renderer_identity(record, executable=None):
@@ -90,19 +91,85 @@ def _write_notes(brief: Dict[str, Any], path: Path) -> None:
 
 
 def _note_render(renderer: str, ok: bool, error: str) -> None:
-    """记一次渲染结果：my-voice 接上了记 ok，缺渲染器/超时/报错各记各的。"""
+    """记一次渲染结果：my-taste / builtin 接上了记 ok，缺渲染器/超时/报错各记各的。"""
     from . import capability_log
 
-    if renderer == "my-voice" and ok:
+    if renderer in ("my-taste", "builtin") and ok:
         status, fallback = "ok", ""
     elif renderer == "skipped":
         status, fallback = "ok", ""
     elif renderer == "missing":
-        status, fallback = "fallback", "未找到 My Voice 渲染器，只生成了 deck-brief.json"
+        status, fallback = "fallback", "未找到 My Taste 渲染器，只生成了 deck-brief.json"
     else:
         status, fallback = "failed", error or f"渲染器返回 {renderer}"
     capability_log.record("deck_renderer", status=status, fallback=fallback,
                           detail=renderer)
+
+
+def render_builtin_deck(
+    brief: Dict[str, Any],
+    out_dir: Any,
+    *,
+    pptx: bool = False,
+) -> Dict[str, Any]:
+    """Render a component brief to built-in measured HTML (and optional editable PPTX) without My Taste."""
+    deck_plan = knowledge._load("deck_plan")
+    slide_renderer = knowledge._load("slide_renderer")
+    if deck_plan is None or slide_renderer is None:
+        raise RuntimeError("缺少内置 Deck 渲染器（ovo_content.deck_plan / slide_renderer）")
+    plan = plan_from_brief(brief, compile_boxes=True)
+    target = Path(out_dir).expanduser()
+    target.mkdir(parents=True, exist_ok=True)
+    theme = str(plan.theme or brief.get("theme") or "executive-editorial")
+    colors = slide_renderer.load_theme_colors(theme, mytaste_home())
+    slide_fragments = [
+        {
+            "label": page.label or f"{page.index:02d}",
+            "title": page.title,
+            "role": page.role,
+            "theme": page.theme or theme,
+            "track": page.track,
+            "html": (
+                deck_plan.render_page_boxes_html(page.boxes, colors)
+                if page.boxes else page.html
+            ),
+        }
+        for page in plan.pages
+    ]
+    html_path = target / "deck.html"
+    rendered = slide_renderer.render_html_deck(
+        plan.title or str(brief.get("title") or "Folovo Deck"),
+        slide_fragments,
+        theme=theme,
+        colors=colors,
+        out_path=html_path,
+        canvas=plan.canvas,
+    )
+    manifest = dict(rendered["rendered_manifest"], html=str(html_path.resolve()))
+    render_manifest_path = target / "render-manifest.json"
+    render_manifest_path.write_text(
+        json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+    out: Dict[str, Any] = {
+        "ok": True,
+        "renderer": "builtin",
+        "html": str(html_path),
+        "render_manifest": str(render_manifest_path),
+        "rendered_manifest": manifest,
+        "renderer_identity": rendered["renderer_identity"],
+        "slides": len(plan.pages),
+        "theme": theme,
+        "plan_schema": plan.schema,
+    }
+    if pptx:
+        from .renderers.pptx import render_powerpoint
+
+        pptx_path = target / "deck.pptx"
+        box_pages = [page.boxes for page in plan.pages]
+        notes = [page.notes or "" for page in plan.pages]
+        render_powerpoint(pptx_path, box_pages, colors, notes)
+        out["pptx"] = str(pptx_path)
+    return out
 
 
 def _creative_text(slides: List[Dict[str, Any]]) -> str:
@@ -148,7 +215,7 @@ def _creative_brief_for_renderer(brief: Dict[str, Any],
                          "theme": str(slide.get("theme") or "")})
     if mixed:
         return {
-            "schema": "my-voice.deck-brief/1",
+            "schema": "my-taste.deck-brief/1",
             "id": str(brief.get("id") or "folovo-creative"),
             "title": str(brief.get("title") or "Folovo Creative Deck"),
             "subtitle": str(brief.get("subtitle") or ""),
@@ -157,7 +224,7 @@ def _creative_brief_for_renderer(brief: Dict[str, Any],
             "slides": rows,
         }
     return {
-        "schema": "my-voice.creative-brief/1",
+        "schema": "my-taste.creative-brief/1",
         "title": str(brief.get("title") or "Folovo Creative Deck"),
         "theme": str(brief.get("theme") or "dark"),
         "slides": [{"html": row["html"], "theme": row.get("theme") or "dark",
@@ -165,9 +232,9 @@ def _creative_brief_for_renderer(brief: Dict[str, Any],
     }
 
 
-def _render_creative_with_myvoice(brief: Dict[str, Any], slides: List[Dict[str, Any]],
+def _render_creative_with_mytaste(brief: Dict[str, Any], slides: List[Dict[str, Any]],
                                   package: Path) -> Dict[str, Any]:
-    """Render creative pages through the My Voice document_renderer, if available."""
+    """Render creative pages through the My Taste document_renderer, if available."""
     for value in [brief.get("theme")] + [slide.get("theme") for slide in slides]:
         theme = design_mod.normalize_theme(str(value or ""))
         if theme and theme not in design_mod.THEMES:
@@ -185,7 +252,7 @@ def _render_creative_with_myvoice(brief: Dict[str, Any], slides: List[Dict[str, 
                             encoding="utf-8")
     executables = [row for row in (renderer.get("executables") or []) if isinstance(row, dict)]
     selected = None
-    if str(render_brief.get("schema") or "") == "my-voice.creative-brief/1":
+    if str(render_brief.get("schema") or "") == "my-taste.creative-brief/1":
         selected = next((row for row in executables
                          if str(row.get("path") or "").endswith("render_creative.py")), None)
     selected = selected or (executables[0] if executables else {})
@@ -199,10 +266,10 @@ def _render_creative_with_myvoice(brief: Dict[str, Any], slides: List[Dict[str, 
         completed = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
     except subprocess.TimeoutExpired:
         shutil.rmtree(staging, ignore_errors=True)
-        raise ValueError("My Voice renderer 180 秒内未返回；创意稿未发布")
+        raise ValueError("My Taste renderer 180 秒内未返回；创意稿未发布")
     if completed.returncode != 0:
         shutil.rmtree(staging, ignore_errors=True)
-        raise ValueError("My Voice renderer 失败：%s"
+        raise ValueError("My Taste renderer 失败：%s"
                          % (completed.stderr or completed.stdout or "unknown error")[-800:])
     error = _executable_change_error(renderer, selected)
     if error:
@@ -210,10 +277,10 @@ def _render_creative_with_myvoice(brief: Dict[str, Any], slides: List[Dict[str, 
         raise ValueError(error)
     if not staged_html.is_file() or staged_html.stat().st_size <= 0:
         shutil.rmtree(staging, ignore_errors=True)
-        raise ValueError("My Voice renderer 返回成功但没有生成本次 HTML")
+        raise ValueError("My Taste renderer 返回成功但没有生成本次 HTML")
     if not staged_manifest.is_file():
         shutil.rmtree(staging, ignore_errors=True)
-        raise ValueError("My Voice renderer 返回成功但没有生成 render-manifest.json")
+        raise ValueError("My Taste renderer 返回成功但没有生成 render-manifest.json")
     try:
         rendered_manifest = json.loads(staged_manifest.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
@@ -322,7 +389,7 @@ def apply_creative(project_id: str, draft_id: str, response: Dict[str, Any],
     css = str(response.get("css") or "")
     canvas = review_doc.get("canvas") or {"width": 1600, "height": 900}
     themes_css = ""
-    home = myvoice_home()
+    home = mytaste_home()
     if home:
         try:
             themes_css = (Path(home) / "assets" / "themes.css").read_text(encoding="utf-8")
@@ -415,7 +482,7 @@ def _validate_render_output(html_path: Path, render_manifest: Path,
     if not isinstance(rendered_manifest, dict):
         return None, "render-manifest.json 必须是对象"
     expected = {
-        "schema": "my-voice.deck-manifest/1",
+        "schema": "my-taste.deck-manifest/1",
         "title": brief.get("title") or "",
         "theme": brief.get("theme") or "executive-editorial",
         "slide_count": len(brief.get("slides") or []),
@@ -501,6 +568,9 @@ def export_deck(
     render: bool = True,
     tier: str = "",
     creative: Optional[Dict[str, Any]] = None,
+    renderer: str = "auto",
+    builtin_fallback: bool = False,
+    pptx: bool = False,
 ) -> Dict[str, Any]:
     if creative is not None:
         return apply_creative(project_id, draft_id, creative, out=out)
@@ -565,20 +635,39 @@ def export_deck(
             "创意版需要宿主按 creative-plan.json 的 pending 字段写概念、母题和视觉参考，"
             "再提交自由页面；不自动套固定模板"
         )
+    elif render and str(renderer or "auto").strip().lower() == "builtin":
+        built = render_builtin_deck(brief, package, pptx=pptx)
+        result["renderer"] = "builtin"
+        result["html"] = built["html"]
+        result["render_manifest"] = built["render_manifest"]
+        result["rendered_manifest"] = built["rendered_manifest"]
+        result["renderer_identity"] = built["renderer_identity"]
+        if built.get("pptx"):
+            result["pptx"] = built["pptx"]
     elif render:
-        renderer = document_renderer()
-        if not renderer.get("available"):
-            result["renderer"] = "missing"
-            result["hint"] = (
-                "未找到 manifest 声明且带 executable 的 My Voice document_renderer。"
-                "安装 my-voice 或设置 FOLOVO_MYVOICE_HOME；deck-brief.json 已生成，可交给 My Voice 渲染。"
-            )
-            if renderer.get("reason"):
-                result["error"] = str(renderer["reason"])
-            result["ok"] = False
+        ext_renderer = document_renderer()
+        if not ext_renderer.get("available"):
+            if builtin_fallback:
+                built = render_builtin_deck(brief, package, pptx=pptx)
+                result["renderer"] = "builtin"
+                result["html"] = built["html"]
+                result["render_manifest"] = built["render_manifest"]
+                result["rendered_manifest"] = built["rendered_manifest"]
+                result["renderer_identity"] = built["renderer_identity"]
+                if built.get("pptx"):
+                    result["pptx"] = built["pptx"]
+            else:
+                result["renderer"] = "missing"
+                result["hint"] = (
+                    "未找到 manifest 声明且带 executable 的 My Taste document_renderer。"
+                    "安装 my-taste 或设置 FOLOVO_MYTASTE_HOME；deck-brief.json 已生成，可交给 My Taste 渲染。"
+                )
+                if ext_renderer.get("reason"):
+                    result["error"] = str(ext_renderer["reason"])
+                result["ok"] = False
         else:
-            result["renderer_identity"] = renderer_identity(renderer)
-            executable = str(renderer["executables"][0]["path"])
+            result["renderer_identity"] = renderer_identity(ext_renderer)
+            executable = str(ext_renderer["executables"][0]["path"])
             staging = Path(tempfile.mkdtemp(prefix=".render-", dir=str(package)))
             staged_brief = staging / "deck-brief.json"
             staged_html = staging / "deck.html"
@@ -616,7 +705,7 @@ def export_deck(
                             rendered = json.loads(completed.stdout.strip() or "{}")
                         except ValueError:
                             rendered = {}
-                        error = _executable_change_error(renderer)
+                        error = _executable_change_error(ext_renderer)
                         checked_manifest = None
                         if not error:
                             checked_manifest, error = _validate_render_output(
@@ -632,7 +721,7 @@ def export_deck(
                             result["renderer"] = "error"
                             result["error"] = error
                         else:
-                            result["renderer"] = "my-voice"
+                            result["renderer"] = "my-taste"
                             result["html"] = str(html_path)
                             result["render_manifest"] = str(render_manifest)
                             result["render"] = rendered

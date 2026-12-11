@@ -1,6 +1,6 @@
 # Folovo
 
-> Folovo is the agent-native content and document production product in the OVO Lab product line. The user runs it inside their own agent; Skill/MCP are primary, CLI is debug/headless. It turns an open input (article, product, company, event, person, technology, policy, or free text) into a guided task, an evidence ledger, topics and an outline, then drafts for a selected publishing platform. Current outputs are articles, platform drafts, and optional static HTML decks: structural/professional tiers use the My Voice Document Renderer, while creative HTML is host-authored and remains `pending_visual_qa`; use `folovo_export` with `format=editions` for approved WeChat and blog HTML, HTML slides and editable PPTX text. Product name: Folovo. Internal engine: Signal.
+> Folovo is the agent-native content and document production product in the OVO Lab product line. The user runs it inside their own agent; Skill/MCP are primary, CLI is debug/headless. It turns an open input (article, product, company, event, person, technology, policy, or free text) into a guided task, an evidence ledger, topics and an outline, then drafts for a selected publishing platform. Current outputs are articles, platform drafts, and optional static HTML decks: structural/professional tiers use the My Taste Document Renderer, while creative HTML is host-authored and remains `pending_visual_qa`; use `folovo_export` with `format=editions` for approved WeChat and blog HTML, HTML slides and editable PPTX text. Product name: Folovo. Internal engine: Signal.
 
 Folovo is built for personal research and content work. Input can be an article, product, company, event, or free text; the agent clarifies with at most three questions per turn, then researches (evidence gate before topics), proposes topics and an outline, and drafts for a selected platform. The default is still one explicit task per run; `watch create/status/run` only tells the host which project is due and never generates content or runs a daemon in the background. It keeps original links and source signals; `rank_score` is a relative ordering score, not credibility.
 
@@ -40,7 +40,7 @@ python3 -m folovo.cli topics embodied
 python3 -m folovo.cli outline embodied
 python3 -m folovo.cli draft embodied --platform wechat,xiaohongshu
 python3 -m folovo.cli export-draft embodied D1 --platform wechat --format both
-python3 -m folovo.cli deck embodied D1  # optional; requires My Voice
+python3 -m folovo.cli deck embodied D1  # optional; requires My Taste
 # Sweep
 python3 -m folovo.cli sweep "具身智能" --days 7 --limit 60
 python3 -m folovo.cli history --query "机器人" --days 30
@@ -60,7 +60,7 @@ Items use the `folovo/1` schema: `title`, `summary`, `content_excerpt`, `url`, `
 
 ## Boundaries
 
-Personal research and internal use. AIHOT external commercial use, client delivery, research reports, databases, plugins and RAG services require written authorization from AIHOT. Do not scrape full text behind paywalls. Do not treat source scores as fact-checking. The deck adapter keeps evidence IDs and gaps, labels the output a structural draft, and requires My Voice; it does not produce PPTX or a finished brand deck.
+Personal research and internal use. AIHOT external commercial use, client delivery, research reports, databases, plugins and RAG services require written authorization from AIHOT. Do not scrape full text behind paywalls. Do not treat source scores as fact-checking. The deck adapter keeps evidence IDs and gaps, labels the output a structural draft, and requires My Taste; it does not produce PPTX or a finished brand deck.
 
 ## OVO Lab
 

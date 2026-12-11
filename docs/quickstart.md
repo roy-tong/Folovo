@@ -28,7 +28,7 @@ python3 -m pip install -e ".[professional]"     # Core + OVO Lab shared review
 folovo profile --require professional           # exits non-zero when a piece is missing
 ```
 
-`professional` adds `ovo-lab` for the deck, language and evidence-boundary reviewers. A creative deck also needs a local My Voice renderer. Extras remain optional. Without them, extraction falls back to the standard library, dedupe uses exact matching, and Chinese tokenization is skipped.
+`professional` adds `ovo-lab` for the deck, language and evidence-boundary reviewers. A creative deck also needs the shared HTML renderer and the local My Taste asset pack. Extras remain optional. Without them, extraction falls back to the standard library, dedupe uses exact matching, and Chinese tokenization is skipped.
 
 ## Collaboration modes
 
@@ -111,11 +111,11 @@ Export:
 folovo export-draft humanoid D1 --platform wechat --format both
 folovo export-r2p humanoid D1 --platform wechat --out ./r2p-package
 
-# Optional static deck; requires My Voice
+# Optional static deck; requires My Taste
 folovo deck humanoid D1 --theme executive-editorial
 ```
 
-`export-draft --format html` uses the local report-html generator when it is available. `deck` writes `deck-brief.json` and `deck.md` even when My Voice is missing. It executes only the `document_renderer` executable declared in My Voice `manifest.json`; `deck.html` is successful only when that run creates non-empty HTML and a matching `render-manifest.json` at previously absent per-invocation staging paths. The executable is re-resolved/re-hashed after execution, and the validated pair is published under an exclusive lock; metadata-only touches cannot become success. The export records full manifest/module/entry/executable identities. Host-authored creative HTML remains attributed to `renderer: host`. No PPTX.
+`export-draft --format html` uses the local report-html generator when it is available. `deck` writes `deck-brief.json` and `deck.md` even when My Taste is missing. It executes only the `document_renderer` executable declared in My Taste `manifest.json`; `deck.html` is successful only when that run creates non-empty HTML and a matching `render-manifest.json` at previously absent per-invocation staging paths. The executable is re-resolved/re-hashed after execution, and the validated pair is published under an exclusive lock; metadata-only touches cannot become success. The export records full manifest/module/entry/executable identities. Host-authored creative HTML remains attributed to `renderer: host`. No PPTX.
 
 ## 6. MCP
 

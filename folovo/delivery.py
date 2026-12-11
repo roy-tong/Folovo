@@ -354,10 +354,10 @@ def _chrome_binary(explicit: str = "") -> str:
 
 
 def parse_layout_dom(dom: str) -> List[Dict[str, Any]]:
-    """Extract the layout rows a Folovo / My Voice creative shell writes."""
+    """Extract the layout rows a Folovo / My Taste creative shell writes."""
     match = re.search(r'data-deck-layout="([^"]*)"', dom or "")
     if not match:
-        raise ValueError("DOM 里没有 data-deck-layout；这个 HTML 没有 Folovo/My Voice 测量运行时")
+        raise ValueError("DOM 里没有 data-deck-layout；这个 HTML 没有 Folovo/My Taste 测量运行时")
     raw = html_lib.unescape(match.group(1))
     rows = json.loads(raw)
     if not isinstance(rows, list) or not rows:
@@ -369,7 +369,7 @@ def measure_html(html_path: str, chrome: str = "", timeout: int = 60) -> Dict[st
     """Measure a self-contained HTML deck with headless Chrome.
 
     This is deliberately a product-side measurement: the caller does not get to
-    declare its own font size or fill. The HTML must carry the Folovo/My Voice
+    declare its own font size or fill. The HTML must carry the Folovo/My Taste
     measurement runtime (``data-deck-layout``).
     """
     path = Path(html_path).expanduser().resolve()

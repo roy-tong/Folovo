@@ -14,7 +14,7 @@
       "variants": ["editorial-left", "centered-monolith", "stacked-verdict"],
       "constraints": ["one display statement per page", "CJK tracking >= -0.012em", "line-height 0.98-1.14 for display only", "support text >= 16px"],
       "renderers": {"html": "full", "html-deck": "full", "pptx": "native text", "docx": "native heading", "pdf": "native text"},
-      "existing": ["my-voice: brand.hero-statement", "my-voice: type tokens"],
+      "existing": ["my-taste: brand.hero-statement", "my-taste: type tokens"],
       "examples": ["Linear hero", "Huly hero", "Converge hero"],
       "anti_patterns": ["two competing display lines", "display size used for body copy", "negative tracking on CJK below -0.012em"],
       "status": "existing-partial"
@@ -26,7 +26,7 @@
       "variants": ["left-claim-right-evidence", "right-claim-left-evidence", "asymmetric-38-62"],
       "constraints": ["one claim per split", "evidence must answer the claim", "mobile collapses to claim then evidence", "gutter >= 32px desktop"],
       "renderers": {"html": "full", "html-deck": "full", "pptx": "two-column native", "docx": "single column with figure", "pdf": "single column or figure"},
-      "existing": ["my-voice: deck layout grid", "my-voice: evidence.fact-grid"],
+      "existing": ["my-taste: deck layout grid", "my-taste: evidence.fact-grid"],
       "examples": ["Linear Planning and monitoring", "Converge core section", "Hear.ai process sections"],
       "anti_patterns": ["left and right both long prose", "image unrelated to the claim", "two equal columns with no hierarchy"],
       "status": "existing-partial"
@@ -38,7 +38,7 @@
       "variants": ["hero-plus-three", "six-cell-register", "two-row-mosaic"],
       "constraints": ["one hero cell only", "every cell has a source or receipt", "no decorative cells", "mobile becomes ordered list"],
       "renderers": {"html": "full", "html-deck": "full", "pptx": "native grid or shapes", "docx": "table", "pdf": "table or figure"},
-      "existing": ["my-voice: product.business-bento"],
+      "existing": ["my-taste: product.business-bento"],
       "examples": ["Vercel logo wall + product proof", "Converge enterprise cards", "Resend feature grid"],
       "anti_patterns": ["all cells same size", "cards without evidence", "bento as decoration"],
       "status": "existing-partial"
@@ -50,7 +50,7 @@
       "variants": ["full-page-grid", "section-rules", "table-register"],
       "constraints": ["hairline 1px or token", "no double borders", "rules align to content", "contrast >= 3:1 for structural lines if meaningful"],
       "renderers": {"html": "full", "html-deck": "full", "pptx": "native lines", "docx": "table borders", "pdf": "native lines"},
-      "existing": ["my-voice: line tokens", "my-voice: deck.css grid"],
+      "existing": ["my-taste: line tokens", "my-taste: deck.css grid"],
       "examples": ["Linear", "Vercel", "Converge"],
       "anti_patterns": ["grid lines behind text without purpose", "decorative crosshairs", "rules that do not align"],
       "status": "existing-partial"
@@ -62,7 +62,7 @@
       "variants": ["single-beam", "edge-glow", "radial-focus", "noise-field"],
       "constraints": ["one light source per page", "text contrast >= 4.5:1", "no glow behind body copy", "disable under reduced motion if animated"],
       "renderers": {"html": "full", "html-deck": "full", "pptx": "pre-rendered image", "docx": "static image or none", "pdf": "static image"},
-      "existing": ["my-voice: technical-precision theme", "my-voice: brand-keynote theme"],
+      "existing": ["my-taste: technical-precision theme", "my-taste: brand-keynote theme"],
       "examples": ["Huly orange beam", "Hear.ai textured dark field", "Resend material lighting"],
       "anti_patterns": ["multi-color glow everywhere", "glow replacing hierarchy", "light that moves behind text"],
       "status": "existing-partial"
@@ -74,7 +74,7 @@
       "variants": ["browser-window", "device-window", "glass-panel", "metal-object"],
       "constraints": ["frame must match the product's actual surface", "no fake UI", "caption states what is shown", "asset has provenance"],
       "renderers": {"html": "full", "html-deck": "full", "pptx": "image with editable caption", "docx": "image with caption", "pdf": "image with caption"},
-      "existing": ["my-voice: product.walkthrough", "my-voice: product.exploded-view"],
+      "existing": ["my-taste: product.walkthrough", "my-taste: product.exploded-view"],
       "examples": ["Huly product UI", "Resend cube", "Raycast launcher"],
       "anti_patterns": ["fake dashboard", "frame around unrelated image", "3D object with no product meaning"],
       "status": "existing-partial"
@@ -86,7 +86,7 @@
       "variants": ["fade-up", "mask-wipe", "line-draw"],
       "constraints": ["content visible without JS", "no scroll lock", "total <= 700ms", "reduced motion shows final state", "print shows final state"],
       "renderers": {"html": "full", "html-deck": "full", "pptx": "appear animation", "docx": "none", "pdf": "none"},
-      "existing": ["my-voice: motion.js reveal/stagger", "ovo-lab: deck motion recipes"],
+      "existing": ["my-taste: motion.js reveal/stagger", "ovo-lab: deck motion recipes"],
       "examples": ["Linear section reveals", "Converge product UI", "Hear.ai process steps"],
       "anti_patterns": ["stagger over 1s", "hide content until scroll", "animate every paragraph"],
       "status": "existing"
@@ -98,7 +98,7 @@
       "variants": ["left-pin-right-steps", "center-pin-copy-below", "one-card-morph"],
       "constraints": ["pin <= 1.5 viewport", "always provide skip/exit", "no scroll hijack", "mobile becomes stacked", "reduced motion becomes static sequence"],
       "renderers": {"html": "full", "html-deck": "step animation", "pptx": "multiple pages", "docx": "numbered sequence", "pdf": "numbered sequence"},
-      "existing": ["my-voice: none", "ovo-lab: deck motion recipes (partial)"],
+      "existing": ["my-taste: none", "ovo-lab: deck motion recipes (partial)"],
       "examples": ["Converge core (but 5,800px, do not copy length)", "Hear.ai process", "Vectr continuous narrative"],
       "anti_patterns": ["5,000px pin", "no exit", "pin on mobile", "visual changes without text mapping"],
       "status": "missing"
@@ -110,7 +110,7 @@
       "variants": ["pill-tabs", "folio-index", "sheet-stack"],
       "constraints": ["user-controlled, no auto-advance", "keyboard arrows/home/end", "panel content visible without JS", "active state has text + shape, not color only"],
       "renderers": {"html": "full", "html-deck": "step animation", "pptx": "multiple pages", "docx": "sections", "pdf": "sections"},
-      "existing": ["my-voice: none", "ovo website: folio index"],
+      "existing": ["my-taste: none", "ovo website: folio index"],
       "examples": ["Converge product tabs", "Linear product nav", "Clerk component cards"],
       "anti_patterns": ["auto-rotating tabs", "color-only active state", "panels with different layout grammar"],
       "status": "missing"
@@ -122,7 +122,7 @@
       "variants": ["claim-evidence-product", "receipt-register", "case-to-capability"],
       "constraints": ["every number has a receipt", "no proof unit without a source", "claim and proof stay on one screen or one spread", "sample data labelled"],
       "renderers": {"html": "full", "html-deck": "full", "pptx": "native sequence", "docx": "sections", "pdf": "sections"},
-      "existing": ["my-voice: evidence.fact-grid", "ovo website: register"],
+      "existing": ["my-taste: evidence.fact-grid", "ovo website: register"],
       "examples": ["Converge logo wall before product detail", "Linear customer proof", "OVO proof register"],
       "anti_patterns": ["claim first, evidence in appendix only", "metrics without denominators", "logo wall as the only proof"],
       "status": "existing-partial"
@@ -134,7 +134,7 @@
       "variants": ["connected-nodes", "progressive-reveal", "layered-scenes", "editorial-sequence"],
       "constraints": ["preserve stage order", "show inputs and outputs", "show one failure or gap", "motion must not hide information", "no more than 7 nodes"],
       "renderers": {"html": "full", "html-deck": "step animation", "pptx": "editable sequence", "docx": "static figure", "pdf": "static sequence"},
-      "existing": ["my-voice: workflow.animated-flow"],
+      "existing": ["my-taste: workflow.animated-flow"],
       "examples": ["Hear.ai input-processing-output", "Railway node graph", "Clerk auth flow"],
       "anti_patterns": ["12 nodes on one screen", "arrows without labels", "process animation that hides failure states"],
       "status": "existing-partial"
@@ -146,7 +146,7 @@
       "variants": ["single-hero-metric", "register-table", "trend-with-annotation"],
       "constraints": ["no number without source", "unit and denominator visible", "actual/budget/forecast/prior encoded by shape + label, not color only", "sample data labelled"],
       "renderers": {"html": "full", "html-deck": "full", "pptx": "native chart or table", "docx": "table", "pdf": "table or chart"},
-      "existing": ["my-voice: finance.metric-trend", "my-voice: data color semantics"],
+      "existing": ["my-taste: finance.metric-trend", "my-taste: data color semantics"],
       "examples": ["OVO register", "Fey financial UI (archived)", "Stripe annual letter"],
       "anti_patterns": ["big number without denominator", "forecast presented as actual", "color-only series distinction"],
       "status": "existing"

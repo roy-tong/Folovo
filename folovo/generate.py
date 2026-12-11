@@ -5,17 +5,9 @@ import json
 import re
 from typing import Any, Dict, List, Optional
 
-from . import knowledge, models, projects, research, routing, store
+from . import editorial_policy, knowledge, models, projects, research, routing, store
 
-BUSINESS_RULES = (
-    "写作要求：先写谁做什么，再写业务结果；一个句子讲清一层关系。"
-    "删掉赋能、助力、打造、闭环、抓手、全链路、端到端、生态、护城河、无缝、一站式、强大、领先等空话；"
-    "不用“基于X通过Y实现Z”“对于…而言”“在…方面”“进行了…”“实现了…的提升”；"
-    "标题写判断不写主题；同一个限制只写在最后一段，不在每节重复。"
-    "Business-language rules: name who does what and the business result; remove empower, leverage, seamless, "
-    "robust, end-to-end, closed loop and best-in-class; avoid nominalizations and 'based on X through Y to achieve Z'; "
-    "titles state a judgment, not a topic; state a limitation once at the end."
-)
+BUSINESS_RULES = editorial_policy.FALLBACK_PROMPT_BLOCK
 
 from . import telemetry as _telemetry
 from .normalize import clean_text, iso, now_utc
@@ -163,7 +155,7 @@ def _model_topics(context: Dict[str, Any], count: int) -> Optional[List[Dict[str
     system = (
         "你是 Folovo 的选题编辑。只根据给定证据提出选题，不要引入外部事实。"
         "返回 JSON：{\"topics\":[{\"title\",\"thesis\",\"angle\",\"why_now\",\"evidence_ids\",\"gaps\",\"risk\",\"score\"}]}。"
-        "每个选题至少引用 2 个 evidence_ids；没有证据的角度不要提。" + BUSINESS_RULES
+        "每个选题至少引用 2 个 evidence_ids；没有证据的角度不要提。\n" + editorial_policy.rules_for(context["project"], "topics")
     )
     user = json.dumps(
         {
@@ -273,13 +265,7 @@ def _fallback_outline(context: Dict[str, Any], topic: Dict[str, Any], sections: 
         selected_facts = [fact for fact in facts if fact.get("source_id") != "seed"] + [fact for fact in facts if fact.get("source_id") == "seed"]
     length = int((context["project"].get("constraints") or {}).get("length") or 3000)
     targets = max(300, length // max(3, sections))
-    headings = [
-        ("为什么现在值得看", "建立时效性和阅读动机"),
-        ("发生了什么", "把关键事实按时间/因果排开"),
-        ("为什么会这样", "解释机制、参与方和约束"),
-        ("影响、反方与未知", "写清谁受影响、反方证据和缺口"),
-        ("结论：可带走的判断", "给出边界内的判断和下一步"),
-    ]
+    headings = editorial_policy.outline_headings(context["project"])
     outline_sections = []
     for index, (heading, purpose) in enumerate(headings[:sections]):
         start = index * 2
@@ -324,7 +310,8 @@ def _model_outline(context: Dict[str, Any], topic: Dict[str, Any], sections: int
     system = (
         "你是 Folovo 的大纲编辑。只使用给定证据，输出 JSON："
         "{\"sections\":[{\"heading\",\"purpose\",\"key_points\",\"evidence_ids\",\"word_target\"}],\"open_questions\":[]}。"
-        "必须有反方/未知一节；每节至少 1 个 evidence_id。" + BUSINESS_RULES
+        + editorial_policy.outline_instruction(context["project"]) + "\n"
+        + editorial_policy.rules_for(context["project"], "outline")
     )
     user = json.dumps({"topic": topic, "facts": context["facts"][:50], "coverage": context["coverage"], "sections": sections}, ensure_ascii=False)
     data = models.call_json(system, user)
@@ -464,7 +451,7 @@ def _writing_engine(system: str) -> tuple:
     identity = knowledge.voice_identity(record)
     directives = str(record.get("text") or "").strip()
     if directives:
-        system += "\n\nApply the loaded My Voice Writing Engine instructions:\n" + directives
+        system += "\n\nApply the loaded My Taste Writing Engine instructions:\n" + directives
     return system, identity
 
 
@@ -474,7 +461,7 @@ def _model_draft(context: Dict[str, Any], outline: Dict[str, Any], topic: Dict[s
     system = (
         "你是 Folovo 的成稿编辑。只使用给定证据，逐节写；每个事实句必须带 [E01] 形式的引用。"
         "返回 JSON：{\"markdown\":\"...\",\"claim_ledger\":[{\"sentence_id\",\"claim\",\"evidence_ids\",\"status\"}]}。"
-        "不要写证据里没有的数字、引语或公司。" + BUSINESS_RULES
+        "不要写证据里没有的数字、引语或公司。\n" + editorial_policy.rules_for(context["project"], "draft")
     )
     system, writing_engine = _writing_engine(system)
     user = json.dumps({"topic": topic, "outline": outline, "facts": context["facts"][:60], "coverage": context["coverage"]}, ensure_ascii=False)
@@ -505,7 +492,7 @@ def _model_platform(context: Dict[str, Any], markdown: str, platform: str) -> tu
     system = (
         "You are Folovo's platform editor. Adapt the canonical article to the target platform profile. "
         "Never change facts, numbers, quotes or key counterevidence. "
-        "Return JSON: {\"markdown\": \"...\"}." + BUSINESS_RULES
+        "Return JSON: {\"markdown\": \"...\"}.\n" + editorial_policy.rules_for(context["project"], "platform_adapt")
     )
     system, writing_engine = _writing_engine(system)
     user = json.dumps(
@@ -648,16 +635,17 @@ def prompt_pack(project_id: str, stage: str, platform: Optional[str] = None) -> 
         schema = {"markdown": ""}
     else:
         raise ValueError(f"unknown stage: {stage}")
-    if stage != "seed_analyze" and BUSINESS_RULES not in system:
-        system = system + " " + BUSINESS_RULES
+    user_data = json.loads(user)
+    system, user_data, compiled = editorial_policy.augment_prompt_pack(
+        context["project"], stage, system, user_data
+    )
     if stage in ("draft", "platform_adapt"):
         system, writing_engine = _writing_engine(system)
-    user_data = json.loads(user)
     product = context["project"].get("product") or {}
     user_data["product"] = product
     user = json.dumps(user_data, ensure_ascii=False)
     pack = {"project_id": project_id, "stage": stage, "system": system, "user": user,
-            "schema": schema, "product": product,
+            "schema": schema, "product": product, "editorial_profile": compiled["profile"],
             "host_context_revision": int(context["project"].get("host_context_revision") or 0)}
     if writing_engine is not None:
         pack["writing_engine"] = writing_engine

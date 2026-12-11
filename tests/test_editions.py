@@ -112,17 +112,22 @@ class EditionsTest(unittest.TestCase):
                 editions.export_editions(self.pid, targets=["wechat", "deck"], out=str(self.out))
         self.assertFalse(self.out.exists())
 
-    def test_builtin_deck_renderer_works_without_myvoice_configured(self):
+    def test_builtin_deck_renderer_works_without_mytaste_configured(self):
         clean_env = {k: v for k, v in os.environ.items()
-                     if k not in ("FOLOVO_MYVOICE_HOME", "OVO_MYVOICE_HOME", "MYVOICE_HOME")}
+                     if k not in ("FOLOVO_MYTASTE_HOME", "OVO_MYTASTE_HOME", "MYTASTE_HOME")}
         with patch.dict(os.environ, clean_env, clear=True):
-            with patch("folovo.deck._render_creative_with_myvoice", return_value={"ok": False}):
+            with patch("folovo.deck._render_creative_with_mytaste", return_value={"ok": False}):
                 result = editions.export_editions(self.pid, targets=["deck"], out=str(self.out))
         self.assertTrue((self.out / "deck.html").is_file())
         html = (self.out / "deck.html").read_text(encoding="utf-8")
-        self.assertIn("data-deck-layout=\"builtin-editorial\"", html)
+        self.assertIn('data-deck-mode="builtin-editorial"', html)
+        self.assertNotIn('data-deck-layout="builtin-editorial"', html)
+        self.assertIn('data-index="1"', html)
+        self.assertIn("window.__deckLayout", html)
         manifest = json.loads((self.out / "editions.json").read_text(encoding="utf-8"))
         self.assertEqual("ovo_content.slide_renderer", manifest["presentation"]["renderer"]["provider"])
+        self.assertNotEqual("INDETERMINATE", manifest["presentation"]["deck_review"]["verdict"])
+        self.assertIn(manifest["presentation"]["deck_review"]["verdict"], ("PASS", "PASS_WITH_GAP", "FAIL"))
         self.assertGreaterEqual(result["pages"], 2)
 
     @unittest.skipUnless(find_spec("pptx"), "requires python-pptx")
@@ -133,6 +138,7 @@ class EditionsTest(unittest.TestCase):
         self.assertEqual(editions.SCHEMA, data["schema"])
         self.assertIn("deck_review", data["presentation"])
         self.assertEqual("ovo.deck-review/1", data["presentation"]["deck_review"]["schema"])
+        self.assertNotEqual("INDETERMINATE", data["presentation"]["deck_review"]["verdict"])
         slides = Presentation(str(self.out / "deck.pptx")).slides
         pages = data["presentation"]["pages"]
         self.assertEqual(len(slides), len(pages))
@@ -142,3 +148,16 @@ class EditionsTest(unittest.TestCase):
             for shape in slide.shapes:
                 self.assertTrue(shape.text_frame.word_wrap)
         self.assertIn("https://example.org/page", slides[1].notes_slide.notes_text_frame.text)
+
+    def test_plan_deck_from_document_produces_valid_deck_plan(self):
+        from folovo.renderers.slides import plan_deck_from_document
+        evidence = {"E01": {"title": "官方发布页", "url": "https://example.org/official"}}
+        blocks = editions.compile_blocks("# 标题\n\n## 观察\n\n事实与结论明确 [E01]", evidence)
+        plan = plan_deck_from_document("标题", blocks, {"E01": evidence["E01"]})
+        self.assertEqual("ovo.deck-plan/1", plan.schema)
+        self.assertEqual("cover", plan.pages[0].role)
+        self.assertEqual("argument", plan.pages[1].role)
+        self.assertEqual("appendix", plan.pages[-1].role)
+        for page in plan.pages:
+            self.assertTrue(any(box.role == "footer" and box.key == "folio" for box in page.boxes))
+            self.assertTrue(all(box.role != "heading" for box in page.boxes))

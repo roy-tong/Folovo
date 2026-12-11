@@ -6,7 +6,9 @@ page label, block id and citation stay identical across every medium.
 """
 from __future__ import annotations
 
+import base64
 import json
+import mimetypes
 import os
 import re
 import unicodedata
@@ -222,80 +224,224 @@ def _html_box(box: Box, colors: Dict[str, str]) -> str:
     return f'<{tag} data-block-id="{escape(box.key)}"{href} style="{style}">{escape(box.text)}</{tag}>'
 
 
-def _build_review_document(title: str, pages: List[List[Box]],
-                            page_citations: List[List[str]]) -> Dict[str, Any]:
-    """Convert planned edition slides into the shared ovo.deck-review/1 input shape."""
-    review_pages: List[Dict[str, Any]] = []
-    for index, (page, refs) in enumerate(zip(pages, page_citations), 1):
+def _boxes_to_plan(
+    title: str,
+    pages: List[List[Box]],
+    page_citations: List[List[str]],
+    *,
+    theme: str = "executive-editorial",
+    deck_id: str = "editions",
+    notes: Optional[List[str]] = None,
+    page_media: Optional[List[List[Dict[str, str]]]] = None,
+):
+    deck_plan = knowledge._load("deck_plan")
+    if deck_plan is None:
+        raise RuntimeError("缺少共享页面合同模块（ovo_content.deck_plan）")
+    ds = knowledge._load("design_systems")
+    polarity = "light"
+    if ds is not None:
+        pol = str(ds.get_theme(theme).get("polarity") or "light")
+        polarity = pol if pol in ("light", "dark") else "light"
+    deck_pages = []
+    note_list = notes if notes is not None else [""] * len(pages)
+    media_list = page_media if page_media is not None else [[] for _ in pages]
+    for index, (page, refs, note, imgs) in enumerate(zip(pages, page_citations, note_list, media_list), 1):
         content_boxes = [box for box in page if box.key != "folio"]
+        is_sources = any(box.key == "sources" or box.key.startswith("source-") for box in content_boxes)
+        role = "cover" if index == 1 else ("appendix" if is_sources else "argument")
         heading = next((box.text for box in content_boxes if box.bold), "")
-        body_texts = [box.text for box in content_boxes if box.text != heading]
-        body_sizes = [box.size for box in content_boxes if not box.bold]
-        review_blocks = [
-            {
-                "id": box.key,
-                "role": "footer" if box.key == "folio" else ("heading" if box.bold else "text"),
-                "text": box.text,
-                "rect": {
-                    "x": round(box.x / 1600.0, 4),
-                    "y": round(box.y / 900.0, 4),
-                    "w": round(box.width / 1600.0, 4),
-                    "h": round(box.height / 900.0, 4),
-                },
-            }
+        page_title = heading or (title if index == 1 else f"Slide {index}")
+        claim = heading or (content_boxes[0].text[:120] if content_boxes else "")
+        page_boxes = [
+            deck_plan.PageBox(
+                key=box.key,
+                text=box.text,
+                role="footer" if box.key == "folio" else ("title" if box.bold else "text"),
+                x=box.x,
+                y=box.y,
+                width=box.width,
+                height=box.height,
+                size=box.size,
+                line=box.line,
+                color=box.color,
+                bold=box.bold,
+                url=box.url,
+            )
             for box in page
         ]
-        review_pages.append({
-            "index": index,
-            "label": f"{index:02d}",
-            "title": heading or (title if index == 1 else f"Slide {index}"),
-            "theme": "light",
-            "text": "\n".join(box.text for box in content_boxes),
-            "body_lines": body_texts,
-            "body_font_px": min(body_sizes) if body_sizes else 22,
-            "citations": refs,
-            "blocks": review_blocks,
-            "footer_top": round(820 / 900.0, 4),
-        })
-    return {"title": title, "tier": "structural-draft", "pages": review_pages}
+        deck_pages.append(deck_plan.DeckPage(
+            index=index,
+            label=f"{index:02d}",
+            role=role,
+            title=page_title,
+            claim=claim if role == "argument" else "",
+            notes=str(note or ""),
+            theme=polarity,
+            covers=list(refs),
+            kind="boxes",
+            boxes=page_boxes,
+            has_visual=True if imgs else None,
+        ))
+    return deck_plan.DeckPlan(
+        schema=deck_plan.SCHEMA,
+        deck_id=deck_id,
+        title=title,
+        mode="brief",
+        tier="structural-draft",
+        theme=theme,
+        canvas={"width": 1600, "height": 900},
+        pages=deck_pages,
+    )
 
 
-def _theme_colors(theme: str) -> Dict[str, str]:
-    colors = {"bg": "#FAFBF9", "ink": "#182D26", "accent": "#176B57"}
-    home = _deck_module().myvoice_home()
-    if home:
-        token_path = home / "design" / "tokens.json"
-        if token_path.is_file():
-            tokens = json.loads(token_path.read_text(encoding="utf-8"))
-            palette = tokens.get("color", {}).get("themes", {}).get(theme, {})
-            for name in colors:
-                value = palette.get(name, {}).get("$value", "")
-                if re.fullmatch(r"#[0-9a-fA-F]{6}", value):
-                    colors[name] = value
-    return colors
-
-
-def render_slides(stage: Path, dest: Path, document: CompiledDocument,
-                   targets: List[str]) -> Dict[str, Any]:
-    """Render HTML slides (builtin or My Voice) and editable PPTX from one plan."""
-    deck = _deck_module()
-    theme = design.choose_theme("editorial")
-    colors = _theme_colors(theme)
-    pages = plan_pages(document.title, document.blocks, document.sources)
-    by_id = {block.key: block for block in document.blocks}
-    result: Dict[str, Any] = {"theme": theme, "colors": colors, "pages": []}
-    notes: List[str] = []
+def plan_deck_from_document(
+    title: str,
+    blocks: List[Block],
+    sources: Dict[str, Dict[str, str]],
+    *,
+    theme: str = "executive-editorial",
+    deck_id: str = "editions",
+):
+    """Build a canonical ``ovo.deck-plan/1`` directly from document IR blocks."""
+    pages = plan_pages(title, blocks, sources)
+    by_id = {block.key: block for block in blocks}
     page_citations: List[List[str]] = []
+    notes: List[str] = []
     for page in pages:
         used = [by_id[b.key] for b in page if b.key in by_id]
         refs = list(dict.fromkeys(eid for block in used for eid in block.citations))
         urls = list(dict.fromkeys(link for block in used for link in block.links))
         page_citations.append(refs)
+        notes.append("\n".join(
+            [f'[{eid}] {sources[eid]["title"]} {sources[eid]["url"]}' for eid in refs if eid in sources] + urls
+        ))
+    return _boxes_to_plan(title, pages, page_citations, theme=theme, deck_id=deck_id, notes=notes)
+
+
+def _build_review_document(title: str, pages: List[List[Box]],
+                            page_citations: List[List[str]], *,
+                            theme: str = "executive-editorial",
+                            notes: Optional[List[str]] = None) -> Dict[str, Any]:
+    """Convert planned edition slides into the shared ``ovo.deck-review/1`` document."""
+    deck_plan = knowledge._load("deck_plan")
+    if deck_plan is None:
+        raise RuntimeError("缺少共享页面合同模块（ovo_content.deck_plan）")
+    plan = _boxes_to_plan(title, pages, page_citations, theme=theme, notes=notes)
+    return deck_plan.to_review_document(plan)
+
+
+def _theme_colors(theme: str) -> Dict[str, str]:
+    renderer = knowledge._load("slide_renderer")
+    home = _deck_module().mytaste_home()
+    if renderer is not None:
+        resolved = renderer.load_theme_colors(theme, home)
+        return {
+            "bg": resolved["bg"],
+            "ink": resolved["ink"],
+            "accent": resolved["accent"],
+            "muted": resolved.get("muted", resolved["ink"]),
+            "line": resolved.get("line", resolved["accent"]),
+            "surface": resolved.get("surface", resolved["bg"]),
+        }
+    return {
+        "bg": "#F0EEE9", "ink": "#152326", "accent": "#1F5F63",
+        "muted": "#4C5E61", "line": "#D3D6D0", "surface": "#FAF9F5",
+    }
+
+
+def _inline_slide_image(src: str) -> str:
+    raw = str(src or "").strip()
+    if not raw or raw.lower().startswith(("http://", "https://", "data:")):
+        return raw
+    candidate = Path(raw).expanduser()
+    if candidate.is_file() and candidate.stat().st_size <= 4_000_000:
+        mime, _ = mimetypes.guess_type(str(candidate))
+        if mime and mime.startswith("image/"):
+            return f"data:{mime};base64," + base64.b64encode(candidate.read_bytes()).decode("ascii")
+    return raw
+
+
+def _media_by_block(document: CompiledDocument) -> Dict[str, List[Dict[str, str]]]:
+    mapping: Dict[str, List[Dict[str, str]]] = {}
+    for row in document.media or []:
+        if not isinstance(row, dict):
+            continue
+        bid = str(row.get("block_id") or "")
+        src = str(row.get("src") or "")
+        if bid and src:
+            mapping.setdefault(bid, []).append({"src": src, "alt": str(row.get("alt") or "")})
+    return mapping
+
+
+def _slide_html_with_media(page: List[Box], colors: Dict[str, str],
+                           media_items: List[Dict[str, str]]) -> str:
+    """Render one 1600x900 slide; when media exists, switch to an editorial text+figure split."""
+    top_rule = (
+        f'<div style="position:absolute;left:100px;right:100px;top:38px;height:2px;'
+        f'background:{colors["accent"]};opacity:.75"></div>'
+    )
+    if not media_items:
+        return (
+            f'<div style="position:absolute;inset:0;background:{colors["bg"]}">'
+            + top_rule
+            + "".join(_html_box(box, colors) for box in page)
+            + "</div>"
+        )
+    # Keep heading & folio full-width; constrain body text to left column and render framed media on right.
+    primary = media_items[0]
+    img_src = _inline_slide_image(primary["src"])
+    caption = escape(primary.get("alt") or "")
+    left_boxes: List[str] = []
+    for box in page:
+        if box.key == "folio" or (box.bold and box.y <= 120):
+            left_boxes.append(_html_box(box, colors))
+        else:
+            narrowed = Box(
+                box.key, box.text, box.x, box.y, min(box.width, 720),
+                box.size, box.line, box.color, box.bold, box.url, box.height,
+            )
+            left_boxes.append(_html_box(narrowed, colors))
+    frame = (
+        f'<figure style="position:absolute;left:860px;top:170px;width:640px;height:610px;margin:0;'
+        f'padding:14px;background:{colors.get("surface", colors["bg"])};border:1px solid {colors.get("line", colors["accent"])};'
+        f'border-radius:8px;display:flex;flex-direction:column;justify-content:center;align-items:center;box-sizing:border-box">'
+        f'<img src="{escape(img_src)}" alt="{caption}" style="max-width:100%;max-height:520px;width:auto;height:auto;object-fit:contain;border-radius:4px">'
+        + (f'<figcaption style="margin-top:10px;font-size:16px;line-height:1.4;color:{colors.get("muted", colors["ink"])};text-align:center">{caption}</figcaption>' if caption else "")
+        + "</figure>"
+    )
+    return f'<div style="position:absolute;inset:0;background:{colors["bg"]}">' + top_rule + "".join(left_boxes) + frame + "</div>"
+
+
+def render_slides(stage: Path, dest: Path, document: CompiledDocument,
+                   targets: List[str], *, theme: str = "") -> Dict[str, Any]:
+    """Render HTML slides (builtin or My Taste) and editable PPTX from one plan."""
+    deck = _deck_module()
+    chosen_theme = design.choose_theme("editorial", theme)
+    colors = _theme_colors(chosen_theme)
+    pages = plan_pages(document.title, document.blocks, document.sources)
+    by_id = {block.key: block for block in document.blocks}
+    media_map = _media_by_block(document)
+    result: Dict[str, Any] = {"theme": chosen_theme, "colors": colors, "pages": []}
+    notes: List[str] = []
+    page_citations: List[List[str]] = []
+    page_media: List[List[Dict[str, str]]] = []
+    for page in pages:
+        used = [by_id[b.key] for b in page if b.key in by_id]
+        refs = list(dict.fromkeys(eid for block in used for eid in block.citations))
+        urls = list(dict.fromkeys(link for block in used for link in block.links))
+        imgs = [m for b in page for m in media_map.get(b.key, [])]
+        page_media.append(imgs)
+        page_citations.append(refs)
         notes.append("\n".join([f'[{eid}] {document.sources[eid]["title"]} {document.sources[eid]["url"]}'
                                 for eid in refs] + urls))
-        result["pages"].append({"boxes": [asdict(b) for b in page], "citations": refs, "links": urls})
+        result["pages"].append({"boxes": [asdict(b) for b in page], "citations": refs, "links": urls, "media": imgs})
 
-    review_doc = _build_review_document(document.title, pages, page_citations)
+    deck_plan = knowledge._load("deck_plan")
+    plan = _boxes_to_plan(
+        document.title, pages, page_citations,
+        theme=chosen_theme, notes=notes, page_media=page_media,
+    )
+    review_doc = deck_plan.to_review_document(plan)
     deck_review = deck.run_deck_review(review_doc)
     result["deck_review"] = {
         "schema": deck_review.get("schema"),
@@ -308,13 +454,18 @@ def render_slides(stage: Path, dest: Path, document: CompiledDocument,
     if "deck" in targets:
         slides = [
             {
-                "theme": theme,
-                "html": f'<div style="position:absolute;inset:0;background:{colors["bg"]}">'
-                + "".join(_html_box(box, colors) for box in page) + "</div>",
+                "theme": chosen_theme,
+                "label": deck_page.label,
+                "title": deck_page.title,
+                "role": deck_page.role,
+                "html": (
+                    _slide_html_with_media(page, colors, imgs)
+                    if imgs else deck_plan.render_page_boxes_html(deck_page.boxes, colors)
+                ),
             }
-            for page in pages
+            for page, deck_page, imgs in zip(pages, plan.pages, page_media)
         ]
-        rendered = _render_builtin_slides(document.title, theme, colors, slides, stage)
+        rendered = _render_builtin_slides(document.title, chosen_theme, colors, slides, stage)
         if rendered is None:
             raise ValueError("缺少内置 HTML Deck 渲染器（ovo_content.slide_renderer）")
         result["renderer"] = rendered["renderer_identity"]
@@ -326,5 +477,5 @@ def render_slides(stage: Path, dest: Path, document: CompiledDocument,
     if "pptx" in targets:
         from .pptx import render_powerpoint
 
-        render_powerpoint(stage / "deck.pptx", pages, colors, notes)
+        render_powerpoint(stage / "deck.pptx", pages, colors, notes, page_media=page_media)
     return result

@@ -14,12 +14,12 @@ from typing import Any, Dict, List, Optional
 
 from . import creative as creative_mod
 from . import design as design_mod
-from . import knowledge, platforms, projects, review as review_mod, routing
+from . import editorial_policy, knowledge, platforms, projects, review as review_mod, routing
 from .normalize import clean_text, iso, now_utc
 from .projects import load_project, project_dir, read_json, read_jsonl
 
 DECK_SCHEMA = "folovo.deck/1"
-BRIEF_SCHEMA = "my-voice.deck-brief/1"
+BRIEF_SCHEMA = "my-taste.deck-brief/1"
 #: 共享层的确定性审查合同；本文件只负责组文档与执行，规则正本在 ovo_content.deck。
 REVIEW_SCHEMA = "ovo.deck-review/1"
 
@@ -32,7 +32,7 @@ DECK_TIERS = (DRAFT_TIER, "professional", "creative")
 # 创意版的验收标准：没有这些就不许自称 creative。
 CREATIVE_ACCEPTANCE = (
     "概念一句话：这套视觉要让人记住什么，且必须能被证据支持",
-    "视觉参考 3–5 张（My Voice contract §3 的边界），并写明取用其中哪一部分",
+    "视觉参考 3–5 张（My Taste contract §3 的边界），并写明取用其中哪一部分",
     "先出 Hero / 证据 / 论证 / 收尾 四页原型，评审通过后再铺全篇",
     "设计令牌与图形母题写进 deck-brief 的 creative 块，换机器也能复现",
     "产品负责人签核后才算创意版；签核前状态是 pending_human_signoff",
@@ -40,15 +40,15 @@ CREATIVE_ACCEPTANCE = (
 
 TIER_NOTES = {
     DRAFT_TIER: (
-        "结构草稿：材料、页序与缺口已就位，但未经过 My Voice 的 Creative Direction、"
-        "视觉参考和 4 页原型评审。对外 BP/发布会/品牌材料请用 My Voice 重做视觉。"
+        "结构草稿：材料、页序与缺口已就位，但未经过 My Taste 的 Creative Direction、"
+        "视觉参考和 4 页原型评审。对外 BP/发布会/品牌材料请用 My Taste 重做视觉。"
     ),
     "professional": (
-        "专业版：阅读顺序、逐节展开、材料附录与讲者备注已铺满，用 My Voice 现有组件直接渲染。"
+        "专业版：阅读顺序、逐节展开、材料附录与讲者备注已铺满，用 My Taste 现有组件直接渲染。"
         "未经 Creative Direction 与视觉参考评审，可内部或客户讨论用，不算品牌级创意稿。"
     ),
     "creative": (
-        "创意版：已绑定 My Voice Creative Direction 与设计令牌；概念、视觉参考与四页原型"
+        "创意版：已绑定 My Taste Creative Direction 与设计令牌；概念、视觉参考与四页原型"
         "仍需人工签核，签核前不对外称「已完成创意设计」。"
     ),
 }
@@ -65,7 +65,7 @@ def normalize_tier(value: str) -> str:
 
 
 def design_system(home: str) -> Dict[str, Any]:
-    """My Voice 的设计令牌身份：哪个版本、什么名字、在哪。"""
+    """My Taste 的设计令牌身份：哪个版本、什么名字、在哪。"""
     if not home:
         return {}
     tokens_file = Path(home) / "design" / "tokens.json"
@@ -86,16 +86,16 @@ def _discover_direction() -> Dict[str, Any]:
     record = knowledge.load_voice_module("creative_direction")
     home = str(record.get("home") or "")
     if not record.get("available"):
-        reason = str(record.get("reason") or "找到 My Voice，但没有 creative_direction 模块")
+        reason = str(record.get("reason") or "找到 My Taste，但没有 creative_direction 模块")
         return {"available": False, "home": home,
-                "reason": "My Voice Creative Direction 不可用：" + reason}
+                "reason": "My Taste Creative Direction 不可用：" + reason}
     return {"available": True, "home": home, "design_system": design_system(home),
             "module": knowledge.voice_identity(record),
             "instructions": str(record.get("text") or "")}
 
 
 def creative_direction() -> Dict[str, Any]:
-    """My Voice Creative Direction 是否真的可调用。
+    """My Taste Creative Direction 是否真的可调用。
 
     能力发现不等于接入：模块缺失或共享层不可用时如实返回 unavailable，
     由调用方降到专业版并写明原因，不静默假装创意版。每次发现都记一条能力
@@ -121,14 +121,14 @@ def document_renderer() -> Dict[str, Any]:
         return record
     if not record.get("executables"):
         return dict(record, available=False, text="",
-                    reason="My Voice document_renderer declares no executable")
+                    reason="My Taste document_renderer declares no executable")
     return record
 
 
-def myvoice_home() -> Optional[Path]:
-    """Return the home of the manifest-declared renderer, if it is executable."""
-    record = document_renderer()
-    return Path(str(record.get("home"))) if record.get("available") else None
+def mytaste_home() -> Optional[Path]:
+    record = knowledge.load_voice_module("document_renderer")
+    home = record.get("home")
+    return Path(home) if record.get("available") and home else None
 
 
 def _approved_platform_variant(project_id: str, draft: Dict[str, Any],
@@ -409,19 +409,7 @@ def build_brief(
         },
         "notes": "开场只讲一句：这篇稿子基于哪些证据，结论是什么。不要补页面上没有的数字。",
     }
-    boundary = {
-        "component": "evidence.fact-grid",
-        "data": {
-            "eyebrow": "证据边界",
-            "title": ("2 条事实支持判断，" + str(len(gaps)) + " 个缺口未验证") if gaps else "事实已列出，未记录新的覆盖缺口",
-            "lede": "只列影响结论的材料与缺口；完整清单见导出附录。",
-            "facts": fact_rows[:2],
-            "gap": _gap_text(project, coverage),
-            "variant": "compact",
-            "source": "来源：Folovo 材料账本；完整事实与引语见导出附录",
-        },
-        "notes": "最后再讲这一页：一句事实、一句缺口、一句下一步；不要在正文每页重复。",
-    }
+    boundary = editorial_policy.closing_boundary_slide(project, fact_rows, gaps, _gap_text(project, coverage))
     steps = _outline_steps(outline)
     def _step_weight(step: Dict[str, Any]) -> int:
         return len([item for item in str(step.get("output") or "").split(" · ") if item and item != "待补"])
@@ -474,7 +462,7 @@ def build_brief(
                 {
                     "label": "演示稿",
                     "value": "5 页",
-                    "desc": "My Voice 组件渲染的静态 HTML；可打印 PDF，暂不导出 PPTX。",
+                    "desc": "My Taste 组件渲染的静态 HTML；可打印 PDF，暂不导出 PPTX。",
                     "span": "wide",
                     "accent": False,
                 },
@@ -570,6 +558,7 @@ def build_brief(
         "source_note": "Folovo 证据稿 · 发布前复核",
         "platform": platform,
         "creative": creative_block,
+        "editorial": editorial_policy.directives_for(project, stage="deck", kind="deck"),
         "material": material,
         "source": {
             "project_id": project_id,
@@ -775,21 +764,10 @@ def _brief_slide_title(slide: Dict[str, Any]) -> str:
 
 def _brief_visible_text(slide: Dict[str, Any]) -> str:
     """What a reader must read: title, lede/claim, gap and item labels."""
-    data = slide.get("data") or {}
-    parts: List[str] = [_brief_slide_title(slide)]
-    for key in ("lede", "claim", "statement", "gap"):
-        value = data.get(key)
-        if isinstance(value, str):
-            parts.append(value)
-    for key in ("facts", "items", "steps", "milestones", "proof_points"):
-        for row in data.get(key) or []:
-            if not isinstance(row, dict):
-                continue
-            for field in ("claim", "label", "name", "desc", "text", "title"):
-                value = row.get(field)
-                if isinstance(value, str):
-                    parts.append(value)
-    return "\n".join(parts)
+    mod = knowledge._load("deck_plan")
+    if mod is not None:
+        return mod.component_visible_text(slide.get("data") or {})
+    return _brief_slide_title(slide)
 
 
 def _brief_text_chars(slide: Dict[str, Any]) -> int:
@@ -813,32 +791,29 @@ def _brief_role(index: int, total: int, component: str, eyebrow: str) -> str:
     return "argument"
 
 
-def _brief_spine(brief: Dict[str, Any], pages: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """Rebuild the argument spine from the confirmed outline, without inventing it.
-
-    Sections come from the outline; page ranges come from the ``论证 NN``
-    eyebrow the professional tier already writes. Cover, agenda and closing
-    pages become the opening/closing scenes instead of being left outside.
-    """
+def _brief_spine(brief: Dict[str, Any], pages: List[Any]) -> List[Dict[str, Any]]:
+    """Rebuild the argument spine from the confirmed outline, without inventing it."""
     outline = (brief.get("material") or {}).get("outline") or {}
     sections = [row for row in outline.get("sections") or [] if isinstance(row, dict)][:6]
     if not sections:
         return []
     numbered: Dict[int, List[int]] = {}
+    indexes: List[int] = []
     for page in pages:
-        eyebrow = str(page.get("section") or "")
+        idx = int(page["index"] if isinstance(page, dict) else page.index)
+        eyebrow = str((page.get("section") if isinstance(page, dict) else page.section) or "")
+        indexes.append(idx)
         for number in range(1, len(sections) + 1):
             if eyebrow.startswith("第 %d 节" % number) or eyebrow.startswith("论证 %02d" % number):
-                numbered.setdefault(number, []).append(int(page["index"]))
+                numbered.setdefault(number, []).append(idx)
     if not numbered:
-        # 结构草稿没有逐节论证页；不拿封面/议程硬凑一条「主线」。
         return []
     first = min(min(rows) for rows in numbered.values())
     last = max(max(rows) for rows in numbered.values())
     fallback = clean_text(brief.get("subtitle") or brief.get("title") or "", 200)
     spine: List[Dict[str, Any]] = []
-    opening = [page["index"] for page in pages if page["index"] < first]
-    if opening and first <= len(pages):
+    opening = [idx for idx in indexes if idx < first]
+    if opening and first <= len(indexes):
         spine.append({"section": "开场", "takeaway": fallback, "pages": opening})
     for number, section in enumerate(sections, start=1):
         rows = numbered.get(number) or []
@@ -849,7 +824,7 @@ def _brief_spine(brief: Dict[str, Any], pages: List[Dict[str, Any]]) -> List[Dic
             "takeaway": clean_text(section.get("purpose") or section.get("heading") or fallback, 200),
             "pages": rows,
         })
-    closing = [page["index"] for page in pages if page["index"] > last]
+    closing = [idx for idx in indexes if idx > last]
     if closing and last:
         spine.append({"section": "收尾", "takeaway": fallback, "pages": closing})
     return spine
@@ -874,141 +849,138 @@ class _VisibleText(HTMLParser):
             self.parts.append(str(data).strip())
 
 
-def build_review_document(brief: Dict[str, Any], response: Optional[Dict[str, Any]] = None,
-                          slides: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
-    """Turn a deck brief or a host creative submission into ``ovo.deck-review/1``.
+def _require_deck_plan():
+    mod = knowledge._load("deck_plan")
+    if mod is None:
+        raise RuntimeError("缺少共享页面合同模块（ovo_content.deck_plan）")
+    return mod
 
-    The host may declare ``canvas``, ``type_scale``, ``anchors`` and ``spine``
-    under ``response["deck"]``; pages carry the same declarations per slide.
-    Nothing is invented here: a missing declaration stays missing and the
-    reviewer reports it instead of filling a default that looks verified.
-    """
+
+_SLIDE_MEASUREMENT_KEYS = (
+    "min_font_px", "title_font_px", "body_font_px", "geometry", "visual",
+    "blocks", "footer_top", "overflow", "card_gap", "empty_blocks",
+    "broken_media", "regions",
+)
+
+
+def plan_from_brief(
+    brief: Dict[str, Any],
+    response: Optional[Dict[str, Any]] = None,
+    slides: Optional[List[Dict[str, Any]]] = None,
+    *,
+    compile_boxes: bool = True,
+):
+    """Convert a component brief or host-authored creative deck into ``ovo.deck-plan/1``."""
+    deck_plan = _require_deck_plan()
     contract = (response or {}).get("deck") or {}
-    pages: List[Dict[str, Any]] = []
+    canvas = contract.get("canvas") or {"width": 1600, "height": 900}
+    pages = []
     if slides is not None:
+        measured = {
+            int(row["index"]): row
+            for row in (contract.get("measurements") or [])
+            if isinstance(row, dict) and str(row.get("index") or "").isdigit()
+        }
+        total = len(slides)
         for index, slide in enumerate(slides, start=1):
-            parser = _VisibleText()
-            parser.feed(str(slide.get("html") or ""))
-            visible = re.sub(r"\s", "", "".join(parser.parts))
-            page = {
-                "index": index,
-                "title": clean_text(slide.get("title") or "", 120),
-                "component": str(slide.get("mode") or "Custom"),
-                "role": str(slide.get("role") or (
-                    "cover" if index == 1 else
-                    "decision" if index == len(slides) else "argument")),
-                "text_chars": len(visible),
-                "text": visible[:400],
+            default_role = "cover" if index == 1 else ("decision" if index == total else "argument")
+            is_boundary = slide.get("boundary") is True
+            role = "appendix" if is_boundary else deck_plan._normalize_role(
+                str(slide.get("role") or ""), default_role
+            )
+            meas = {
+                key: slide[key]
+                for key in _SLIDE_MEASUREMENT_KEYS
+                if slide.get(key) not in (None, "", [], {})
             }
-            for key in ("section", "theme", "claim", "notes", "min_font_px",
-                        "title_font_px", "items", "claim_items", "covers", "geometry",
-                        "visual", "label", "metrics", "blocks"):
-                if slide.get(key) not in (None, "", [], {}):
-                    page[key] = slide[key]
-            if slide.get("boundary") is True:
-                page["boundary"] = True
-                page["role"] = "appendix"
-            pages.append(page)
+            if index in measured:
+                meas.update(measured[index])
+            pages.append(deck_plan.DeckPage(
+                index=index,
+                label=str(slide.get("label") or ""),
+                role=role,
+                title=clean_text(slide.get("title") or "", 120),
+                claim=str(slide.get("claim") or ""),
+                section=str(slide.get("section") or ""),
+                notes=str(slide.get("notes") or ""),
+                theme=str(slide.get("theme") or ""),
+                track=str(slide.get("track") or ""),
+                boundary=is_boundary,
+                covers=list(slide.get("covers") or []),
+                metrics=list(slide.get("metrics") or []),
+                kind="custom_html",
+                component=str(slide.get("mode") or "Custom"),
+                html=str(slide.get("html") or ""),
+                css=str(slide.get("css") or ""),
+                items=slide.get("items"),
+                claim_items=slide.get("claim_items"),
+                has_visual=slide.get("has_visual"),
+                measurements=meas or None,
+            ))
     else:
         brief_slides = [slide for slide in brief.get("slides") or [] if isinstance(slide, dict)]
+        total = len(brief_slides)
         for index, slide in enumerate(brief_slides, start=1):
             data = slide.get("data") or {}
             eyebrow = str(data.get("eyebrow") or "")
             component = str(slide.get("component") or "")
-            page = {
-                "index": index,
-                "label": str(index),
-                "title": _brief_slide_title(slide),
-                "component": component,
-                "role": _brief_role(index, len(brief_slides), component, eyebrow),
-                "text_chars": _brief_text_chars(slide),
-                "text": _brief_visible_text(slide)[:400],
-                "notes": str(slide.get("notes") or ""),
-            }
-            claim = clean_text(data.get("lede") or data.get("statement") or "", 200)
-            if claim:
-                page["claim"] = claim
-            if eyebrow:
-                page["section"] = eyebrow
+            title = _brief_slide_title(slide)
+            is_boundary = "证据边界" in eyebrow or "证据边界" in title
+            role = "appendix" if is_boundary else _brief_role(index, total, component, eyebrow)
             fact_rows = [row for row in data.get("facts") or [] if isinstance(row, dict)]
-            covers = [str(row.get("id")) for row in fact_rows
-                      if str(row.get("id") or "") not in ("", "—")]
-            if covers:
-                page["covers"] = list(dict.fromkeys(covers))[:12]
-            metrics = _metrics_from_rows(fact_rows)
-            if metrics:
-                page["metrics"] = metrics
-            if "证据边界" in eyebrow or "证据边界" in page["title"]:
-                page["boundary"] = True
-                page["role"] = "appendix"
-            pages.append(page)
-    if slides is not None:
-        _apply_measurements(pages, contract.get("measurements"))
-    doc: Dict[str, Any] = {
-        "schema": REVIEW_SCHEMA,
-        "mode": "creative" if slides is not None else "brief",
-        "deck_id": clean_text(brief.get("id") or "", 120),
-        "title": clean_text(brief.get("title") or "", 160),
-        "canvas": contract.get("canvas") or {"width": 1600, "height": 900},
-        "pages": pages,
-    }
-    for key in ("type_scale", "anchors", "spine", "narrative"):
-        if contract.get(key):
-            doc[key] = contract[key]
-    if response is None and not doc.get("spine"):
+            covers = list(dict.fromkeys(
+                str(row.get("id")) for row in fact_rows if str(row.get("id") or "") not in ("", "—")
+            ))[:12]
+            boxes = (
+                deck_plan.compile_component_boxes(component, data, index=index, total=total, canvas=canvas)
+                if compile_boxes else []
+            )
+            pages.append(deck_plan.DeckPage(
+                index=index,
+                label=str(index),
+                role=role,
+                title=title,
+                claim=clean_text(data.get("lede") or data.get("statement") or "", 200),
+                section=eyebrow,
+                notes=str(slide.get("notes") or ""),
+                theme=str(slide.get("theme") or ""),
+                track=str(slide.get("track") or ""),
+                boundary=is_boundary,
+                covers=covers,
+                metrics=_metrics_from_rows(fact_rows),
+                kind="component",
+                boxes=boxes,
+                component=component,
+                data=dict(data),
+            ))
+    spine = list(contract.get("spine") or [])
+    if response is None and not spine:
         spine = _brief_spine(brief, pages)
-        if spine:
-            doc["spine"] = spine
-    return doc
+    return deck_plan.DeckPlan(
+        schema=deck_plan.SCHEMA,
+        deck_id=clean_text(brief.get("id") or "", 120),
+        title=clean_text(brief.get("title") or "", 160),
+        subtitle=clean_text(brief.get("subtitle") or "", 200),
+        mode="creative" if slides is not None else "brief",
+        tier=str((brief.get("creative") or {}).get("design_tier") or DRAFT_TIER),
+        theme=str(brief.get("theme") or "executive-editorial"),
+        canvas=canvas,
+        pages=pages,
+        spine=spine,
+        anchors=list(contract.get("anchors") or []),
+        type_scale=dict(contract.get("type_scale") or {}),
+        narrative=contract.get("narrative") if isinstance(contract.get("narrative"), dict) else None,
+    )
+
+
+def build_review_document(brief: Dict[str, Any], response: Optional[Dict[str, Any]] = None,
+                          slides: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
+    """Turn a deck brief or a host creative submission into ``ovo.deck-review/1``."""
+    deck_plan = _require_deck_plan()
+    return deck_plan.to_review_document(plan_from_brief(brief, response=response, slides=slides))
 
 
 def _apply_measurements(pages: List[Dict[str, Any]], measurements: Any) -> None:
-    """Merge browser measurements (``window.__deckLayout``) into review pages.
-
-    The shell can measure what static HTML cannot: actual content box, weighted
-    body font size and overflow. Missing measurements stay missing — the
-    reviewer then reports UNCHECKED instead of a PASS it did not earn.
-    """
-    if not isinstance(measurements, list):
-        return
-    rows = {int(row["index"]): row for row in measurements
-            if isinstance(row, dict) and str(row.get("index") or "").isdigit()}
-    for page in pages:
-        row = rows.get(int(page["index"]))
-        if not row:
-            continue
-        try:
-            top, bottom = float(row["top"]), float(row["bottom"])
-            left, right = float(row["left"]), float(row["right"])
-        except (KeyError, TypeError, ValueError):
-            top = bottom = left = right = None
-        if None not in (top, bottom, left, right):
-            if right > left and bottom > top:
-                page["geometry"] = {"x": round(left, 4), "y": round(top, 4),
-                                    "w": round(right - left, 4), "h": round(bottom - top, 4)}
-        font = row.get("body_font_px")
-        if isinstance(font, (int, float)) and font > 0:
-            page["body_font_px"] = int(round(float(font)))
-        theme = str(row.get("theme") or "").lower()
-        if theme in ("light", "dark"):
-            page["theme"] = theme
-        items = row.get("items")
-        if isinstance(items, int) and not isinstance(items, bool) and items > 0:
-            page["items"] = items
-        if row.get("overflow") is True:
-            page["overflow"] = True
-        label = row.get("label")
-        if isinstance(label, str) and label.strip():
-            page["label"] = label.strip()[:12]
-        blocks = row.get("blocks")
-        if isinstance(blocks, list):
-            page["blocks"] = [block for block in blocks
-                              if isinstance(block, dict) and isinstance(block.get("rect"), dict)][:60]
-        for key in ("footer_top", "card_gap", "empty_blocks", "broken_media"):
-            if row.get(key) is not None:
-                page[key] = row[key]
-        regions = row.get("regions")
-        if isinstance(regions, dict):
-            page["regions"] = {name: value for name, value in regions.items()
-                               if isinstance(value, dict)}
+    """Merge browser measurements (``window.__deckLayout``) into review pages."""
+    _require_deck_plan().apply_measurements_to_pages(pages, measurements)
 

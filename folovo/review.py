@@ -8,7 +8,7 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from . import approval, knowledge, projects, store
+from . import approval, editorial_policy, knowledge, projects, store
 from .dedup import cluster_items
 from . import telemetry as _telemetry
 from .normalize import clean_text, iso, now_utc
@@ -306,6 +306,12 @@ def _review_variant(
                            "message": "组织表：%s（L%s）" % (item.get("detail"), item.get("line"))})
     if table_result.get("findings") and verdict == "PASS":
         verdict = "PASS_WITH_GAP"
+    editorial_result = editorial_policy.audit_draft(project, markdown, skeleton=skeleton)
+    if editorial_result["fail"]:
+        verdict = "FAIL"
+    elif editorial_result["warn"] and verdict == "PASS":
+        verdict = "PASS_WITH_GAP"
+    issues.extend(editorial_result["issues"])
     if checks["missing"]:
         issues.append({"level": "fail", "message": f"悬空引用：{', '.join(checks['missing'])}"})
     if checks["number_issues"]:
@@ -333,6 +339,10 @@ def _review_variant(
             "year_issues": len(checks["year_issues"]),
             "risk_flags": checks["risk_flags"],
             "platform_fit": fit_result,
+            "editorial": {
+                "verdict": editorial_result.get("verdict"),
+                "counts": editorial_result.get("counts") or {},
+            },
         },
         "issues": issues,
         "unsupported_examples": checks["unsupported"][:5],
@@ -455,8 +465,11 @@ def _review_canonical(
                 }
             )
 
+    editorial_result = editorial_policy.audit_draft(project, markdown, skeleton=skeleton)
+    issues.extend(editorial_result["issues"])
     fail = (bool(checks["missing"]) or (source_diversity < 2 and not polish)
-            or (polish and bool(checks["number_issues"])) or not platform_ok)
+            or (polish and bool(checks["number_issues"])) or not platform_ok
+            or editorial_result["fail"])
     warn = bool(
         (checks["unsupported"] and not polish)
         or checks["number_issues"]
@@ -464,6 +477,7 @@ def _review_canonical(
         or official_mismatches
         or checks["risk_flags"]
         or bool(table_result.get("findings"))
+        or editorial_result["warn"]
     )
     verdict = "FAIL" if fail else ("PASS_WITH_GAP" if warn else "PASS")
     review = {
@@ -492,6 +506,11 @@ def _review_canonical(
                 "tables_reviewed": table_result.get("tables_reviewed", 0),
                 "warnings": len(table_result.get("findings") or []),
                 **({"error": table_result["error"]} if table_result.get("error") else {}),
+            },
+            "editorial": {
+                "verdict": editorial_result.get("verdict"),
+                "profile": editorial_result.get("profile") or {},
+                "counts": editorial_result.get("counts") or {},
             },
         },
         "issues": issues,

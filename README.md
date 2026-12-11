@@ -49,7 +49,7 @@ For an actual comparison, use `python3 -m ovo_eval` (the blind-review engine now
 
 Install `python3 -m pip install '.[editions]'` in the checkout. Run `folovo export-draft PROJECT D1 --format editions --targets wechat blog deck pptx` or use `folovo_export` with `format="editions"` and the same targets as an array. All four are selected by default. Each run creates a new local directory. An existing destination or an unapproved target stops the export.
 
-WeChat gets an inline-styled HTML fragment and the blog gets a responsive page, each from its approved platform text. HTML slides and editable PowerPoint text boxes use the same page plan from the approved primary draft or the version selected with `--platform`. HTML slides require the My Voice Document Renderer (`FOLOVO_MYVOICE_HOME`). Slides show tables as text rows and images as descriptions or links. The manifest `editions.json` records block IDs, evidence, object placement and file hashes. Check each output visually and preview the fragment in the WeChat editor before publication.
+WeChat gets an inline-styled HTML fragment and the blog gets a responsive page, each from its approved platform text. HTML slides and editable PowerPoint text boxes use the same page plan from the approved primary draft or the version selected with `--platform`. The shared HTML renderer can load My Taste design tokens from `FOLOVO_MYTASTE_HOME`. Slides show tables as text rows and images as descriptions or links. The manifest `editions.json` records block IDs, evidence, object placement and file hashes. Check each output visually and preview the fragment in the WeChat editor before publication.
 
 ## How the gates work
 
@@ -127,14 +127,14 @@ python3 -m folovo.cli review humanoid D1
 python3 -m folovo.cli approve humanoid D1
 python3 -m folovo.cli export-draft humanoid D1 --platform wechat --format both
 
-# Optional: a static deck from the approved draft (requires My Voice)
+# Optional: a static deck from the approved draft (requires My Taste)
 python3 -m folovo.cli deck humanoid D1 --theme executive-editorial
 ```
 
 From PyPI:
 
 ```bash
-pipx install folovo==0.20.3
+pipx install folovo==0.21.0
 folovo --version
 ```
 
@@ -155,7 +155,7 @@ python3 -m pip install -e ".[creative]"            # Professional + HTML renderi
 folovo profile --require professional              # exits non-zero if a piece is missing
 ```
 
-`professional` adds `ovo-lab`, which owns the deterministic deck, language and evidence-boundary reviewers. `creative` still needs a local My Voice renderer; set `FOLOVO_MYVOICE_HOME` or install My Voice. The profile command reports what is present, not that a deck passed review.
+`professional` adds `ovo-lab`, which owns the deterministic deck, language and evidence-boundary reviewers. `creative` uses the shared HTML renderer and local My Taste design assets. Set `FOLOVO_MYTASTE_HOME` or install My Taste. The profile command reports what is present, not that a deck passed review.
 
 Optional extras add full-text extraction, fuzzy dedupe and Chinese tokenization. Without them, the core flow still runs.
 
@@ -183,7 +183,7 @@ The same run exposed real defects — a missing evidence gate, sentence-length s
 Folovo is an **early preview** and OVO Lab’s professional information and content operations direction, still in local incubation.
 
 - v0.8.0 renames the product from Topicovo to Folovo. The internal real-task runs and the multi-source research-to-publish handoff were verified on v0.6–v0.7; the rename does not change behavior.
-- v0.9.0 adds an optional deck output: an approved draft becomes a five-page deck brief plus a static HTML deck rendered by My Voice. It keeps evidence IDs and gaps, labels the output as a structural draft, and does not produce PPTX or a report yet. If My Voice is not installed, Folovo writes the brief and reports the missing renderer instead of faking a deck.
+- v0.9.0 adds an optional deck output: an approved draft becomes a five-page deck brief plus a static HTML deck rendered by My Taste. It keeps evidence IDs and gaps, labels the output as a structural draft, and does not produce PPTX or a report yet. If My Taste is not installed, Folovo writes the brief and reports the missing renderer instead of faking a deck.
 - v0.11.1 lets direct polish generate from the original text without an O1 outline and keeps section bodies in the newsletter fallback. Full article evidence and outline gates remain.
 - v0.11.0 adds direct host delegation for sufficient existing material, CLI/MCP context and semantic submission, selective downstream invalidation, compiled shared policies, real shared parsing/acquisition, and free-form Creative Direction HTML. Polish checks numbers against the original without imposing research or article-length gates. Synthetic cross-host and visual fixtures pass; customer acceptance remains unclaimed.
 - v0.10.0 adds intent routing (polish / opinion / hot-take / deep article / report / BP), task-scoped host context and host submissions, open host actions alongside `next_tool`, and a shared knowledge bridge with capability-usage records. Deck export prefers an approved platform variant and records renderer identity; Xiaohongshu uses the profile max of 900 characters instead of a hardcoded 700.

@@ -82,18 +82,31 @@ def export_editions(project_id: str, draft_id: str = "D1", platform: str = "",
     with tempfile.TemporaryDirectory(dir=dest.parent, prefix=".editions-") as tmp:
         stage = Path(tmp) / "package"
         stage.mkdir()
+        from . import design as design_mod, knowledge
+        project_theme = design_mod.plan_for_project(project).get("theme") or "cloud-teal"
+        compat_mod = knowledge._load("frontend_compat")
+        frontend_compat: Dict[str, Any] = {}
         for target in ("wechat", "blog"):
             if target in bindings:
                 document = documents[bindings[target]]
-                text = (wechat_renderer.render_wechat(document) if target == "wechat"
-                        else blog_renderer.render_blog(document))
+                text = (wechat_renderer.render_wechat(document, theme=project_theme) if target == "wechat"
+                        else blog_renderer.render_blog(document, theme=project_theme))
                 (stage / f"{target}.html").write_text(text, encoding="utf-8")
+                if compat_mod is not None:
+                    frontend_compat[target] = (
+                        compat_mod.audit_wechat_html(text, base_dir=stage) if target == "wechat"
+                        else compat_mod.audit_article_html(text, base_dir=stage)
+                    )
         presentation: Dict[str, Any] = {}
         if "deck" in bindings or "pptx" in bindings:
             from .renderers.slides import render_slides
 
             key = bindings.get("deck") or bindings["pptx"]
-            presentation = render_slides(stage, dest, documents[key], targets)
+            presentation = render_slides(stage, dest, documents[key], targets, theme=project_theme)
+            if compat_mod is not None and (stage / "deck.html").is_file():
+                frontend_compat["deck"] = compat_mod.audit_deck_html(
+                    (stage / "deck.html").read_text(encoding="utf-8"), base_dir=stage
+                )
         for target, key in bindings.items():
             channel = target if target in ("wechat", "blog") else platform
             _, current, _ = review.approved_source(project_id, draft_id, channel)
@@ -107,9 +120,11 @@ def export_editions(project_id: str, draft_id: str = "D1", platform: str = "",
         manifest = {
             "schema": SCHEMA,
             "project": project_id,
+            "theme": project_theme,
             "targets": bindings,
             "documents": {key: document.manifest() for key, document in documents.items()},
             "presentation": presentation,
+            "frontend_compat": frontend_compat,
             "sha256": files,
             "status": "pending_visual_qa",
         }

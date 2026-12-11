@@ -160,7 +160,7 @@ class KnowledgeBridgeTest(unittest.TestCase):
 
     def test_manifest_writing_engine_reaches_prompt_and_draft_identity(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            home = Path(tmp) / "my-voice"
+            home = Path(tmp) / "my-taste"
             home.mkdir()
             entry = home / "declared" / "writing.txt"
             entry.parent.mkdir()
@@ -178,7 +178,7 @@ class KnowledgeBridgeTest(unittest.TestCase):
             module.load_module_record.return_value = record
             with mock.patch.dict(os.environ, {
                 "FOLOVO_HOME": str(Path(tmp) / "folovo"),
-                "FOLOVO_MYVOICE_HOME": str(home),
+                "FOLOVO_MYTASTE_HOME": str(home),
             }), mock.patch.object(knowledge, "shared_voice_modules", return_value=module):
                 project = projects.create_project("写一份有来源的草稿", title="Writing identity")
                 pack = generate.prompt_pack(project["id"], "draft")
@@ -200,12 +200,12 @@ class KnowledgeBridgeTest(unittest.TestCase):
 
     def test_host_draft_and_variant_without_issued_prompt_stay_unattributed(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            home = Path(tmp) / "my-voice"
+            home = Path(tmp) / "my-taste"
             module = mock.Mock()
             module.load_module_record.return_value = _writing_record(home)
             with mock.patch.dict(os.environ, {
                 "FOLOVO_HOME": str(Path(tmp) / "folovo"),
-                "FOLOVO_MYVOICE_HOME": str(home),
+                "FOLOVO_MYTASTE_HOME": str(home),
             }), mock.patch.object(knowledge, "shared_voice_modules", return_value=module):
                 project = projects.create_project("直接提交，没有 prompt", title="No prompt")
                 draft = generate.apply_response(project["id"], "draft", {"markdown": "# 直接草稿"})
@@ -218,14 +218,14 @@ class KnowledgeBridgeTest(unittest.TestCase):
 
     def test_host_draft_binds_prompt_a_when_module_changes_to_b(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            home = Path(tmp) / "my-voice"
+            home = Path(tmp) / "my-taste"
             record_a = _writing_record(home, "A")
             record_b = _writing_record(home, "B")
             module = mock.Mock()
             module.load_module_record.return_value = record_a
             with mock.patch.dict(os.environ, {
                 "FOLOVO_HOME": str(Path(tmp) / "folovo"),
-                "FOLOVO_MYVOICE_HOME": str(home),
+                "FOLOVO_MYTASTE_HOME": str(home),
             }), mock.patch.object(knowledge, "shared_voice_modules", return_value=module):
                 project = projects.create_project("绑定签发时的模块", title="Prompt A")
                 pack = generate.prompt_pack(project["id"], "draft")
@@ -247,14 +247,14 @@ class KnowledgeBridgeTest(unittest.TestCase):
 
     def test_host_variant_binds_prompt_a_when_module_changes_to_b(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            home = Path(tmp) / "my-voice"
+            home = Path(tmp) / "my-taste"
             record_a = _writing_record(home, "A")
             record_b = _writing_record(home, "B")
             module = mock.Mock()
             module.load_module_record.return_value = record_a
             with mock.patch.dict(os.environ, {
                 "FOLOVO_HOME": str(Path(tmp) / "folovo"),
-                "FOLOVO_MYVOICE_HOME": str(home),
+                "FOLOVO_MYTASTE_HOME": str(home),
             }), mock.patch.object(knowledge, "shared_voice_modules", return_value=module):
                 project = projects.create_project("变体也绑定签发模块", title="Variant prompt A")
                 generate.apply_response(project["id"], "draft", {"markdown": "# canonical"})
