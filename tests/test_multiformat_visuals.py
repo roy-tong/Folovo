@@ -24,12 +24,22 @@ class MultiFormatVisualsAndCompatTests(unittest.TestCase):
         self.assertIsNotNone(compat)
 
         with tempfile.TemporaryDirectory() as tmp:
-            img_path = Path(tmp) / "product_frame.png"
+            # Chinese filename: markdown-it percent-encodes it; the renderer must decode
+            # before touching the filesystem or the pasted article shows a broken image.
+            img_path = Path(tmp) / "产品实拍原帧.png"
             img_path.write_bytes(_TINY_PNG)
             md = (
                 "# 双目实拍方案发布\n\n"
                 "## 核心性能实测\n\n"
+                "> 没有经过验收的「完成」，只能算一条待验证的声明。\n\n"
                 "参考 [官方文档](https://docs.example.com/spec) 与实拍数据，连续拍摄零丢帧 [E01]。\n\n"
+                "- 60fps 零丢帧\n"
+                "- 暗光噪点下降\n\n"
+                "1. 结案报告\n"
+                "2. 平台回执\n\n"
+                "```bash\n"
+                "folovo export-draft <project> D1 --format editions --targets wechat\n"
+                "```\n\n"
                 f"![双目片场实拍原帧（来源：内部实测）]({img_path})\n\n"
                 "| 指标 | 实测值 | 说明 |\n"
                 "| --- | --- | --- |\n"
@@ -52,6 +62,17 @@ class MultiFormatVisualsAndCompatTests(unittest.TestCase):
             self.assertIn("overflow-x:auto", wechat_html)
             self.assertIn("<figcaption", wechat_html)
             self.assertIn("data:image/png;base64,", wechat_html)
+            # WeChat resets native list markers; explicit inline list-style-type survives.
+            self.assertIn("list-style-type:disc", wechat_html)
+            self.assertIn("list-style-type:decimal", wechat_html)
+            # WeChat paints its own grey quote bar; the renderer must not add a second one.
+            self.assertNotIn("<blockquote", wechat_html)
+            # Editor width checker exemptions for scrollable tables and code blocks.
+            self.assertIn('data-ignore-width', wechat_html)
+            self.assertIn("word-break:keep-all", wechat_html)
+            # Code keeps left alignment and zero spacing under WeChat's justify typography.
+            self.assertIn("background:none;padding:0", wechat_html)
+            self.assertIn("text-align:left;letter-spacing:0;word-spacing:0", wechat_html)
             wechat_audit = compat.audit_wechat_html(wechat_html)
             self.assertTrue(wechat_audit["ok"], wechat_audit["findings"])
             self.assertEqual("PASS", wechat_audit["verdict"], wechat_audit["findings"])

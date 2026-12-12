@@ -46,6 +46,7 @@ SEMANTIC_ROLES = {
     "code_block": "code",
     "fence": "code",
     "img": "figure",
+    "svg": "figure",
     "html_block": "html",
     "html_inline": "html",
 }
@@ -212,7 +213,25 @@ def _blocks_from_groups(parser: Any, env: Dict[str, Any], groups: List[list],
     media_groups: List[Tuple[str, List[Dict[str, str]]]] = []
     seen: Dict[str, int] = {}
     for group in groups:
-        kind = group[0].tag
+        first = group[0]
+        kind = first.tag
+        info = str(getattr(first, "info", "") or "").strip().lower()
+        if first.type == "fence" and info in ("svg", "mermaid"):
+            source = str(getattr(first, "content", "") or "")
+            if info == "svg":
+                from .svg import sanitize_svg
+                markup = sanitize_svg(source)
+                text = "[SVG 互动图]"
+            else:
+                from .mermaid import render_mermaid
+                from .svg import sanitize_svg
+                markup = sanitize_svg(render_mermaid(source))
+                text = "[Mermaid 图]"
+            fingerprint = bytes_digest(markup.encode("utf-8"))[:16]
+            seen[fingerprint] = seen.get(fingerprint, 0) + 1
+            key = f"b-{fingerprint}-{seen[fingerprint]}"
+            blocks.append(Block(key, "svg", text, markup, [], []))
+            continue
         links: List[str] = []
         for item in group:
             for child in item.children or []:
@@ -300,16 +319,17 @@ def _fallback_groups(markdown: str) -> List[Tuple[str, str]]:
         if not line.strip():
             index += 1
             continue
-        fence = re.match(r"^(```+|~~~+)\s*\w*", line)
+        fence = re.match(r"^(```+|~~~+)\s*([A-Za-z0-9_-]*)", line)
         if fence:
             marker = fence.group(1)[0] * 3
+            info = (fence.group(2) or "").lower()
             body: List[str] = []
             index += 1
             while index < len(lines) and not lines[index].startswith(marker):
                 body.append(lines[index])
                 index += 1
             index += 1
-            groups.append(("code_block", "\n".join(body)))
+            groups.append(("fence", info, "\n".join(body)))
             continue
         heading = re.match(r"^(#{1,6})\s+(.*)$", line)
         if heading:
@@ -369,11 +389,29 @@ def _fallback_blocks(markdown: str, evidence: Dict[str, Any]) -> Tuple[
     tables: List[Tuple[str, List[List[str]]]] = []
     media: List[Tuple[str, List[Dict[str, str]]]] = []
     seen: Dict[str, int] = {}
-    for kind, content in _fallback_groups(markdown):
+    for item in _fallback_groups(markdown):
+        kind = item[0]
+        info = item[1] if kind == "fence" else ""
+        content = item[-1]
+        if kind == "fence" and info in ("svg", "mermaid"):
+            if info == "svg":
+                from .svg import sanitize_svg
+                markup = sanitize_svg(content)
+                text = "[SVG 互动图]"
+            else:
+                from .mermaid import render_mermaid
+                from .svg import sanitize_svg
+                markup = sanitize_svg(render_mermaid(content))
+                text = "[Mermaid 图]"
+            fingerprint = bytes_digest(markup.encode("utf-8"))[:16]
+            seen[fingerprint] = seen.get(fingerprint, 0) + 1
+            key = f"b-{fingerprint}-{seen[fingerprint]}"
+            blocks.append(Block(key, "svg", text, markup, [], []))
+            continue
         if kind == "hr":
             text = ""
             markup = "<hr>"
-        elif kind == "code_block":
+        elif kind in ("code_block", "fence"):
             text = content
             markup = "<pre><code>%s</code></pre>" % escape(content)
         elif kind in ("ul", "ol"):

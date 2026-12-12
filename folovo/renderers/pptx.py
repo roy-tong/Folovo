@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from pathlib import Path
 from typing import Dict, List, Optional
+from urllib.parse import unquote
 
 from .slides import DEFAULT_PPTX_FONT, Box
 
@@ -31,7 +32,11 @@ def render_powerpoint(path: Path, pages: List[List[Box]], colors: Dict[str, str]
         slide.notes_slide.notes_text_frame.text = note
         local_img = None
         for item in media or []:
-            candidate = Path(str(item.get("src") or "")).expanduser()
+            # markdown-it percent-encodes non-ASCII paths; decode before touching the filesystem.
+            src = unquote(str(item.get("src") or ""))
+            if src.lower().startswith("file://"):
+                src = src[7:]
+            candidate = Path(src).expanduser()
             if candidate.is_file() and candidate.suffix.lower() in (".png", ".jpg", ".jpeg", ".gif"):
                 local_img = candidate
                 break

@@ -1,7 +1,6 @@
 """Deck rendering: HTML shells, My Taste execution and atomic publication."""
 from __future__ import annotations
 
-import fcntl
 import hashlib
 import json
 import re
@@ -18,6 +17,7 @@ from . import creative as creative_mod
 from . import design as design_mod
 from . import factcheck, knowledge, platforms, projects
 from .deck_audit import enforce_deck_review, run_deck_review
+from .file_lock import FileLock
 from .normalize import iso, now_utc
 from .projects import load_project, project_dir
 from .slide_plan import (
@@ -513,13 +513,8 @@ def _executable_change_error(renderer: Dict[str, Any],
 
 @contextmanager
 def _render_publication_lock(package: Path):
-    lock_path = package / ".render-publish.lock"
-    with lock_path.open("a+b") as lock:
-        fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
-        try:
-            yield
-        finally:
-            fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
+    with FileLock(package / ".render-publish.lock"):
+        yield
 
 
 def _publish_render_output(staging: Path, html_path: Path, render_manifest: Path,

@@ -1,5 +1,69 @@
 # Changelog
 
+## 1.0.0 — 2026-12-12
+
+### Added
+
+- Built-in DeckPlan/HTML/PPTX production, split My Voice / My Taste manifests, conservative HTML sanitization with CSP, and cross-platform publication locking.
+- Shared `ovo_content.voice_modules` now reads independent `voice-manifest.json` / `taste-manifest.json` packs while keeping the combined manifest compatible.
+
+### Changed
+
+- Requires `ovo-lab>=1.0.0`; release workflow pins the shared layer to 1.0.0.
+
+### Verification
+
+- 290 tests pass (12 skipped); Windows smoke job added; local card/PPTX/HTML checks pass.
+- Boundary: early-preview content service; no L2/L3 or publication acceptance claim.
+
+## 0.23.0 — 2026-12-12
+
+### Added
+
+- `folovo/wechat_compat.py`: one reusable home for the WeChat editor compatibility layer (list markers, quote→section, table/pre width exemptions, code resets, local image decoding, SVG wrapper, multi-image grid) plus `WECHAT_COMPAT_PROFILE`.
+- Shared `ovo_content.frontend_compat.audit_wechat_html` now reports `wechat_list_marker_missing`, `wechat_table_ignore_width_missing`, `wechat_code_ignore_width_missing`, `wechat_blockquote_double_bar` and `wechat_smil_paused` in addition to the existing editor checks.
+- `folovo media gif` CLI and `folovo/media.py`: build the looping click→reveal GIF fallback for clients that do not execute SMIL. Optional `gif = ["Pillow>=10"]` extra; a clean core install fails with an install hint.
+
+### Changed
+
+- `folovo/renderers/wechat.py` is now a thin theme-aware projection over `wechat_compat`; private aliases remain for callers that patched the renderer internals.
+
+### Verification
+
+- `tests/test_wechat_svg_mermaid_grid.py` (8), `tests/test_media_gif.py` (2, skipped without Pillow), and shared `tests/test_visual_and_compat.py` (6) pass.
+- Full offline suite and the shared ovo-lab suite pass; real-editor paste/QR checks remain manual.
+
+## 0.22.0 — 2026-12-11
+
+### Added
+
+- ` ```svg ` fenced blocks: inline SVG (including SMIL `animate` / `animateTransform`) is sanitized, keeps `viewBox` / `preserveAspectRatio`, and is wrapped with `data-ignore-width` plus a `max-width:100%` reading column for WeChat.
+- ` ```mermaid ` fenced blocks: rendered through the external `FOLOVO_MERMAID_RENDERER` command contract (stdin source → stdout SVG). A missing or failing renderer is an explicit `ValueError`; the product never fakes a diagram.
+- Consecutive standalone images become a 2–3 column WeChat grid (`data-ignore-width`, fixed table layout); single images stay a `<figure>`.
+
+### Verification
+
+- `tests/test_wechat_svg_mermaid_grid.py` covers SVG sanitization/motion, Mermaid success/missing/failure, and 2 / 4 image grids under both the core fallback parser and the `.venv` editions install.
+- Local simulation: `svg-grid-test.md` (SVG interaction + Mermaid + 4 images) reaches 0 error / 0 warning; the full offline suite passes.
+- 2026-12-11 real-editor paste (draft `SVG 互动与多图网格实机验收`): SVG motion, Mermaid SVG and the 2-image grid render; the table-level `data-ignore-width` removed the structure-check overflow warning. Reader preview QR is open; publishing was not executed.
+- 2026-12-12 reader test: SMIL click/autoplay is not executed in the tested WeChat client, so inline tap-to-reveal SVG stays static. The documented fallback is GIF/WebP for motion (lab `click-interaction.gif`) or an H5/mini-program link for true interaction; `svg` blocks remain for static diagrams.
+
+## 0.21.1 — 2026-12-11
+
+### Fixed
+
+- 公众号渲染器会先 URL 解码本地图片路径，中文文件名也能内联为 data URI；blog / slides / PPTX 同步修复。
+- 列表显式写入 `list-style-type` 与 `padding-left`，粘贴到公众号后项目符号不再被编辑器重置。
+- 表格与代码块写入 `data-ignore-width`，表头和单元格使用 `word-break: keep-all`，窄屏改为横向滚动而不是逐字换行。
+- `<blockquote>` 转为 `<section>`，避免微信自带灰色竖条与主题竖条重叠；代码块重置 justify / letter-spacing，保持左对齐。
+- `tests/test_multiformat_visuals.py` 覆盖中文图片路径、列表符号、宽度豁免与代码块样式。
+
+### Verification
+
+- `python3 -m unittest discover -s tests`：280 passed（core 安装 12 skipped；`.venv` editions 6 skipped）。
+- 本地公众号模拟：故事稿、48.7K 字研究报告（9 表 + 1 图）与混合稿（引用 / 列表 / 代码 / 表格 / 图片）均 0 error / 0 warning。
+- 2026-12-11 已在真实 mp.weixin.qq.com 编辑器粘贴验收（草稿 `公众号前端验收测试`）：标题、列表、引用、表格、代码、图片上传、脚注和来源框正常；扫码阅读页预览未完成。
+
 ## 0.21.0 — 2026-12-11
 
 ### Added

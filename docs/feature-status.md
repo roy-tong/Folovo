@@ -1,10 +1,33 @@
 # Feature status
 
-Last updated: 2026-12-09 · Version: 0.18.0
+Last updated: 2026-12-12 · Version: 0.23.0
 
 States: **Available** means exercised end to end and covered by tests. **Preview** means it works but has less mileage or a known gap. **Not yet** means it is designed but not shipped.
 
 Folovo remains in **early preview**. L2/L3 acceptance has not passed and it is not a delegated service. The scenario declarations below are discovery and verification references, not adoption claims.
+
+## WeChat compatibility layer and GIF fallback (0.23.0, 2026-12-12)
+
+- `folovo/wechat_compat.py` is the single home for the editor transforms (list markers, quote→section, table/pre width exemptions, code resets, local image decoding, SVG wrapper, multi-image grid) and exposes `WECHAT_COMPAT_PROFILE`; `renderers/wechat.py` is a thin theme-aware projection.
+- Shared `ovo_content.frontend_compat.audit_wechat_html` now reports `wechat_list_marker_missing`, `wechat_table_ignore_width_missing`, `wechat_code_ignore_width_missing`, `wechat_blockquote_double_bar` and `wechat_smil_paused`, so the same constraints the renderer fixes are auditable.
+- `folovo media gif` builds the looping click→reveal GIF fallback (`folovo/media.py`, optional `folovo[gif]` with Pillow) for clients that do not execute SMIL.
+- **Verification:** `tests/test_wechat_svg_mermaid_grid.py` (8), `tests/test_media_gif.py` (2, skipped without Pillow) and shared `tests/test_visual_and_compat.py` (6) pass; full offline and ovo-lab suites pass. Real-editor paste/QR checks remain manual.
+
+## SVG interaction, Mermaid and multi-image grid (0.22.0, 2026-12-11)
+
+- ` ```svg ` fenced blocks keep inline SVG and SMIL motion (`animate`, `animateTransform`), strip scripts / event handlers / `javascript:` URLs, and are wrapped in a `data-ignore-width` scroll section with `max-width:100%`.
+- ` ```mermaid ` fenced blocks render through `FOLOVO_MERMAID_RENDERER` (stdin source → stdout SVG). A missing or failing renderer is an explicit error; the product never invents a diagram.
+- Consecutive standalone images render as a 2–3 column WeChat grid with `data-ignore-width`; a single image stays a `<figure>`.
+- **Verification:** `tests/test_wechat_svg_mermaid_grid.py` covers SVG sanitization/motion, Mermaid success/missing/failure, 2 / 4 image grids and `begin="click"` preservation under both the core fallback parser and the `.venv` editions install. Local simulation `svg-grid-test.md` reaches 0 error / 0 warning. Pasted into the real mp.weixin.qq.com editor on 2026-12-11 (draft `SVG 互动与多图网格实机验收`): SVG motion, Mermaid SVG and the 2-image grid render; the table-level `data-ignore-width` fixed the structure-check overflow warning.
+- **Reader limitation (2026-12-12):** the tested WeChat reader does not execute SMIL click/autoplay, so a tap-to-reveal inline SVG stays static. Keep `svg` blocks for static diagrams; use GIF/WebP for motion, or link to an H5/mini-program for true interaction. The lab includes a GIF fallback (`click-interaction.gif`, draft `点击互动动图验收`).
+
+## WeChat frontend compatibility (0.21.1, 2026-12-11)
+
+- The WeChat renderer now keeps native list markers (`list-style-type: disc/decimal` + `padding-left`), converts `<blockquote>` to `<section>` to avoid WeChat's own grey quote bar, and exempts tables/pre from the editor width checker with `data-ignore-width`.
+- Table cells use `word-break: keep-all`, so long four-column tables scroll horizontally on a 375px screen instead of wrapping character by character.
+- Code blocks reset `text-align` / `letter-spacing` / `word-spacing` and remove the inline-code background inside `<pre>`, so WeChat's justify typography cannot break code.
+- Local image paths are URL-decoded before inline embedding; Chinese filenames now become data URIs in WeChat, blog, slides and editable PPTX (previously the percent-encoded path was treated as missing).
+- **Verification:** `tests/test_multiformat_visuals.py` covers Chinese image paths, list markers, width exemptions and code styles; the full offline suite passes (280 tests; core install 12 skipped, `.venv` 6 skipped). A local editor simulation over a 48.7K-character research report (9 tables, 1 image) and a mixed fixture (quote / lists / code / table / image) reaches 0 error / 0 warning. Pasted into the real mp.weixin.qq.com editor on 2026-12-11 (article draft `公众号前端验收测试`): title, lists, quote, table, code, image upload (the data URI was auto-uploaded to WeChat), footnotes and the source box all render correctly; reader preview via QR scan was not completed.
 
 ## Named approval and editorial handoff (0.18.0, 2026-12-09)
 

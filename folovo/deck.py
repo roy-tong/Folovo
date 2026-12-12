@@ -8,7 +8,6 @@ from __future__ import annotations
 
 # Compatibility imports: tests and callers patch ``folovo.deck.subprocess.run``
 # and friends; keep the module objects reachable from this facade.
-import fcntl  # noqa: F401
 import hashlib  # noqa: F401
 import json  # noqa: F401
 import shutil  # noqa: F401

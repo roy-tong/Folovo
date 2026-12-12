@@ -916,6 +916,12 @@ def cmd_evaluation_deprecated(_: argparse.Namespace) -> int:
     return 2
 
 
+def cmd_media(args: argparse.Namespace) -> int:
+    from .media import cli_media
+
+    return cli_media(args)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="folovo",
@@ -1283,6 +1289,16 @@ def build_parser() -> argparse.ArgumentParser:
     d_false = delivery_sub.add_parser("false-ready", help="统计 Ready 后被用户拒绝的比例")
     d_false.add_argument("--json", action="store_true")
     d_false.set_defaults(func=cmd_delivery)
+
+    media_cmd = sub.add_parser("media", help="媒体兼容输出：公众号点击互动 GIF")
+    media_sub = media_cmd.add_subparsers(dest="media_action", required=True)
+    gif_cmd = media_sub.add_parser("gif", help="生成点击互动循环 GIF（微信阅读页不执行 SMIL 的可靠替代）")
+    gif_cmd.add_argument("--title", default="点击卡片查看")
+    gif_cmd.add_argument("--detail", default="这是点击后显示的内容")
+    gif_cmd.add_argument("--out", required=True, help="输出 .gif 路径")
+    gif_cmd.add_argument("--duration-ms", type=int, default=100)
+    gif_cmd.add_argument("--font", default=None, help="中文字体 .ttf/.ttc 路径")
+    gif_cmd.set_defaults(func=cmd_media)
 
     platforms_cmd = sub.add_parser("platforms", help="列出平台 profile")
     platforms_cmd.set_defaults(func=cmd_platforms)

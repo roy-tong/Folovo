@@ -6,7 +6,7 @@ import re
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
 
-from . import routing, store
+from . import projects, routing, store
 from .dedup import cluster_items, dedupe
 from .ingest import fetch_article, seed_entities, seed_queries
 from . import telemetry as _telemetry
