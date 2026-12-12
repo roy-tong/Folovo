@@ -1,0 +1,129 @@
+{
+  "node": "rYqoXz8dOD",
+  "name": "掘金",
+  "source": "https://tophub.today/n/rYqoXz8dOD",
+  "fetched_at": "2026-12-12T07:21:42+08:00",
+  "count": 20,
+  "items": [
+    {
+      "rank": 1,
+      "title": "WorkBuddy 固然很香，但豆姐她免费呀",
+      "url": "https://juejin.cn/post/7715678521902186505",
+      "heat": "3240"
+    },
+    {
+      "rank": 2,
+      "title": "又一个 Agent 工作台火了！统一管理 Codex、DeepSeek Harness，Antigravity 也能接入。",
+      "url": "https://juejin.cn/post/7716590387704676367",
+      "heat": "1822"
+    },
+    {
+      "rank": 3,
+      "title": "我是如何在一张2000元的卡上把 Qwen4-35B-A3B 从 8tok/s 调到 80tok/s 的？",
+      "url": "https://juejin.cn/post/7715284568967462962",
+      "heat": "1571"
+    },
+    {
+      "rank": 4,
+      "title": "停更半年，从前端转到 Agent 的真实经历与思考",
+      "url": "https://juejin.cn/post/7716000771234611226",
+      "heat": "1182"
+    },
+    {
+      "rank": 5,
+      "title": "被裁、转 AI 这一年：AI 坐上主驾后，普通程序员怎么稳住自己",
+      "url": "https://juejin.cn/post/7716009341855039498",
+      "heat": "826"
+    },
+    {
+      "rank": 6,
+      "title": "看起来快 4 倍，实测只快 4%：Strata 与 llama.cpp 的 200K 长上下文对决！",
+      "url": "https://juejin.cn/post/7715588442151288847",
+      "heat": "867"
+    },
+    {
+      "rank": 7,
+      "title": "如果明天没有 AI 可用，我们还剩下什么？写给所有重度依赖 AI 的工程师们",
+      "url": "https://juejin.cn/post/7716606322780307490",
+      "heat": "619"
+    },
+    {
+      "rank": 8,
+      "title": "「阴升阳降」不符合物理常识？我用一台热虹吸做了个可拆解的 3D 模型",
+      "url": "https://juejin.cn/post/7715488465362059318",
+      "heat": "619"
+    },
+    {
+      "rank": 9,
+      "title": "Harness Engineering：在 Agent 优先的世界中用好 Codex",
+      "url": "https://juejin.cn/post/7715483987427246122",
+      "heat": "591"
+    },
+    {
+      "rank": 10,
+      "title": "为什么你用 AI 开发的产品，总是一眼就能被看出来",
+      "url": "https://juejin.cn/post/7716498203596652586",
+      "heat": "556"
+    },
+    {
+      "rank": 11,
+      "title": "机器人是当下薪酬最高却几乎没人学的技能：一份 6 个月从 0 到上手的学习路线",
+      "url": "https://juejin.cn/post/7715492239976251427",
+      "heat": "510"
+    },
+    {
+      "rank": 12,
+      "title": "让 AI 只听你说话：防旁人打断实战",
+      "url": "https://juejin.cn/post/7716606322779586594",
+      "heat": "611"
+    },
+    {
+      "rank": 13,
+      "title": "删掉 1800 行编排代码后，我用 Agent-Native + 薄 AOP 重写了内容工作台",
+      "url": "https://juejin.cn/post/7715391159489265664",
+      "heat": "498"
+    },
+    {
+      "rank": 14,
+      "title": "🔥🔥Agent 模式选对了吗！ReAct、Plan-and-Execute、Reflexion，选错了成本直接翻倍",
+      "url": "https://juejin.cn/post/7716496930676244521",
+      "heat": "426"
+    },
+    {
+      "rank": 15,
+      "title": "用好Antigravity，事半功倍🎉！Gemini 4 跑分对比、命令大全、黄金命令推荐、沙箱/Hooks 定制与避坑实战手册",
+      "url": "https://juejin.cn/post/7717202523476606976",
+      "heat": "514"
+    },
+    {
+      "rank": 16,
+      "title": "人类的脑力劳动再也不值钱了。",
+      "url": "https://juejin.cn/post/7717572795619442703",
+      "heat": "363"
+    },
+    {
+      "rank": 17,
+      "title": "我笔记本的 RTX 4070 解锁后，性能翻倍了！",
+      "url": "https://juejin.cn/post/7717120272349265946",
+      "heat": "423"
+    },
+    {
+      "rank": 18,
+      "title": "Agent 面试不问框架，只问 4 个故障",
+      "url": "https://juejin.cn/post/7716030408446443560",
+      "heat": "316"
+    },
+    {
+      "rank": 19,
+      "title": "一千年前铜人注水验针，今天我让 AI 把它点亮了",
+      "url": "https://juejin.cn/post/7715764755038158848",
+      "heat": "479"
+    },
+    {
+      "rank": 20,
+      "title": "不登录、不上传、不订阅：我开源了一个跑在自己电脑上的 AI 办公工作台",
+      "url": "https://juejin.cn/post/7715701351158398985",
+      "heat": "408"
+    }
+  ]
+}

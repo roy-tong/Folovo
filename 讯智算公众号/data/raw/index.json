@@ -1,0 +1,112 @@
+{
+  "fetched_at": "2026-12-12T07:21:42+08:00",
+  "source": "https://tophub.today",
+  "nodes": {
+    "wechat_24h": {
+      "node": "WnBe01o371",
+      "name": "微信24h热文榜",
+      "file": "wechat_24h.json"
+    },
+    "weibo": {
+      "node": "KqndgxeLl9",
+      "name": "微博热搜榜",
+      "file": "weibo.json"
+    },
+    "zhihu": {
+      "node": "mproPpoq6O",
+      "name": "知乎热榜",
+      "file": "zhihu.json"
+    },
+    "baidu": {
+      "node": "Jb0vmloB1G",
+      "name": "百度实时热点",
+      "file": "baidu.json"
+    },
+    "douyin": {
+      "node": "DpQvNABoNE",
+      "name": "抖音总榜",
+      "file": "douyin.json"
+    },
+    "toutiao": {
+      "node": "x9ozB4KoXb",
+      "name": "今日头条热榜",
+      "file": "toutiao.json"
+    },
+    "36kr": {
+      "node": "Q1Vd5Ko85R",
+      "name": "36氪24小时热榜",
+      "file": "36kr.json"
+    },
+    "huxiu": {
+      "node": "5VaobgvAj1",
+      "name": "虎嗅网热文",
+      "file": "huxiu.json"
+    },
+    "jiqizhixin": {
+      "node": "DOvnNz1vEB",
+      "name": "机器之心",
+      "file": "jiqizhixin.json"
+    },
+    "qbitai": {
+      "node": "MZd7azPorO",
+      "name": "量子位",
+      "file": "qbitai.json"
+    },
+    "ithome": {
+      "node": "74Kvx59dkx",
+      "name": "IT之家",
+      "file": "ithome.json"
+    },
+    "guokr": {
+      "node": "20MdK2vw1q",
+      "name": "果壳科学人",
+      "file": "guokr.json"
+    },
+    "readhub": {
+      "node": "b0vmrPldB1",
+      "name": "Readhub",
+      "file": "readhub.json"
+    },
+    "zhihu_daily": {
+      "node": "KMZd7VOvrO",
+      "name": "知乎日报",
+      "file": "zhihu_daily.json"
+    },
+    "tencent_news": {
+      "node": "12owgX0oNV",
+      "name": "腾讯新闻",
+      "file": "tencent_news.json"
+    },
+    "yicai": {
+      "node": "0MdKam4ow1",
+      "name": "第一财经",
+      "file": "yicai.json"
+    },
+    "juejin": {
+      "node": "rYqoXz8dOD",
+      "name": "掘金",
+      "file": "juejin.json"
+    },
+    "woshipm": {
+      "node": "20MdKx4ew1",
+      "name": "人人都是产品经理",
+      "file": "woshipm.json"
+    },
+    "jike": {
+      "node": "m4ejZz1exE",
+      "name": "即刻圈子",
+      "file": "jike.json"
+    },
+    "producthunt": {
+      "node": "LBwdG0jePx",
+      "name": "Product Hunt",
+      "file": "producthunt.json"
+    },
+    "github": {
+      "node": "rYqoXQ8vOD",
+      "name": "GitHub",
+      "file": "github.json"
+    }
+  },
+  "note": "公开榜单快照；排名与热度为抓取时刻值，不代表微信后台数据。"
+}

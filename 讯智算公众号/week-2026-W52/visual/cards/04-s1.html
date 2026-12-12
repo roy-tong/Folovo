@@ -1,0 +1,28 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+@page { size: 900px 500px; margin: 0; }
+html,body { margin:0; padding:0; width:900px; height:500px; overflow:hidden; background:#FFFFFF; }
+.card { position:relative; width:900px; height:500px; box-sizing:border-box; padding:34px 56px 30px; border:1px solid #D6D3C9; font-family:"PingFang SC","Hiragino Sans GB","Noto Sans SC",sans-serif; color:#181C24; }
+.kicker { font-size:11px; letter-spacing:2px; color:#B91C1C; font-weight:600; }
+.card-title { font-family:"Songti SC","Noto Serif SC","Source Han Serif SC",serif; font-size:25px; line-height:1.3; margin:8px 0 16px; font-weight:700; }
+.row { display:flex; align-items:baseline; gap:18px; border-top:1px solid #D6D3C9; padding:10px 0; }
+.num { font-family:"JetBrains Mono","SF Mono","Menlo",monospace; font-size:26px; line-height:1.15; color:#B91C1C; min-width:210px; font-weight:600; }
+.label { font-size:15px; font-weight:600; line-height:1.35; }
+.desc { font-size:12px; color:#525866; margin-top:3px; font-weight:400; }
+.takeaway { position:absolute; left:56px; right:56px; bottom:52px; padding-top:9px; border-top:1px solid #D6D3C9; font-family:"Songti SC","Noto Serif SC",serif; font-size:17px; line-height:1.35; color:#1E3A5F; }
+.note { position:absolute; left:56px; right:56px; bottom:18px; font-size:10.5px; line-height:1.4; color:#525866; }
+.top-rule { position:absolute; left:0; top:0; width:100%; height:4px; background:#B91C1C; }
+.card.dense .row { padding:6px 0; }
+.card.dense .num { font-size:23px; }
+.card.dense .label { font-size:14px; }
+.card.dense .desc { font-size:11px; }
+</style></head>
+<body><div class="card">
+<div class="kicker">本期算稿 / 04</div>
+<div class="card-title">一张验收表</div>
+<div class="row"><div class="num">主流程</div><div class="label">通过<div class="desc">跑通了，有记录</div></div></div>
+<div class="row"><div class="num">边界条件</div><div class="label">未测<div class="desc">补测试，负责人，日期</div></div></div>
+<div class="row"><div class="num">回滚</div><div class="label">未测<div class="desc">下一次发布前补</div></div></div>
+<div class="takeaway">五项缺一项，就不能写「通过」。</div>
+<div class="note">示例：未测不是免责声明，是待办事项。</div>
+<div class="top-rule"></div>
+</div></body></html>

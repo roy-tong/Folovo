@@ -1,0 +1,94 @@
+{
+  "schema_version": "folovo/1",
+  "tool_version": "0.23.0",
+  "generated_at": "2026-12-11T23:22:33Z",
+  "params": {
+    "query": "AI",
+    "terms": [
+      "AI"
+    ],
+    "days": 3,
+    "limit": 30,
+    "sources": [
+      "aihot",
+      "reports",
+      "radar",
+      "rss",
+      "hn"
+    ],
+    "en_query": null,
+    "feeds": [],
+    "profiles": [],
+    "half_life": 7.0,
+    "per_source": null
+  },
+  "counts": {
+    "raw": 162,
+    "deduped": 149,
+    "returned": 30,
+    "zh": 17,
+    "clusters": 3,
+    "by_source": {
+      "aihot": 7,
+      "hn": 2,
+      "rss": 17,
+      "reports": 3,
+      "radar": 1
+    }
+  },
+  "sources": [
+    {
+      "source_id": "aihot",
+      "name": "AIHOT",
+      "count": 34,
+      "elapsed_ms": 322,
+      "requests": 4,
+      "warnings": [],
+      "error": null
+    },
+    {
+      "source_id": "reports",
+      "name": "AIHOT 日报归档",
+      "count": 15,
+      "elapsed_ms": 207,
+      "requests": 4,
+      "warnings": [],
+      "error": null
+    },
+    {
+      "source_id": "radar",
+      "name": "AI News Radar",
+      "count": 30,
+      "elapsed_ms": 65,
+      "requests": 1,
+      "warnings": [],
+      "error": null
+    },
+    {
+      "source_id": "rss",
+      "name": "中文/英文 RSS",
+      "count": 53,
+      "elapsed_ms": 38,
+      "requests": 8,
+      "warnings": [],
+      "error": null
+    },
+    {
+      "source_id": "hn",
+      "name": "Hacker News",
+      "count": 30,
+      "elapsed_ms": 907,
+      "requests": 1,
+      "warnings": [],
+      "error": null
+    }
+  ],
+  "elapsed_ms": 1755,
+  "db": {
+    "path": "/Users/roytong/Documents/ai/01-商业项目/ovo family/讯智算公众号/data/signal.db",
+    "run_id": "20261212-072231-ai-3dfb",
+    "items": 30,
+    "enabled": true,
+    "recorded": true
+  }
+}

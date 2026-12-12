@@ -1,0 +1,69 @@
+{
+  "node": "b0vmrPldB1",
+  "name": "Readhub",
+  "source": "https://tophub.today/n/b0vmrPldB1",
+  "fetched_at": "2026-12-12T07:21:42+08:00",
+  "count": 10,
+  "items": [
+    {
+      "rank": 1,
+      "title": "Introducing GPT‑6.3 Astra",
+      "url": "https://openai.com/index/introducing-gpt-6-3-astra",
+      "heat": "OpenAI"
+    },
+    {
+      "rank": 2,
+      "title": "补齐虚拟细胞关键拼图，DeepMind 新模型开始推演细胞信号传递，首次跑赢传统湿实验",
+      "url": "https://www.mittrchina.com/news/detail/17370",
+      "heat": "麻省理工科技评论"
+    },
+    {
+      "rank": 3,
+      "title": "跳出天然序列，切割效率超人类专家 6 倍，港中文团队推出 RNA「虚拟科学家」",
+      "url": "https://www.mittrchina.com/news/detail/17371",
+      "heat": "麻省理工科技评论"
+    },
+    {
+      "rank": 4,
+      "title": "特朗普签署国家安全总统备忘录，要求利用人工智能强化美国网络安全",
+      "url": "https://www.yicai.com/news/103479453.html",
+      "heat": "第一财经"
+    },
+    {
+      "rank": 5,
+      "title": "颜水成团队提出 CoEvo-RSI 框架：模型与 Harness 完美匹配后，9B 小模型或能超越 DeepSeek、GLM",
+      "url": "https://www.leiphone.com/category/yanxishe/G5qKd028bpLX9CMI.html",
+      "heat": "雷锋网"
+    },
+    {
+      "rank": 6,
+      "title": "AI 还没攻破密码，人类先陷入了一场信任危机",
+      "url": "https://www.mittrchina.com/news/detail/17372",
+      "heat": "麻省理工科技评论"
+    },
+    {
+      "rank": 7,
+      "title": "美国国会提出《TRACE 法案》，要求 Hugging Face、GitHub 下载开源 AI 模型实名制",
+      "url": "https://www.leiphone.com/category/yanxishe/pMV2W2IzXlLIhNsX.html",
+      "heat": "雷锋网"
+    },
+    {
+      "rank": 8,
+      "title": "中国全彩 AR 突破微型化与量产瓶颈，雷鸟创新发布第四代彩色光学系统",
+      "url": "https://www.leiphone.com/category/weiwu/0j46v22NxkZzkkN1.html",
+      "heat": "雷锋网"
+    },
+    {
+      "rank": 9,
+      "title": "Mozilla 借助 GPT-6 Cyber 在三周内发现 146 个 Firefox 漏洞",
+      "url": "https://openai.com/business/customer-stories/mozilla-firefox-security",
+      "heat": "OpenAI"
+    },
+    {
+      "rank": 10,
+      "title": "智源、北大联合发布 StreamDLM：首个基于扩散语言的实时流式视频理解模型",
+      "url": "https://www.leiphone.com/category/industrynews/KQJfVNKO4tbigD84.html",
+      "heat": "雷锋网"
+    }
+  ]
+}

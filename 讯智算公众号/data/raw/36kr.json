@@ -1,0 +1,57 @@
+{
+  "node": "Q1Vd5Ko85R",
+  "name": "36氪24小时热榜",
+  "source": "https://tophub.today/n/Q1Vd5Ko85R",
+  "fetched_at": "2026-12-12T07:21:42+08:00",
+  "count": 8,
+  "items": [
+    {
+      "rank": 1,
+      "title": "刚刚，Anthropic内部模型Model 7曝光，28年AI或干完人类10万年任务",
+      "url": "https://www.36kr.com/p/4107079231751936",
+      "heat": ""
+    },
+    {
+      "rank": 2,
+      "title": "2块钱一包卡，孩子抽掉一万多",
+      "url": "https://www.36kr.com/p/4107303448250112",
+      "heat": ""
+    },
+    {
+      "rank": 3,
+      "title": "8点1氪丨大众汽车员工主动离职奖36万元；李飞飞出任AMD副总裁",
+      "url": "https://www.36kr.com/p/4107078437308163",
+      "heat": ""
+    },
+    {
+      "rank": 4,
+      "title": "今天，Claude王牌新功能全面开放了，OpenAI反手狙击",
+      "url": "https://www.36kr.com/p/4107188777092608",
+      "heat": ""
+    },
+    {
+      "rank": 5,
+      "title": "谷歌团队发布硬核论文：只要21秒，即可破解比特币和以太坊",
+      "url": "https://www.36kr.com/p/4106621054125826",
+      "heat": ""
+    },
+    {
+      "rank": 6,
+      "title": "《时代》26年年度人物，只给了Claude之父",
+      "url": "https://www.36kr.com/p/4107046922061314",
+      "heat": ""
+    },
+    {
+      "rank": 7,
+      "title": "视频模型杀红眼了",
+      "url": "https://www.36kr.com/p/4107317807826691",
+      "heat": ""
+    },
+    {
+      "rank": 8,
+      "title": "别再骂谷歌Antigravity了，手把手带你避坑，这7个神仙指令让Gemini 4更香",
+      "url": "https://www.36kr.com/p/4107270314477313",
+      "heat": ""
+    }
+  ]
+}

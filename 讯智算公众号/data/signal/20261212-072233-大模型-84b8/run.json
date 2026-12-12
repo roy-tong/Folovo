@@ -1,0 +1,99 @@
+{
+  "schema_version": "folovo/1",
+  "tool_version": "0.23.0",
+  "generated_at": "2026-12-11T23:22:34Z",
+  "params": {
+    "query": "大模型",
+    "terms": [
+      "大模型"
+    ],
+    "days": 3,
+    "limit": 30,
+    "sources": [
+      "aihot",
+      "reports",
+      "radar",
+      "rss",
+      "hn"
+    ],
+    "en_query": null,
+    "feeds": [],
+    "profiles": [],
+    "half_life": 7.0,
+    "per_source": null
+  },
+  "counts": {
+    "raw": 47,
+    "deduped": 45,
+    "returned": 30,
+    "zh": 30,
+    "clusters": 2,
+    "by_source": {
+      "aihot": 16,
+      "radar": 6,
+      "rss": 8
+    }
+  },
+  "sources": [
+    {
+      "source_id": "aihot",
+      "name": "AIHOT",
+      "count": 30,
+      "elapsed_ms": 341,
+      "requests": 2,
+      "warnings": [],
+      "error": null
+    },
+    {
+      "source_id": "reports",
+      "name": "AIHOT 日报归档",
+      "count": 0,
+      "elapsed_ms": 2,
+      "requests": 4,
+      "warnings": [],
+      "error": null
+    },
+    {
+      "source_id": "radar",
+      "name": "AI News Radar",
+      "count": 7,
+      "elapsed_ms": 106,
+      "requests": 1,
+      "warnings": [],
+      "error": null
+    },
+    {
+      "source_id": "rss",
+      "name": "中文/英文 RSS",
+      "count": 10,
+      "elapsed_ms": 31,
+      "requests": 8,
+      "warnings": [
+        "量子位 近 3 天没有命中关键词",
+        "少数派 近 3 天没有命中关键词",
+        "TechCrunch AI 近 3 天没有命中关键词",
+        "The Decoder 近 3 天没有命中关键词"
+      ],
+      "error": null
+    },
+    {
+      "source_id": "hn",
+      "name": "Hacker News",
+      "count": 0,
+      "elapsed_ms": 0,
+      "requests": 0,
+      "warnings": [
+        "Hacker News 跳过：中文关键词请用 --en 提供英文别名。"
+      ],
+      "error": null
+    }
+  ],
+  "elapsed_ms": 506,
+  "db": {
+    "path": "/Users/roytong/Documents/ai/01-商业项目/ovo family/讯智算公众号/data/signal.db",
+    "run_id": "20261212-072233-大模型-84b8",
+    "items": 30,
+    "enabled": true,
+    "recorded": true
+  }
+}

@@ -1,0 +1,309 @@
+{
+  "node": "LBwdG0jePx",
+  "name": "Product Hunt",
+  "source": "https://tophub.today/n/LBwdG0jePx",
+  "fetched_at": "2026-12-12T07:21:42+08:00",
+  "count": 50,
+  "items": [
+    {
+      "rank": 1,
+      "title": "Lumo Code",
+      "url": "https://www.producthunt.com/products/proton-2",
+      "heat": "Zac Zuo"
+    },
+    {
+      "rank": 2,
+      "title": "Pane",
+      "url": "https://www.producthunt.com/products/pane-3",
+      "heat": "Pedro Thomaz"
+    },
+    {
+      "rank": 3,
+      "title": "Superintendent",
+      "url": "https://www.producthunt.com/products/superintendent-app",
+      "heat": "Tanin Na Nakorn"
+    },
+    {
+      "rank": 4,
+      "title": "Claude Duet",
+      "url": "https://www.producthunt.com/products/claude",
+      "heat": "Rajiv Ayyangar"
+    },
+    {
+      "rank": 5,
+      "title": "Brandfetch for ChatGPT",
+      "url": "https://www.producthunt.com/products/brandfetch",
+      "heat": "Nicolas Grenié"
+    },
+    {
+      "rank": 6,
+      "title": "Vibe Kids",
+      "url": "https://www.producthunt.com/products/vibe-kids",
+      "heat": "Uldis"
+    },
+    {
+      "rank": 7,
+      "title": "Exa 3.1",
+      "url": "https://www.producthunt.com/products/exa-ai",
+      "heat": "Rohan Chaubey"
+    },
+    {
+      "rank": 8,
+      "title": "Clarify Signals",
+      "url": "https://www.producthunt.com/products/clarify-6",
+      "heat": "Patrick Thompson"
+    },
+    {
+      "rank": 9,
+      "title": "Behavly",
+      "url": "https://www.producthunt.com/products/behavly-2",
+      "heat": "Ardit Karavidaj"
+    },
+    {
+      "rank": 10,
+      "title": "Texthyper",
+      "url": "https://www.producthunt.com/products/texthyper",
+      "heat": "Marc Köhlbrugge"
+    },
+    {
+      "rank": 11,
+      "title": "frugl",
+      "url": "https://www.producthunt.com/products/frugl-3",
+      "heat": "Ambuj Agrawal"
+    },
+    {
+      "rank": 12,
+      "title": "Qwen-SVG",
+      "url": "https://www.producthunt.com/products/qwen4-max-preview",
+      "heat": "Ankit Sharma"
+    },
+    {
+      "rank": 13,
+      "title": "SKYWALL",
+      "url": "https://www.producthunt.com/products/skywall-2",
+      "heat": "Beni Ayuk"
+    },
+    {
+      "rank": 14,
+      "title": "OpenNetMeter",
+      "url": "https://www.producthunt.com/products/opennetmeter",
+      "heat": "Ashfaaq Riphque"
+    },
+    {
+      "rank": 15,
+      "title": "TouchBar Layers",
+      "url": "https://www.producthunt.com/products/touchbar-layers",
+      "heat": "Ivan Begunov"
+    },
+    {
+      "rank": 16,
+      "title": "TakTakBeam",
+      "url": "https://www.producthunt.com/products/taktakbeam",
+      "heat": "Mourad GHAFIRI"
+    },
+    {
+      "rank": 17,
+      "title": "AI Search Console by Writesonic",
+      "url": "https://www.producthunt.com/products/writesonic-2",
+      "heat": "Samanyou Garg"
+    },
+    {
+      "rank": 18,
+      "title": "Nico",
+      "url": "https://www.producthunt.com/products/nico-2",
+      "heat": "Jonno Riekwel"
+    },
+    {
+      "rank": 19,
+      "title": "Programmable Tooltip for Mac",
+      "url": "https://www.producthunt.com/products/programmable-tooltip-for-mac",
+      "heat": "Tanin Na Nakorn"
+    },
+    {
+      "rank": 20,
+      "title": "Nitrobase",
+      "url": "https://www.producthunt.com/products/nitrobase-2",
+      "heat": "Jimmy Wang"
+    },
+    {
+      "rank": 21,
+      "title": "Dicta",
+      "url": "https://www.producthunt.com/products/dicta-2",
+      "heat": "chumbi Chumbiauca"
+    },
+    {
+      "rank": 22,
+      "title": "Claude Explore",
+      "url": "https://www.producthunt.com/products/claude-explore",
+      "heat": "Chris Messina"
+    },
+    {
+      "rank": 23,
+      "title": "Tavus PAL Portal",
+      "url": "https://www.producthunt.com/products/tavus",
+      "heat": "Rohan Chaubey"
+    },
+    {
+      "rank": 24,
+      "title": "Gemini Minis",
+      "url": "https://www.producthunt.com/products/g-suite-2",
+      "heat": "Ankit Sharma"
+    },
+    {
+      "rank": 25,
+      "title": "Paranormal Activity Monitor",
+      "url": "https://www.producthunt.com/products/paranormal-activity-monitor",
+      "heat": "Josselin Colletta"
+    },
+    {
+      "rank": 26,
+      "title": "Encore",
+      "url": "https://www.producthunt.com/products/encore-3",
+      "heat": "Chris Messina"
+    },
+    {
+      "rank": 27,
+      "title": "SendMQ",
+      "url": "https://www.producthunt.com/products/sendmq",
+      "heat": "Lelianto Eko Pradana"
+    },
+    {
+      "rank": 28,
+      "title": "baton",
+      "url": "https://www.producthunt.com/products/baton-10",
+      "heat": "Doğukan Kurnaz"
+    },
+    {
+      "rank": 29,
+      "title": "Laminary",
+      "url": "https://www.producthunt.com/products/laminary",
+      "heat": "Idan Caspi"
+    },
+    {
+      "rank": 30,
+      "title": "Dotmail by OpenAI",
+      "url": "https://www.producthunt.com/products/openai",
+      "heat": "Kate Ramakaieva"
+    },
+    {
+      "rank": 31,
+      "title": "MiniMax Code",
+      "url": "https://www.producthunt.com/products/minimax",
+      "heat": "Zac Zuo"
+    },
+    {
+      "rank": 32,
+      "title": "Crew Chief",
+      "url": "https://www.producthunt.com/products/crew-chief-2",
+      "heat": "Vikram Menon"
+    },
+    {
+      "rank": 33,
+      "title": "Nothing Ear (note)",
+      "url": "https://www.producthunt.com/products/nothing-phone-3",
+      "heat": "Zac Zuo"
+    },
+    {
+      "rank": 34,
+      "title": "Koyal TTS by Plivo",
+      "url": "https://www.producthunt.com/products/plivo",
+      "heat": "Vyas Narayan"
+    },
+    {
+      "rank": 35,
+      "title": "Bond",
+      "url": "https://www.producthunt.com/products/bond-12",
+      "heat": "Garry Tan"
+    },
+    {
+      "rank": 36,
+      "title": "PocketRoll 35",
+      "url": "https://www.producthunt.com/products/pocketroll-35",
+      "heat": "Tim Hu"
+    },
+    {
+      "rank": 37,
+      "title": "AI Race 2026",
+      "url": "https://www.producthunt.com/products/arena-5",
+      "heat": "Cherry Park"
+    },
+    {
+      "rank": 38,
+      "title": "Ink",
+      "url": "https://www.producthunt.com/products/ink-9",
+      "heat": "Erin McGurk"
+    },
+    {
+      "rank": 39,
+      "title": "Sarastus",
+      "url": "https://www.producthunt.com/products/sarastus",
+      "heat": "Niklaus Gerber"
+    },
+    {
+      "rank": 40,
+      "title": "Sky by SKYLARK",
+      "url": "https://www.producthunt.com/products/sky-by-skylark",
+      "heat": "Michael Greenberg"
+    },
+    {
+      "rank": 41,
+      "title": "Trunk Dynamic CI",
+      "url": "https://www.producthunt.com/products/trunk-io",
+      "heat": "Garry Tan"
+    },
+    {
+      "rank": 42,
+      "title": "Ownfeed 2.0",
+      "url": "https://www.producthunt.com/products/ownfeed",
+      "heat": "Shunsuke Nakagawa"
+    },
+    {
+      "rank": 43,
+      "title": "Hronika",
+      "url": "https://www.producthunt.com/products/hronika",
+      "heat": "Miodrag Vilotijević"
+    },
+    {
+      "rank": 44,
+      "title": "Upcycle",
+      "url": "https://www.producthunt.com/products/upcycle",
+      "heat": "Louis Klinke"
+    },
+    {
+      "rank": 45,
+      "title": "Tacit Headphones",
+      "url": "https://www.producthunt.com/products/tacit-headphones",
+      "heat": "Rohan Chaubey"
+    },
+    {
+      "rank": 46,
+      "title": "Altertable.ai",
+      "url": "https://www.producthunt.com/products/altertable",
+      "heat": "fmerian"
+    },
+    {
+      "rank": 47,
+      "title": "Spark",
+      "url": "https://www.producthunt.com/products/spark-38f7809f-8353-4249-8ae1-fbce08eadf61",
+      "heat": "Sumit kumar"
+    },
+    {
+      "rank": 48,
+      "title": "Solar Mini 4.5 by Upstage",
+      "url": "https://www.producthunt.com/products/solar-mini-4-5-by-upstage",
+      "heat": "Minjee Kang"
+    },
+    {
+      "rank": 49,
+      "title": "Smooth AI",
+      "url": "https://www.producthunt.com/products/smooth-ai-2",
+      "heat": "Rajiv Ayyangar"
+    },
+    {
+      "rank": 50,
+      "title": "Kilo Desktop",
+      "url": "https://www.producthunt.com/products/kilocode",
+      "heat": "fmerian"
+    }
+  ]
+}
