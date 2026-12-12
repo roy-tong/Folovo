@@ -31,7 +31,11 @@ def _secret_path() -> Path:
 def _secret() -> bytes:
     path = _secret_path()
     if path.is_file():
-        data = path.read_bytes().strip()
+        data = path.read_bytes()
+        if data.endswith(b"\n"):
+            data = data[:-1]
+        if data.endswith(b"\r"):
+            data = data[:-1]
         if len(data) >= 32:
             return data
     path.parent.mkdir(parents=True, exist_ok=True)
