@@ -37,29 +37,50 @@ def export_c01_bundle(
     *,
     task_id: str,
     project_id: str,
-    status: str = "completed",
+    status: str = "",
     completed: Sequence[str] = (),
     observations: Sequence[str] = (),
     evidence_refs: Sequence[str] = (),
+    evidence_root: Optional[str | Path] = None,
+    artifact_path: Optional[str | Path] = None,
     goal_ref: str = "content-production",
     authorization_ref: str = "",
     business_owner_id: str = "owner-unassigned",
     workspace_id: str = "folovo-workspace",
 ) -> Dict[str, Dict[str, Any]]:
-    """Build Folovo's four C-01 projections using shared ``ovo_acceptance.adapters``."""
+    """Build Folovo's four C-01 projections using shared ``ovo_acceptance.adapters``.
+
+    Never fabricates ``completed`` status or nonexistent evidence references.
+    """
     from ovo_acceptance import adapters
 
+    eff_status, refs, ev_hashes, missing_conds = adapters.normalize_task_status_and_evidence(
+        requested_status=status or None,
+        evidence_refs=evidence_refs,
+        evidence_root=evidence_root,
+        authorization_ref=authorization_ref,
+        require_authorization=True,
+    )
     task_result = {
         "schema": "ovo.task-result/1",
         "task_id": str(task_id or f"folovo:{project_id}"),
         "product": "folovo",
-        "status": str(status or "completed"),
-        "completed": list(completed) or [f"folovo project {project_id} processed"],
-        "observations": list(observations) or ["content artifact prepared locally"],
-        "evidence_refs": list(evidence_refs) or [f"projects/{project_id}"],
-        "missing_conditions": [],
-        "next_actions": [],
-        "user_decision_required": False,
+        "status": eff_status,
+        "completed": list(completed) if completed else (
+            [f"folovo project {project_id} processed"] if eff_status == "completed" else []
+        ),
+        "observations": list(observations) or ["content artifact verification recorded"],
+        "evidence_refs": refs,
+        "missing_conditions": missing_conds,
+        "next_actions": (
+            [{
+                "kind": "instruction",
+                "description": "provide real evidence artifacts and explicit review approval",
+                "requires_user": True,
+            }]
+            if eff_status != "completed" else []
+        ),
+        "user_decision_required": eff_status == "needs_decision",
         "resume_ref": f"folovo:project:{project_id}",
     }
     delegated_task = adapters.delegated_task_record(
@@ -71,13 +92,15 @@ def export_c01_bundle(
         requested_artifacts=["compiled_document", "review_record", "proof_bundle"],
         business_owner_id=business_owner_id,
         authorization_ref=authorization_ref,
-        state="delivered" if status == "completed" else "running",
+        state=adapters.delegated_state_for_task_status(eff_status, authorization_ref=authorization_ref),
     )
     result_receipt = adapters.receipt_from_task_result(
         task_result,
         origin_version=__version__,
         subject_id=project_id,
-        source_ref=f"projects/{project_id}/task-result.json",
+        source_ref="task-result.json",
+        artifact_path=artifact_path,
+        evidence_sha256=ev_hashes,
         workspace_id=workspace_id,
     )
     service_capability = adapters.capability_descriptor("folovo")
@@ -181,8 +204,10 @@ def export_storyboard_handoff(
     draft_text: str,
     title: str,
     shots: Sequence[Mapping[str, Any]],
-    actor: str,
-    review_id: str,
+    confirmation_token: str = "",
+    review: Optional[Mapping[str, Any]] = None,
+    actor: str = "",
+    review_id: str = "",
     source_task_id: str = "",
     approved_at: str = "",
     format_ratio: str = "16:9",
@@ -190,12 +215,48 @@ def export_storyboard_handoff(
     duration_seconds: int = 45,
     out_path: Optional[str | Path] = None,
 ) -> Dict[str, Any]:
-    """Produce a schema-validated ``ovo.storyboard-handoff/1`` for Vidovo consumption."""
-    if not str(actor or "").strip() or not str(review_id or "").strip():
-        raise ValueError("storyboard handoff requires explicit human approval (actor and review_id)")
+    """Produce a schema-validated ``ovo.storyboard-handoff/1`` from a verified human approval.
+
+    Bare ``actor`` / ``review_id`` strings are never accepted: callers must pass a
+    valid HMAC-signed ``confirmation_token`` issued by ``folovo.approval.issue_confirmation``
+    matching the approved ``review`` record and exact ``draft_text`` SHA-256.
+    """
+    from . import approval as approval_mod
+
+    if not str(confirmation_token or "").strip():
+        raise ValueError(
+            "storyboard handoff requires a signed approval confirmation_token "
+            "(bare actor/review_id cannot bypass human approval)"
+        )
+    if not isinstance(review, Mapping) or not str(review.get("id") or "").strip():
+        raise ValueError("storyboard handoff requires the approved review record")
+    verdict = str(review.get("verdict") or "").strip().upper()
+    if verdict not in ("PASS", "PASS_WITH_GAP"):
+        raise ValueError(
+            f"storyboard handoff requires an approved review verdict (PASS or PASS_WITH_GAP), got {verdict!r}"
+        )
+    content_hash = _sha256_text(draft_text)
+    review_hash = str(review.get("content_sha256") or "").strip()
+    if review_hash != content_hash:
+        raise ValueError(
+            "storyboard handoff draft_text SHA-256 does not match the approved review content_sha256"
+        )
+    expected_actor = str(actor or "").strip() or None
+    verified = approval_mod.verify_confirmation(
+        str(confirmation_token).strip(),
+        str(project_id),
+        str(draft_id),
+        dict(review),
+        actor=expected_actor,
+    )
+    verified_review_id = str(verified.get("review_id") or "")
+    if review_id and str(review_id).strip() != verified_review_id:
+        raise ValueError("review_id does not match the verified approval confirmation")
+    verified_actor = str(verified.get("actor") or "").strip()
+    verified_at = str(approved_at or verified.get("issued_at") or _utc_now())
     if not shots:
         raise ValueError("storyboard handoff requires at least one shot")
-    content_hash = _sha256_text(draft_text)
+    token_sig = str(confirmation_token).strip().rsplit(".", 1)[1]
     now = _utc_now()
     normalized_shots: List[Dict[str, Any]] = []
     for idx, shot in enumerate(shots, 1):
@@ -219,7 +280,7 @@ def export_storyboard_handoff(
             "project_id": str(project_id),
             "draft_id": str(draft_id),
             "content_sha256": content_hash,
-            "review_id": str(review_id),
+            "review_id": verified_review_id,
             "source_task_id": str(source_task_id or f"ct_{project_id}"),
         },
         "storyboard": {
@@ -230,10 +291,14 @@ def export_storyboard_handoff(
         },
         "shots": normalized_shots,
         "approval": {
-            "actor": str(actor),
-            "approved_at": str(approved_at or now),
+            "actor": verified_actor,
+            "approved_at": verified_at,
             "content_sha256": content_hash,
-            "review_id": str(review_id),
+            "review_id": verified_review_id,
+            "confirmation_token": str(confirmation_token).strip(),
+            "approval_signature": f"hmac-sha256:{token_sig}",
+            "review_verdict": str(verified.get("review_verdict") or verdict),
+            "channel": str(verified.get("channel") or "cli"),
         },
         "boundary": "分镜只承接已批准稿件的事实与媒体引用；拍摄、剪辑与 NLE 宿主验证仍是独立验收。",
     }
@@ -244,8 +309,29 @@ def export_storyboard_handoff(
     return doc
 
 
+def attach_deck_c01(result: Dict[str, Any], project_id: str, draft_id: str, brief: Mapping[str, Any]) -> None:
+    """Attach a verified C-01 four-contract projection onto a real Folovo deck export."""
+    try:
+        refs = [str(p) for p in (result.get("brief"), result.get("notes"), result.get("html")) if p]
+        source = brief.get("source") if isinstance(brief.get("source"), Mapping) else {}
+        auth_ref = str(source.get("review_id") or source.get("approved_by") or "")
+        if not auth_ref and source.get("review_verdict") in ("PASS", "PASS_WITH_GAP"):
+            auth_ref = f"folovo:approved:{project_id}:{draft_id}"
+        result["c01_bundle"] = export_c01_bundle(
+            task_id=f"folovo:{project_id}:deck:{draft_id}",
+            project_id=project_id,
+            status="completed" if result.get("ok") else "partial",
+            evidence_refs=refs,
+            artifact_path=result.get("html") or result.get("brief"),
+            authorization_ref=auth_ref,
+        )
+    except Exception:  # noqa: BLE001 - optional when ovo_acceptance is absent
+        pass
+
+
 __all__ = [
     "SEVEN_NODES",
+    "attach_deck_c01",
     "export_c01_bundle",
     "export_proof_bundle",
     "export_storyboard_handoff",

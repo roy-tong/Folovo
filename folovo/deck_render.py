@@ -580,7 +580,7 @@ def export_deck(
     tier: str = "",
     creative: Optional[Dict[str, Any]] = None,
     renderer: str = "auto",
-    builtin_fallback: bool = False,
+    builtin_fallback: bool = True,
     pptx: bool = False,
 ) -> Dict[str, Any]:
     if creative is not None:
@@ -656,9 +656,10 @@ def export_deck(
         if built.get("pptx"):
             result["pptx"] = built["pptx"]
     elif render:
+        requested_renderer = str(renderer or "auto").strip().lower()
         ext_renderer = document_renderer()
         if not ext_renderer.get("available"):
-            if builtin_fallback:
+            if builtin_fallback and requested_renderer != "my-taste":
                 built = render_builtin_deck(brief, package, pptx=pptx)
                 result["renderer"] = "builtin"
                 result["html"] = built["html"]
@@ -670,8 +671,8 @@ def export_deck(
             else:
                 result["renderer"] = "missing"
                 result["hint"] = (
-                    "未找到 manifest 声明且带 executable 的 My Taste document_renderer。"
-                    "安装 my-taste 或设置 FOLOVO_MYTASTE_HOME；deck-brief.json 已生成，可交给 My Taste 渲染。"
+                    "未找到 manifest 声明且带 executable 的外部 My Taste 渲染器。"
+                    "默认路径请使用内置共享渲染器（renderer='auto'/'builtin'）；如需外部渲染器，请配置带 executable 的 manifest。"
                 )
                 if ext_renderer.get("reason"):
                     result["error"] = str(ext_renderer["reason"])
@@ -792,4 +793,6 @@ def export_deck(
             "slides": result.get("slides"),
         },
     )
+    from . import contracts as _contracts
+    _contracts.attach_deck_c01(result, project_id, draft_id, brief)
     return result

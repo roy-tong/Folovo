@@ -22,15 +22,31 @@ class FolovoContractsAndSafetyTest(unittest.TestCase):
     def test_c01_bundle_and_proof_bundle_validate(self):
         from ovo_acceptance import adapters, proof
 
-        bundle = contracts.export_c01_bundle(
-            task_id="folovo-test-01",
-            project_id="demo-proj",
-            authorization_ref="auth-demo",
-        )
-        check = adapters.verify_product_c01_bundle(bundle)
-        self.assertTrue(check["ok"], check["errors"])
-
         with tempfile.TemporaryDirectory() as tmp:
+            ev_file = Path(tmp) / "draft.md"
+            ev_file.write_text("# Title\n\nVerified claim.\n", encoding="utf-8")
+            # Missing evidence must not fabricate completed
+            incomplete = contracts.export_c01_bundle(
+                task_id="folovo-test-missing",
+                project_id="demo-proj",
+                authorization_ref="auth-demo",
+            )
+            self.assertNotEqual("completed", incomplete["task_result"]["status"])
+            self.assertTrue(adapters.verify_product_c01_bundle(incomplete)["ok"])
+
+            bundle = contracts.export_c01_bundle(
+                task_id="folovo-test-01",
+                project_id="demo-proj",
+                status="completed",
+                evidence_refs=[str(ev_file)],
+                artifact_path=ev_file,
+                authorization_ref="auth-demo",
+            )
+            check = adapters.verify_product_c01_bundle(bundle, evidence_root=tmp)
+            self.assertTrue(check["ok"], check["errors"])
+            self.assertIn("artifact_sha256", bundle["result_receipt"]["qualification"])
+            self.assertIn("evidence_sha256", bundle["result_receipt"]["qualification"])
+
             proof_dir = contracts.export_proof_bundle(
                 Path(tmp) / "proof",
                 project_id="demo-proj",
@@ -64,26 +80,45 @@ class FolovoContractsAndSafetyTest(unittest.TestCase):
             contracts.import_askovo_reasoning({"nodes": {"scene": "only one"}})
 
     def test_folovo_to_vidovo_storyboard_handoff_requires_approval(self):
+        from folovo import approval as approval_mod
+
+        shots = [{
+            "description": "Cover",
+            "text_blocks": [{"block_id": "b1", "text": "Hi", "role": "title"}],
+            "sources": [{"ref": "E01", "url": "https://example.org", "title": "Source"}],
+        }]
+        # Bare actor/review_id without HMAC confirmation_token must be rejected
         with self.assertRaises(ValueError):
             contracts.export_storyboard_handoff(
                 project_id="demo", draft_id="D1", draft_text="approved text",
-                title="Demo", shots=[{"description": "Cover"}], actor="", review_id="",
+                title="Demo", shots=shots, actor="roy", review_id="R-1",
+            )
+        review = {
+            "id": "R-1",
+            "content_sha256": contracts._sha256_text("approved text"),
+            "verdict": "PASS",
+        }
+        token = approval_mod.issue_confirmation("demo", "D1", review, "roy")
+        # Tampered draft_text must be rejected even with a real token
+        with self.assertRaises(ValueError):
+            contracts.export_storyboard_handoff(
+                project_id="demo", draft_id="D1", draft_text="tampered text",
+                title="Demo", shots=shots, confirmation_token=token, review=review,
             )
         doc = contracts.export_storyboard_handoff(
             project_id="demo",
             draft_id="D1",
             draft_text="approved text",
             title="Demo Storyboard",
-            shots=[{
-                "description": "Cover",
-                "text_blocks": [{"block_id": "b1", "text": "Hi", "role": "title"}],
-                "sources": [{"ref": "E01", "url": "https://example.org", "title": "Source"}],
-            }],
-            actor="roy",
-            review_id="R-1",
+            shots=shots,
+            confirmation_token=token,
+            review=review,
         )
         self.assertEqual("ovo.storyboard-handoff/1", doc["schema"])
         self.assertEqual(doc["source"]["content_sha256"], doc["approval"]["content_sha256"])
+        self.assertEqual("roy", doc["approval"]["actor"])
+        self.assertEqual("R-1", doc["approval"]["review_id"])
+        self.assertEqual(token, doc["approval"]["confirmation_token"])
 
     def test_fallback_markdown_blocks_javascript_urls_and_blog_sets_csp(self):
         rendered = document_ir._fallback_inline_html(
