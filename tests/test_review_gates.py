@@ -419,6 +419,21 @@ class ReviewGateTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "expired"):
             approval.verify_confirmation(expired, self.pid, "D1", quality)
 
+    def test_approval_secret_preserves_whitespace_bytes(self) -> None:
+        from unittest import mock
+        from folovo import approval
+
+        secret = b"a" * 31 + b" "
+        with tempfile.NamedTemporaryFile(delete=False) as handle:
+            handle.write(secret + b"\n")
+            path = handle.name
+        try:
+            with mock.patch.dict(os.environ, {"FOLOVO_APPROVAL_SECRET": path}):
+                self.assertEqual(secret, approval._secret())
+                self.assertEqual(secret, approval._secret())
+        finally:
+            os.unlink(path)
+
     def test_cli_approval_refuses_a_non_tty(self) -> None:
         import argparse
         import contextlib
