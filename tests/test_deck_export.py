@@ -174,7 +174,13 @@ print(json.dumps({"ok": True, "slides": len(brief["slides"]), "html": a.out}))
     def test_missing_renderer_still_writes_brief(self) -> None:
         self._approved()
         os.environ["FOLOVO_MYTASTE_HOME"] = str(Path(self.tmp.name) / "empty")
-        result = deck.export_deck(self.pid, "D1")
+        # Default auto path uses shared builtin renderer cleanly without requiring external executable
+        default_res = deck.export_deck(self.pid, "D1", out=str(Path(self.tmp.name) / "default-auto"))
+        self.assertTrue(default_res["ok"], default_res)
+        self.assertEqual("builtin", default_res["renderer"])
+        self.assertTrue(Path(default_res["html"]).exists())
+        # Explicitly requesting external my-taste renderer without executable reports missing
+        result = deck.export_deck(self.pid, "D1", renderer="my-taste", builtin_fallback=False)
         self.assertFalse(result["ok"])
         self.assertEqual(result["renderer"], "missing")
         self.assertTrue(Path(result["brief"]).exists())
@@ -191,7 +197,7 @@ print(json.dumps({"ok": True, "slides": len(brief["slides"]), "html": a.out}))
             "schema": "my-taste.modules/1", "version": "1.0.0", "modules": {},
         }), encoding="utf-8")
         os.environ["FOLOVO_MYTASTE_HOME"] = str(home)
-        result = deck.export_deck(self.pid, "D1")
+        result = deck.export_deck(self.pid, "D1", renderer="my-taste", builtin_fallback=False)
         self.assertFalse(result["ok"])
         self.assertEqual("missing", result["renderer"])
         self.assertIsNone(result["html"])
