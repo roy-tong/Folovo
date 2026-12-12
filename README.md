@@ -49,7 +49,7 @@ For an actual comparison, use `python3 -m ovo_eval` (the blind-review engine now
 
 Install `python3 -m pip install '.[editions]'` in the checkout. Run `folovo export-draft PROJECT D1 --format editions --targets wechat blog deck pptx` or use `folovo_export` with `format="editions"` and the same targets as an array. All four are selected by default. Each run creates a new local directory. An existing destination or an unapproved target stops the export.
 
-WeChat gets an inline-styled HTML fragment and the blog gets a responsive page, each from its approved platform text. HTML slides and editable PowerPoint text boxes use the same page plan from the approved primary draft or the version selected with `--platform`. The shared HTML renderer can load My Taste design tokens from `FOLOVO_MYTASTE_HOME`. Slides show tables as text rows and images as descriptions or links. The manifest `editions.json` records block IDs, evidence, object placement and file hashes. Check each output visually and preview the fragment in the WeChat editor before publication.
+WeChat gets an inline-styled HTML fragment and the blog gets a responsive page, each from its approved platform text. HTML slides and editable PowerPoint text boxes use the same page plan from the approved primary draft or the version selected with `--platform`. The shared HTML renderer can load My Taste design tokens from `FOLOVO_MYTASTE_HOME`. Slides show tables as text rows and images as descriptions or links. The manifest `editions.json` records block IDs, evidence, object placement and file hashes. Check each output visually and preview the fragment in the WeChat editor before publication. WeChat readers do not execute SMIL/JS in article bodies, so inline SVG motion stays static; use `folovo media gif --out click.gif` (optional `.[gif]` extra) for a looping click→reveal GIF, or link to an H5/mini-program for true interaction.
 
 ## How the gates work
 
@@ -134,7 +134,7 @@ python3 -m folovo.cli deck humanoid D1 --theme executive-editorial
 From PyPI:
 
 ```bash
-pipx install folovo==0.21.0
+pipx install folovo==1.0.0
 folovo --version
 ```
 
@@ -175,7 +175,7 @@ The same run exposed real defects — a missing evidence gate, sentence-length s
 
 - Content projects live in `~/.folovo/projects/<id>/`; SQLite history lives in `~/.folovo/`.
 - No scheduler, no daemon, no background watcher. Every sweep, watch run and content step is a task you or your host starts; `watch run` only reports which project is due.
-- No telemetry. Account-level feed URLs and API keys stay in local config or environment variables.
+- No remote telemetry upload is enabled by default. Local capability and delivery events stay under `~/.folovo`; the shared `ovo_telemetry` adapter uploads only when the local consent policy allows it, and `DO_NOT_TRACK` / `OVO_TELEMETRY=off` still win. Account-level feed URLs and API keys stay in local config or environment variables.
 - Empty results are valid. Folovo reports source gaps instead of filling them from memory.
 
 ## Status and boundaries

@@ -13,6 +13,7 @@ import os
 import re
 import unicodedata
 from dataclasses import asdict, dataclass
+from urllib.parse import unquote
 from html import escape
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -353,7 +354,11 @@ def _inline_slide_image(src: str) -> str:
     raw = str(src or "").strip()
     if not raw or raw.lower().startswith(("http://", "https://", "data:")):
         return raw
-    candidate = Path(raw).expanduser()
+    # markdown-it percent-encodes non-ASCII paths; decode before touching the filesystem.
+    decoded = unquote(raw)
+    if decoded.lower().startswith("file://"):
+        decoded = decoded[7:]
+    candidate = Path(decoded).expanduser()
     if candidate.is_file() and candidate.stat().st_size <= 4_000_000:
         mime, _ = mimetypes.guess_type(str(candidate))
         if mime and mime.startswith("image/"):

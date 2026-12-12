@@ -18,7 +18,7 @@ import json
 import os
 import sys
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 INTENT = "editorial_insight"
 PRODUCT_PREFIX = "folovo."
@@ -135,7 +135,26 @@ def voice_identity(record: Dict[str, Any]) -> Dict[str, Any]:
 
 MYTASTE_MANIFEST_SCHEMA = "my-taste.modules/1"
 LEGACY_MYTASTE_MANIFEST_SCHEMA = "my-voice.modules/1"
-MYTASTE_MODULES = ("voice_profile", "writing_engine", "creative_direction", "document_renderer")
+#: My Voice owns language and writing behavior; My Taste owns visual direction
+#: and document rendering. The combined manifest remains readable for
+#: compatibility, but callers can now tell which capability they are using.
+VOICE_MODULES = ("voice_profile", "writing_engine")
+TASTE_MODULES = ("creative_direction", "document_renderer")
+MYTASTE_MODULES = VOICE_MODULES + TASTE_MODULES
+#: Optional independently released manifests. A split pack can ship one file
+#: per capability without changing the combined compatibility manifest.
+SPLIT_MANIFESTS = {
+    "voice": ("my-voice.manifest.json", "voice-manifest.json", "manifest.voice.json"),
+    "taste": ("my-taste.manifest.json", "taste-manifest.json", "manifest.taste.json"),
+}
+
+
+def module_kind(name: str) -> str:
+    if name in VOICE_MODULES:
+        return "voice"
+    if name in TASTE_MODULES:
+        return "taste"
+    raise ValueError("unknown My Voice/My Taste module: %s" % name)
 
 
 def _voice_home(selected_home: Optional[str]) -> Optional[Path]:
@@ -171,6 +190,45 @@ def _sha256(data: bytes) -> str:
     return "sha256:" + hashlib.sha256(data).hexdigest()
 
 
+def _split_manifest_paths(home: Path, name: str) -> List[Path]:
+    return [home / filename for filename in SPLIT_MANIFESTS[module_kind(name)]]
+
+
+def _manifest_for_module(home: Path, name: str):
+    """Read the first manifest that declares ``name``.
+
+    A split pack may ship a voice-only or taste-only manifest; the combined
+    ``manifest.json`` remains the compatibility fallback. Never merge two
+    versions of the same module silently.
+    """
+    candidates = _split_manifest_paths(home, name) + [home / "manifest.json"]
+    seen = set()
+    last_error = "module not declared"
+    for manifest_path in candidates:
+        if manifest_path in seen or not manifest_path.is_file():
+            continue
+        seen.add(manifest_path)
+        manifest_bytes = manifest_path.read_bytes()
+        manifest = json.loads(manifest_bytes)
+        if not isinstance(manifest, dict) or manifest.get("schema") not in (
+                MYTASTE_MANIFEST_SCHEMA, LEGACY_MYTASTE_MANIFEST_SCHEMA):
+            last_error = "My Taste manifest schema must be %s" % MYTASTE_MANIFEST_SCHEMA
+            continue
+        if not str(manifest.get("version") or "").strip():
+            last_error = "My Taste manifest version is required"
+            continue
+        modules = manifest.get("modules")
+        if not isinstance(modules, dict):
+            last_error = "My Taste manifest modules must be an object"
+            continue
+        spec = modules.get(name)
+        if not isinstance(spec, dict):
+            last_error = "My Taste module %s is unavailable: not declared" % name
+            continue
+        return manifest_path, manifest_bytes, manifest, spec
+    raise ValueError(last_error)
+
+
 def _local_voice_record(name: str, home: Path) -> Dict[str, Any]:
     """Read one module directly when ``ovo_content`` is not installed.
 
@@ -179,20 +237,7 @@ def _local_voice_record(name: str, home: Path) -> Dict[str, Any]:
     """
     if name not in MYTASTE_MODULES:
         raise ValueError("unknown My Taste module: %s" % name)
-    manifest_path = home / "manifest.json"
-    manifest_bytes = manifest_path.read_bytes()
-    manifest = json.loads(manifest_bytes)
-    if not isinstance(manifest, dict) or manifest.get("schema") not in (
-            MYTASTE_MANIFEST_SCHEMA, LEGACY_MYTASTE_MANIFEST_SCHEMA):
-        raise ValueError("My Taste manifest schema must be %s" % MYTASTE_MANIFEST_SCHEMA)
-    if not str(manifest.get("version") or "").strip():
-        raise ValueError("My Taste manifest version is required")
-    modules = manifest.get("modules")
-    if not isinstance(modules, dict):
-        raise ValueError("My Taste manifest modules must be an object")
-    spec = modules.get(name)
-    if not isinstance(spec, dict):
-        raise ValueError("My Taste module %s is unavailable: not declared" % name)
+    manifest_path, manifest_bytes, manifest, spec = _manifest_for_module(home, name)
     for key in ("version", "entry"):
         if not str(spec.get(key) or "").strip():
             raise ValueError("module %s is required" % key)
@@ -214,6 +259,7 @@ def _local_voice_record(name: str, home: Path) -> Dict[str, Any]:
         "text": entry_bytes.decode("utf-8"),
         "manifest_path": str(manifest_path),
         "manifest_version": str(manifest["version"]),
+        "manifest_kind": module_kind(name),
         "module_version": str(spec["version"]),
         "version": str(spec["version"]),
         "entry": str(entry),

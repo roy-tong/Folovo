@@ -56,6 +56,7 @@ folovo export-draft PROJECT D1 --format editions --targets wechat blog deck pptx
 MCP 使用 `folovo_export`，传 `format="editions"` 和 `targets=["wechat","blog","deck","pptx"]`。省略 targets 默认导出四种格式。用 `--out` 指定一个新目录，默认在项目 exports 下创建独立目录。任一目标缺少批准或渲染失败，整包停止，已有导出保留。
 
 - `wechat.html` 是适合粘贴到公众号编辑器的内联样式片段，`blog.html` 是带响应式排版和章节导航的独立页面。两者按平台读取获批文案。缺少博客变体时可只选 `--targets wechat deck pptx`。
+- 公众号阅读页不执行 SMIL/JS 时，用 `folovo media gif --title "点击卡片查看" --detail "这是点击后显示的内容" --out click.gif` 生成点击互动循环动图（需要 `python3 -m pip install '.[gif]'`）；真实点击交互请用 H5/小程序链接。
 - `deck.html` 与 `deck.pptx` 按主稿或 `--platform` 指定的批准稿共同分页。HTML 演示由 `ovo_content` 内置渲染器生成。设置 `FOLOVO_MYTASTE_HOME` 可加载本机 My Taste 的设计令牌。PPTX 使用原生文本框和来源链接。演示版将表格转为逐行文字，图片采用替代文字或链接，原链接进入清单和讲者备注。自由构图请使用 `deck --tier creative`。
 - `editions.json` 记录各目标所用的稿件、审查、内容哈希、区块、引用、分页、对象坐标和文件哈希。区块标识基于内容和同内容出现次数。输出等待视觉复核，公众号还需在编辑器检查链接与图片。此命令只写本地文件。
 
@@ -142,7 +143,7 @@ python3 -m folovo.cli deck humanoid D1 --theme executive-editorial
 从 PyPI 安装：
 
 ```bash
-pipx install folovo==0.21.0
+pipx install folovo==1.0.0
 folovo --version
 ```
 
@@ -172,7 +173,7 @@ folovo-mcp
 
 - 内容项目在 `~/.folovo/projects/<id>/`，SQLite 历史在 `~/.folovo/`。
 - 没有定时任务、守护进程或后台监听。每次 sweep、watch run 和内容步骤都由你或宿主显式发起；`watch run` 只报告到期项目。
-- 没有遥测。账号级 feed URL 和 API key 只留在本地配置或环境变量。
+- 默认不上传远程遥测。能力与交付事件先记录在本地 `~/.folovo`；只有本地同意策略允许时才经共享 `ovo_telemetry` 适配器上传，`DO_NOT_TRACK` / `OVO_TELEMETRY=off` 仍然优先。账号级 feed URL 和 API key 只留在本地配置或环境变量。
 - 空结果也是结果。Folovo 报告信源缺口，不凭记忆补数据。
 
 ## 状态与边界

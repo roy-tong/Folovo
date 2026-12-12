@@ -1,30 +1,30 @@
 """WeChat Official Account (mp.weixin.qq.com) production frontend renderer.
 
-Handles real WeChat editor constraints automatically:
-- 100% concrete inline hex styles (no <style>, no var(--*), no CSS grid, no position:fixed);
-- Dark themes automatically adapt their accent onto WeChat's light reading canvas
-  so pasted text is never invisible white-on-white;
-- External <a href> links outside mp.weixin.qq.com are converted to footnote
-  references with plain-text URLs listed at the bottom;
-- Images become responsive full-width <figure> cards with centered captions;
-- Tables sit inside horizontal-scroll <section> wrappers for 375px phone screens.
+Theme-aware projection of the shared document IR. Editor compatibility
+transforms (list markers, quote/section, table/code width exemptions, local
+image decoding, SVG wrapper and the multi-image grid) live in
+:mod:`folovo.wechat_compat` so they can be reused and audited independently.
 """
 from __future__ import annotations
 
-import base64
-import mimetypes
 import re
 from html import escape
-from pathlib import Path
 from typing import Dict, List, Tuple
 from urllib.parse import urlsplit
 
 from .. import design, knowledge
 from ..document_ir import CompiledDocument, is_http_url
+from ..wechat_compat import (
+    enhance_svg,
+    fix_code_blocks,
+    group_image_sections,
+    inline_local_image,
+    replace_blockquotes,
+    wrap_tables,
+)
 
 _ANCHOR_RE = re.compile(r'<a\b[^>]*\bhref=["\']([^"\']+)["\'][^>]*>(.*?)</a>', re.I | re.S)
 _IMG_P_RE = re.compile(r"<p\b[^>]*>\s*(<img\b[^>]*>)\s*</p>", re.I)
-_IMG_TAG_RE = re.compile(r"<img\b([^>]*)>", re.I)
 _ATTR_SRC_RE = re.compile(r'\bsrc=["\']([^"\']+)["\']', re.I)
 _ATTR_ALT_RE = re.compile(r'\balt=["\']([^"\']*)["\']', re.I)
 
@@ -72,49 +72,43 @@ def _inline_styles(p: Dict[str, str]) -> Dict[str, str]:
             f"border-left:4px solid {p['accent']};color:{p['ink']};font-weight:700"
         ),
         "h3": f"font-size:17px;line-height:1.45;margin:26px 0 10px;color:{p['accent']};font-weight:700",
-        "p": "margin:0 0 18px;letter-spacing:0.02em",
-        "strong": f"font-weight:700;color:{p['ink']}",
-        "ul": "margin:0 0 18px;padding-left:22px",
-        "ol": "margin:0 0 18px;padding-left:22px",
-        "li": "margin:0 0 8px",
+        "p": "margin:0 0 18px;letter-spacing:0.02em;text-align:justify",
+        "strong": "font-weight:700;color:inherit",
+        "ul": "margin:0 0 18px;padding-left:25px;list-style-type:disc;list-style-position:outside",
+        "ol": "margin:0 0 18px;padding-left:25px;list-style-type:decimal;list-style-position:outside",
+        "li": "margin:0 0 8px;display:list-item",
         "blockquote": (
             f"margin:22px 0;padding:12px 16px;background:{p['surface']};"
             f"border-left:3px solid {p['accent']};color:{p['muted']};border-radius:0 4px 4px 0"
         ),
         "code": (
             f"font-family:Menlo,Consolas,monospace;font-size:13.5px;background:{p['code_bg']};"
-            f"color:{p['ink']};padding:2px 6px;border-radius:3px"
+            f"color:{p['ink']};padding:2px 6px;border-radius:3px;"
+            "text-align:left;letter-spacing:0;word-spacing:0"
         ),
         "pre": (
             f"margin:18px 0;padding:14px 16px;background:{p['code_bg']};border:1px solid {p['line']};"
             f"border-radius:6px;white-space:pre-wrap;overflow-wrap:anywhere;overflow-x:auto;"
-            f"font-family:Menlo,Consolas,monospace;font-size:13px;line-height:1.6"
+            f"text-align:left;font-family:Menlo,Consolas,monospace;font-size:13px;line-height:1.6"
         ),
         "hr": f"border:none;border-top:1px solid {p['line']};margin:28px 0",
-        "img": "display:block;width:100%;max-width:100%;height:auto;border-radius:6px;margin:0 auto",
+        "img": (
+            "display:block;width:100%;max-width:100%;height:auto;border-radius:6px;"
+            "margin:0 auto;box-sizing:border-box"
+        ),
         "table": (
-            f"border-collapse:collapse;width:100%;min-width:320px;font-size:14px;"
+            f"border-collapse:collapse;width:100%;min-width:100%;font-size:14px;"
             f"line-height:1.55;margin:0"
         ),
         "th": (
             f"padding:8px 10px;border:1px solid {p['line']};background:{p['surface']};"
             f"color:{p['ink']};font-weight:700;text-align:left;white-space:nowrap"
         ),
-        "td": f"padding:8px 10px;border:1px solid {p['line']};color:{p['ink']};vertical-align:top",
+        "td": (
+            f"padding:8px 10px;border:1px solid {p['line']};color:{p['ink']};"
+            "vertical-align:top;word-break:keep-all"
+        ),
     }
-
-
-def _maybe_inline_local_image(src: str) -> str:
-    raw = str(src or "").strip()
-    if not raw or raw.lower().startswith(("http://", "https://", "data:")):
-        return raw
-    candidate = Path(raw).expanduser()
-    if candidate.is_file() and candidate.stat().st_size <= 3_000_000:
-        mime, _ = mimetypes.guess_type(str(candidate))
-        if mime and mime.startswith("image/"):
-            b64 = base64.b64encode(candidate.read_bytes()).decode("ascii")
-            return f"data:{mime};base64,{b64}"
-    return raw
 
 
 def _rewrite_external_links(html: str, p: Dict[str, str], footnotes: List[Tuple[str, str]]) -> str:
@@ -146,7 +140,7 @@ def _enhance_images(html: str, p: Dict[str, str], embed_local: bool) -> str:
         src = src_m.group(1) if src_m else ""
         alt = alt_m.group(1).strip() if alt_m else ""
         if embed_local and src:
-            inlined = _maybe_inline_local_image(src)
+            inlined = inline_local_image(src)
             if inlined != src:
                 tag = _ATTR_SRC_RE.sub(f'src="{inlined}"', tag, count=1)
         caption = (
@@ -157,18 +151,6 @@ def _enhance_images(html: str, p: Dict[str, str], embed_local: bool) -> str:
         return f'<figure style="margin:20px 0;padding:0;text-align:center">{tag}{caption}</figure>'
 
     return _IMG_P_RE.sub(lambda m: render_figure(m.group(1)), html)
-
-
-def _wrap_tables(html: str) -> str:
-    if "<table" not in html:
-        return html
-    html = re.sub(
-        r"(<table\b[^>]*>.*?</table>)",
-        r'<section style="overflow-x:auto;-webkit-overflow-scrolling:touch;margin:18px 0">\1</section>',
-        html,
-        flags=re.I | re.S,
-    )
-    return html
 
 
 def _source_lines(document: CompiledDocument, p: Dict[str, str], footnotes: List[Tuple[str, str]]) -> List[str]:
@@ -207,13 +189,27 @@ def render_wechat(document: CompiledDocument, *, theme: str = "", embed_local_im
         html = _rewrite_external_links(block.markup, palette, footnotes)
         for tag, style in styles.items():
             html = re.sub(f"<{tag}(?=[ >])", f'<{tag} style="{style}"', html)
+        html = replace_blockquotes(html)
         html = _enhance_images(html, palette, embed_local_images)
-        html = _wrap_tables(html)
+        html = wrap_tables(html)
+        html = fix_code_blocks(html)
+        if "<svg" in html.lower():
+            html = enhance_svg(html)
         body.append(f'<section id="{block.key}">{html}</section>')
     body.extend(_source_lines(document, palette, footnotes))
-    content = "\n".join(body)
+    content = group_image_sections("\n".join(body))
     return (
         f'<section style="font-family:-apple-system,BlinkMacSystemFont,\'PingFang SC\',\'Hiragino Sans GB\',sans-serif;'
         f'font-size:16px;line-height:1.85;color:{palette["ink"]};'
-        f'overflow-wrap:anywhere;padding:0 6px">' + content + "</section>"
+        f'overflow-wrap:anywhere;padding:0 6px;box-sizing:border-box;max-width:100%;margin:0 auto">'
+        + content + "</section>"
     )
+
+
+# Private aliases kept for callers that patched the renderer internals.
+_maybe_inline_local_image = inline_local_image
+_wrap_tables = wrap_tables
+_replace_blockquotes = replace_blockquotes
+_enhance_svg = enhance_svg
+_group_image_sections = group_image_sections
+_fix_code_blocks = fix_code_blocks

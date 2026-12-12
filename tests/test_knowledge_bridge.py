@@ -309,3 +309,76 @@ class KnowledgeBridgeTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ModuleBoundaryTest(unittest.TestCase):
+    def test_voice_and_taste_modules_are_separate_capabilities(self):
+        from folovo import knowledge
+
+        self.assertEqual(("voice_profile", "writing_engine"), knowledge.VOICE_MODULES)
+        self.assertEqual(("creative_direction", "document_renderer"), knowledge.TASTE_MODULES)
+        self.assertEqual("voice", knowledge.module_kind("writing_engine"))
+        self.assertEqual("taste", knowledge.module_kind("document_renderer"))
+        with self.assertRaises(ValueError):
+            knowledge.module_kind("unknown")
+
+
+class SplitManifestTest(unittest.TestCase):
+    def _home(self, root):
+        home = root / "skills" / "my-taste"
+        home.mkdir(parents=True)
+        (home / "voice.md").write_text("voice module", encoding="utf-8")
+        (home / "taste.md").write_text("taste module", encoding="utf-8")
+        return home
+
+    def test_voice_and_taste_can_ship_independent_manifests(self):
+        import json
+        import tempfile
+        from folovo import knowledge
+
+        with tempfile.TemporaryDirectory() as tmp:
+            home = self._home(Path(tmp))
+            (home / "voice-manifest.json").write_text(json.dumps({
+                "schema": "my-voice.modules/1", "version": "1.2.0",
+                "modules": {"voice_profile": {
+                    "version": "1.2.0", "entry": "voice.md",
+                    "inputs": ["feedback"], "outputs": ["voice"],
+                }},
+            }), encoding="utf-8")
+            (home / "taste-manifest.json").write_text(json.dumps({
+                "schema": "my-taste.modules/1", "version": "2.1.0",
+                "modules": {"document_renderer": {
+                    "version": "2.1.0", "entry": "taste.md",
+                    "inputs": ["deck_plan"], "outputs": ["html"],
+                }},
+            }), encoding="utf-8")
+            voice = knowledge.load_voice_module("voice_profile", home=str(home))
+            taste = knowledge.load_voice_module("document_renderer", home=str(home))
+        self.assertTrue(voice["available"])
+        self.assertTrue(taste["available"])
+        self.assertEqual("voice", voice["manifest_kind"])
+        self.assertEqual("taste", taste["manifest_kind"])
+        self.assertTrue(voice["manifest_path"].endswith("voice-manifest.json"))
+        self.assertTrue(taste["manifest_path"].endswith("taste-manifest.json"))
+
+    def test_combined_manifest_is_still_the_fallback(self):
+        import json
+        import tempfile
+        from folovo import knowledge
+
+        with tempfile.TemporaryDirectory() as tmp:
+            home = self._home(Path(tmp))
+            (home / "manifest.json").write_text(json.dumps({
+                "schema": "my-taste.modules/1", "version": "3.0.0",
+                "modules": {
+                    "voice_profile": {"version": "1", "entry": "voice.md",
+                                      "inputs": [], "outputs": []},
+                    "document_renderer": {"version": "2", "entry": "taste.md",
+                                          "inputs": [], "outputs": []},
+                },
+            }), encoding="utf-8")
+            voice = knowledge.load_voice_module("voice_profile", home=str(home))
+            taste = knowledge.load_voice_module("document_renderer", home=str(home))
+        self.assertTrue(voice["available"])
+        self.assertTrue(taste["available"])
+        self.assertTrue(voice["manifest_path"].endswith("manifest.json"))
