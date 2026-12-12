@@ -4,14 +4,14 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "folovo"
-version = "1.0.0"
+version = "1.1.0"
 description = "Folovo: from signal to folio. Keyword-driven multi-source content and document intelligence with local time series."
 readme = "README.md"
 requires-python = ">=3.9"
 license = { text = "MIT" }
 authors = [{ name = "Roy.Tong" }]
 keywords = ["content-production", "document-production", "reports", "presentations", "research", "intelligence", "rss", "aihot", "mcp", "agent-skill"]
-dependencies = ["ovo-lab>=1.0.0"]
+dependencies = ["ovo-lab>=1.1.0"]
 
 [project.urls]
 Homepage = "https://roy-tong.github.io/ovo/folovo/"
@@ -21,7 +21,7 @@ Documentation = "https://github.com/roy-tong/Folovo/tree/main/docs"
 Changelog = "https://github.com/roy-tong/Folovo/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
-telemetry = ["ovo-lab>=1.0.0"]
+telemetry = ["ovo-lab>=1.1.0"]
 extract = ["trafilatura", "feedparser", "beautifulsoup4", "lxml", "lxml_html_clean", "pypdf", "python-docx"]
 dedupe = ["rapidfuzz"]
 zh = ["jieba"]
@@ -30,8 +30,8 @@ editions = ["markdown-it-py>=3", "python-pptx>=1.0"]
 gif = ["Pillow>=10"]
 # Folovo Core is the base install. Professional adds the shared OVO Lab reviewers
 # (deck, language, evidence boundary); Creative also needs a local My Taste renderer.
-professional = ["ovo-lab>=1.0.0"]
-creative = ["ovo-lab>=1.0.0", "markdown-it-py"]
+professional = ["ovo-lab>=1.1.0"]
+creative = ["ovo-lab>=1.1.0", "markdown-it-py"]
 
 [project.scripts]
 folovo = "folovo.cli:main"

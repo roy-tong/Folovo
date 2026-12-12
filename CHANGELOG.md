@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.1.0 — 2026-12-12
+
+### Fixed
+
+- Sanitized custom CSS and blocked `</style>` escape, credential URLs and unsafe inline script CSP; added render provenance and strict CSP.
+- Hardened document fallback links and Windows publication lock timeout.
+
+### Added
+
+- `folovo.contracts` C-01 document/proof builders and Askovo→Folovo / Folovo→Vidovo handoff contracts.
+
+### Verification
+
+- 292 tests pass (14 skipped); XSS/CSP, split voice/taste and contract tests pass.
+
 ## 1.0.0 — 2026-12-12
 
 ### Added

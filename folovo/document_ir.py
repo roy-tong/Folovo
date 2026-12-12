@@ -264,17 +264,43 @@ def _blocks_from_groups(parser: Any, env: Dict[str, Any], groups: List[list],
 # Standard-library fallback parser
 # ---------------------------------------------------------------------------
 
+def _safe_fallback_url(url: str) -> str:
+    raw = str(url or "").strip()
+    compact = re.sub(r"[\x00-\x20\x7f]+", "", raw).lower()
+    if re.match(r"^(javascript|vbscript|file|data:text/html|data:image/svg)", compact):
+        return ""
+    if compact.startswith("data:") and not compact.startswith("data:image/"):
+        return ""
+    # Block credential-bearing URLs like https://user:pass@host
+    if re.match(r"^https?://[^/]*@", compact) or compact.startswith("//") and "@" in compact.split("/", 3)[2]:
+        return ""
+    return raw
+
+
 def _fallback_inline_html(text: str) -> str:
-    """Very small inline renderer: escape first, then links/images/code/emphasis."""
+    """Very small inline renderer: escape first, then safe links/images/code/emphasis."""
     value = escape(text, quote=False)
+
+    def _img(match):
+        safe = _safe_fallback_url(match.group(2))
+        if not safe:
+            return escape(match.group(1))
+        return '<img src="%s" alt="%s">' % (escape(safe, quote=True), escape(match.group(1), quote=True))
+
+    def _link(match):
+        safe = _safe_fallback_url(match.group(2))
+        if not safe:
+            return match.group(1)
+        return '<a href="%s">%s</a>' % (escape(safe, quote=True), match.group(1))
+
     value = re.sub(
         r"!\[([^\]]*)\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)",
-        lambda match: '<img src="%s" alt="%s">' % (escape(match.group(2)), escape(match.group(1))),
+        _img,
         value,
     )
     value = re.sub(
         r"\[([^\]]+)\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)",
-        lambda match: '<a href="%s">%s</a>' % (escape(match.group(2)), match.group(1)),
+        _link,
         value,
     )
     value = re.sub(r"`([^`]+)`", lambda match: "<code>%s</code>" % match.group(1), value)
