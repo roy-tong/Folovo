@@ -59,7 +59,7 @@ class PackagingTest(unittest.TestCase):
     def test_pyproject_declares_professional_and_creative_extras(self):
         text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
         self.assertIn("professional = [", text)
-        self.assertIn("ovo-lab>=1.0.0", text)
+        self.assertIn("ovo-lab>=1.1.0", text)
         self.assertIn("creative = [", text)
 
     def test_profile_command_is_in_the_cli(self):

@@ -179,14 +179,28 @@ def _creative_text(slides: List[Dict[str, Any]]) -> str:
     return "\n".join(parser.parts)
 
 
+def _creative_shell_with_report(
+    title: str, css: str, slides: List[Dict[str, Any]], canvas: Dict[str, Any],
+    theme: str = "executive-editorial", themes_css: str = "", *,
+    source: str = "folovo-creative", source_version: str = "",
+) -> tuple:
+    """Render measured deck via shared slide_renderer and capture HTML safety provenance."""
+    from ovo_content import slide_renderer
+
+    if hasattr(slide_renderer, "render_measured_deck_with_report"):
+        return slide_renderer.render_measured_deck_with_report(
+            title, css, slides, canvas, theme=theme, themes_css=themes_css,
+            source=source, source_version=source_version)
+    html_doc = slide_renderer.render_measured_deck(
+        title, css, slides, canvas, theme=theme, themes_css=themes_css)
+    return html_doc, {"mode": "sanitized", "allow_external_resources": False,
+                      "source": source, "source_version": source_version}
+
+
 def _creative_shell(title: str, css: str, slides: List[Dict[str, Any]],
                     canvas: Dict[str, Any], theme: str = "executive-editorial",
                     themes_css: str = "") -> str:
-    """Compatibility wrapper over the shared measured-deck renderer."""
-    from ovo_content.slide_renderer import render_measured_deck
-
-    return render_measured_deck(title, css, slides, canvas, theme=theme,
-                                themes_css=themes_css)
+    return _creative_shell_with_report(title, css, slides, canvas, theme=theme, themes_css=themes_css)[0]
 
 
 def _creative_brief_for_renderer(brief: Dict[str, Any],
@@ -395,11 +409,11 @@ def apply_creative(project_id: str, draft_id: str, response: Dict[str, Any],
             themes_css = (Path(home) / "assets" / "themes.css").read_text(encoding="utf-8")
         except OSError:
             themes_css = ""
-    html = _creative_shell(
+    html, html_safety_report = _creative_shell_with_report(
         str(brief.get("title") or "Folovo Creative Deck"), css, slides, canvas,
-        theme=str(brief.get("theme") or "executive-editorial"),
-        themes_css=themes_css,
-    )
+        theme=str(brief.get("theme") or "executive-editorial"), themes_css=themes_css,
+        source=str(brief.get("source") or "folovo-creative"),
+        source_version=str((plan.get("module") or {}).get("version") or ""))
     html_path = package / "deck.html"
     html_path.write_text(html, encoding="utf-8")
     renderer_name = "ovo_content"
@@ -420,6 +434,8 @@ def apply_creative(project_id: str, draft_id: str, response: Dict[str, Any],
         },
         "brief": str(brief_path), "plan": str(plan_path),
         "notes": str(notes_path), "html": str(html_path),
+        "html_sha256": html_safety_report.get("html_sha256", ""),
+        "html_safety": html_safety_report,
         "metric_binding": qa.get("metric_binding"),
         "deck_review": {"path": str(review_path),
                         "verdict": deck_review.get("verdict"),

@@ -158,9 +158,28 @@ def render_blog(document: CompiledDocument, *, theme: str = "", embed_local_imag
         "</header>"
     )
     switcher = _theme_switcher(chosen)
+    csp_tag = (
+        '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; '
+        "img-src 'self' data: https:; style-src 'unsafe-inline' 'self' data:; "
+        "script-src 'none'; font-src 'self' data:; connect-src 'none'; "
+        "frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'\">"
+    )
+    try:
+        from ovo_content import html_safety as _hs
+
+        css, _ = _hs.sanitize_css(css, allow_external=False)
+        script_hashes = []
+        s_start = switcher.find("<script>")
+        s_end = switcher.find("</script>")
+        if s_start >= 0 and s_end > s_start:
+            script_hashes.append(_hs.script_csp_hash(switcher[s_start + len("<script>"):s_end]))
+        csp_tag = _hs.csp_meta(allow_external=True, script_hashes=script_hashes)
+    except ImportError:
+        pass
     return (
         f'<!doctype html><html lang="zh-CN" data-theme="{escape(chosen)}"><head><meta charset="utf-8">'
         f'<meta name="viewport" content="width=device-width,initial-scale=1">'
+        f'{csp_tag}'
         f'<title>{escape(document.title)}</title>'
         f'<style>{css}</style></head><body>'
         f'<div class="ov-shell">{masthead}<div class="{layout_cls}">{nav}<article>{body}</article></div></div>'

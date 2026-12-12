@@ -157,18 +157,23 @@ def module_kind(name: str) -> str:
     raise ValueError("unknown My Voice/My Taste module: %s" % name)
 
 
-def _voice_home(selected_home: Optional[str]) -> Optional[Path]:
+def _voice_home(selected_home: Optional[str], *, kind: Optional[str] = None) -> Optional[Path]:
     home = Path.home()
     if selected_home:
         path = Path(selected_home).expanduser()
         return path if path.is_dir() else None
-    for candidate in (
+    voice_dirs = (
+        home / ".agents" / "skills" / "my-voice",
+        home / ".config" / "ovo" / "my-voice",
+        home / ".codex" / "skills" / "my-voice",
+    )
+    taste_dirs = (
         home / ".agents" / "skills" / "my-taste",
         home / ".config" / "ovo" / "my-taste",
         home / ".codex" / "skills" / "my-taste",
-        home / ".agents" / "skills" / "my-voice",
-        home / ".config" / "ovo" / "my-voice",
-    ):
+    )
+    order = (*voice_dirs, *taste_dirs) if kind == "voice" else (*taste_dirs, *voice_dirs)
+    for candidate in order:
         if candidate.is_dir():
             return candidate
     return None
@@ -272,17 +277,39 @@ def _local_voice_record(name: str, home: Path) -> Dict[str, Any]:
 
 
 def load_voice_module(name: str, home: Optional[str] = None) -> Dict[str, Any]:
-    """Load actual module text and identity, with a legacy shared-layer fallback."""
-    selected_home = (home or os.environ.get("FOLOVO_MYTASTE_HOME")
-                     or os.environ.get("OVO_MYTASTE_HOME") or os.environ.get("MYTASTE_HOME")
-                     or os.environ.get("FOLOVO_MYVOICE_HOME") or os.environ.get("OVO_MYVOICE_HOME")
-                     or os.environ.get("MYVOICE_HOME") or None)
+    """Load actual module text and identity, routing voice vs taste homes by module_kind."""
+    try:
+        kind = module_kind(name)
+    except ValueError:
+        kind = "taste"
+    if home:
+        selected_home: Optional[str] = home
+    elif kind == "voice":
+        selected_home = (
+            os.environ.get("FOLOVO_MYVOICE_HOME")
+            or os.environ.get("OVO_MYVOICE_HOME")
+            or os.environ.get("MYVOICE_HOME")
+            or os.environ.get("FOLOVO_MYTASTE_HOME")
+            or os.environ.get("OVO_MYTASTE_HOME")
+            or os.environ.get("MYTASTE_HOME")
+            or None
+        )
+    else:
+        selected_home = (
+            os.environ.get("FOLOVO_MYTASTE_HOME")
+            or os.environ.get("OVO_MYTASTE_HOME")
+            or os.environ.get("MYTASTE_HOME")
+            or os.environ.get("FOLOVO_MYVOICE_HOME")
+            or os.environ.get("OVO_MYVOICE_HOME")
+            or os.environ.get("MYVOICE_HOME")
+            or None
+        )
     if selected_home and not Path(selected_home).expanduser().is_dir():
         return {"name": name, "home": selected_home, "text": "", "available": False,
                 "reason": "configured My Taste home is not a directory: %s" % selected_home}
     module = shared_voice_modules()
     if module is None or getattr(module, "MANIFEST_SCHEMA", None) == LEGACY_MYTASTE_MANIFEST_SCHEMA:
-        root = _voice_home(selected_home)
+        root = _voice_home(selected_home, kind=kind)
         if root is None:
             return {"name": name, "home": selected_home or "", "text": "",
                     "available": False, "reason": "My Taste home not found"}
