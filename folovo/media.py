@@ -5,37 +5,94 @@ tap-to-reveal inline SVG stays static. This module builds the reliable
 cross-client fallback: a looping GIF that demonstrates the click → reveal
 interaction. Pillow is optional; a clean core install fails with an
 actionable install hint.
+
+Chinese text needs a CJK-capable font. Resolution order: ``--font`` /
+``FOLOVO_FONT``, a fixed list of platform paths, then fontconfig
+(``fc-match``) on Linux. CI installs ``fonts-noto-cjk`` on Ubuntu and runs
+the renderer on macOS and Windows, so all three families are exercised.
 """
 from __future__ import annotations
 
+import os
+import shutil
+import subprocess
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Iterator, Optional
+
+FONT_ENV = "FOLOVO_FONT"
 
 _FONT_CANDIDATES = (
     "/System/Library/Fonts/STHeiti Medium.ttc",
     "/System/Library/Fonts/PingFang.ttc",
     "/System/Library/Fonts/Hiragino Sans GB.ttc",
+    "/System/Library/Fonts/Supplemental/Songti.ttc",
     "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+    "/usr/share/fonts/opentype/noto/NotoSansCJKsc-Regular.otf",
     "/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc",
+    "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
+    "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc",
+    "/usr/share/fonts/truetype/arphic/uming.ttc",
     "C:/Windows/Fonts/msyh.ttc",
+    "C:/Windows/Fonts/msyhbd.ttc",
+    "C:/Windows/Fonts/simhei.ttf",
 )
+
+_INSTALL_HINT = (
+    "未找到中文字体。请用 --font 指定 .ttf/.ttc 路径，或设置 %s；"
+    "Linux 可安装 fonts-noto-cjk（apt-get install -y fonts-noto-cjk）。" % FONT_ENV
+)
+
+
+class FontUnavailableError(ValueError):
+    """No usable CJK font was found; the message names every remediation."""
+
+
+def _fontconfig_match() -> Optional[str]:
+    matcher = shutil.which("fc-match")
+    if not matcher:
+        return None
+    try:
+        done = subprocess.run(
+            [matcher, "-f", "%{file}", "Noto Sans CJK SC:lang=zh"],
+            capture_output=True, text=True, timeout=5,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    candidate = (done.stdout or "").strip()
+    if done.returncode == 0 and candidate and Path(candidate).is_file():
+        return candidate
+    return None
+
+
+def font_candidates(font_path: Optional[str] = None) -> Iterator[str]:
+    """Yield font paths in resolution order, without checking existence."""
+    explicit = (font_path or os.environ.get(FONT_ENV) or "").strip()
+    if explicit:
+        yield explicit
+    yield from _FONT_CANDIDATES
+    discovered = _fontconfig_match()
+    if discovered:
+        yield discovered
+
+
+def resolve_font(font_path: Optional[str] = None) -> str:
+    """Return the first readable CJK font path or raise :class:`FontUnavailableError`."""
+    for candidate in font_candidates(font_path):
+        if candidate and Path(candidate).expanduser().is_file():
+            return str(Path(candidate).expanduser())
+    raise FontUnavailableError(_INSTALL_HINT)
 
 
 def _font(size: int, font_path: Optional[str] = None):
     from PIL import ImageFont
 
-    candidates = [font_path] if font_path else []
-    candidates.extend(_FONT_CANDIDATES)
-    for candidate in candidates:
-        if not candidate:
-            continue
-        path = Path(candidate).expanduser()
-        if path.is_file():
-            try:
-                return ImageFont.truetype(str(path), size)
-            except OSError:
-                continue
-    raise ValueError("未找到中文字体；请用 --font 指定 .ttf/.ttc 路径")
+    path = resolve_font(font_path)
+    try:
+        return ImageFont.truetype(path, size)
+    except OSError as exc:  # pragma: no cover - unreadable but existing file
+        raise FontUnavailableError(
+            "%s 无法作为 TrueType 字体加载：%s" % (path, exc)
+        ) from exc
 
 
 def _center_text(draw, width: int, y: int, text: str, font, fill: str) -> None:
