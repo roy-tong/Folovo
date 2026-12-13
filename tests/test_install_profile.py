@@ -59,8 +59,15 @@ class PackagingTest(unittest.TestCase):
     def test_pyproject_declares_professional_and_creative_extras(self):
         text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
         self.assertIn("professional = [", text)
-        self.assertIn("ovo-lab>=1.1.0", text)
         self.assertIn("creative = [", text)
+        # `normalize_task_status_and_evidence` and `delegated_state_for_task_status`
+        # first appear in ovo-lab 1.1.1; the declared floor must not go below it.
+        import re
+
+        floors = [tuple(int(part) for part in match)
+                  for match in re.findall(r"ovo-lab>=(\d+)\.(\d+)\.(\d+)", text)]
+        self.assertTrue(floors)
+        self.assertGreaterEqual(min(floors), (1, 1, 1))
 
     def test_profile_command_is_in_the_cli(self):
         text = (ROOT / "folovo" / "cli.py").read_text(encoding="utf-8")
