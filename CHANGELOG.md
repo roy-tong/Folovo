@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.1.1 — 2026-12-13
+
+### Fixed
+
+- `folovo media gif` resolves CJK fonts from `--font` / `FOLOVO_FONT`, platform paths and fontconfig; a missing font fails with the install hint. CI renders on Ubuntu, macOS and Windows.
+- Declare `ovo-lab>=1.1.1` for the shared C-01 APIs.
+
+### Verification
+
+- 302 tests pass (15 skipped).
+
 ## 1.1.0 — 2026-12-12
 
 ### Fixed
