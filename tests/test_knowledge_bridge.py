@@ -179,6 +179,7 @@ class KnowledgeBridgeTest(unittest.TestCase):
             with mock.patch.dict(os.environ, {
                 "FOLOVO_HOME": str(Path(tmp) / "folovo"),
                 "FOLOVO_MYTASTE_HOME": str(home),
+                "FOLOVO_MYVOICE_HOME": str(home),
             }), mock.patch.object(knowledge, "shared_voice_modules", return_value=module):
                 project = projects.create_project("写一份有来源的草稿", title="Writing identity")
                 pack = generate.prompt_pack(project["id"], "draft")
@@ -206,6 +207,7 @@ class KnowledgeBridgeTest(unittest.TestCase):
             with mock.patch.dict(os.environ, {
                 "FOLOVO_HOME": str(Path(tmp) / "folovo"),
                 "FOLOVO_MYTASTE_HOME": str(home),
+                "FOLOVO_MYVOICE_HOME": str(home),
             }), mock.patch.object(knowledge, "shared_voice_modules", return_value=module):
                 project = projects.create_project("直接提交，没有 prompt", title="No prompt")
                 draft = generate.apply_response(project["id"], "draft", {"markdown": "# 直接草稿"})
@@ -226,6 +228,7 @@ class KnowledgeBridgeTest(unittest.TestCase):
             with mock.patch.dict(os.environ, {
                 "FOLOVO_HOME": str(Path(tmp) / "folovo"),
                 "FOLOVO_MYTASTE_HOME": str(home),
+                "FOLOVO_MYVOICE_HOME": str(home),
             }), mock.patch.object(knowledge, "shared_voice_modules", return_value=module):
                 project = projects.create_project("绑定签发时的模块", title="Prompt A")
                 pack = generate.prompt_pack(project["id"], "draft")
@@ -255,6 +258,7 @@ class KnowledgeBridgeTest(unittest.TestCase):
             with mock.patch.dict(os.environ, {
                 "FOLOVO_HOME": str(Path(tmp) / "folovo"),
                 "FOLOVO_MYTASTE_HOME": str(home),
+                "FOLOVO_MYVOICE_HOME": str(home),
             }), mock.patch.object(knowledge, "shared_voice_modules", return_value=module):
                 project = projects.create_project("变体也绑定签发模块", title="Variant prompt A")
                 generate.apply_response(project["id"], "draft", {"markdown": "# canonical"})
