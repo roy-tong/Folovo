@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.1.2 — 2026-12-13
+
+### Fixed
+
+- Isolate the voice/taste environment in the writing-engine identity test, so family CI with `MYVOICE_HOME` set still binds the temporary home.
+
+### Verification
+
+- 302 tests pass (15 skipped).
+
 ## 1.1.1 — 2026-12-13
 
 ### Fixed
