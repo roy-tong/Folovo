@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.3.0 — 2026-12-14
+
+### Added
+
+- **Unified Single-Tone Palette Discipline**: Studio decks now default to `rhythm="unified"` (single cohesive palette family per deck, preventing jarring dark/light jumps and multi-palette drift), guarded by `palette_drift` in `ovo.deck-review/1`.
+- **26 Content-Native Domain SVG Visuals** (via `ovo-lab>=1.3.0`): adds `receipt_audit`, `trust_boundary`, `spatial_projection`, `feedback_loop`, `protocol_sequence`, `gantt_schedule`, `fanout_architecture`, `metric_matrix`, and token-interpolated bespoke `svg`, guarded by `visual_kind_overuse` against repetitive generic templates.
+
+### Changed
+
+- Updated `skills/folovo/SKILL.md` (286/300 lines) with single-tone palette and content-native SVG authoring rules.
+- Requires `ovo-lab>=1.3.0`.
+
+### Verification
+
+- 304 tests pass (15 skipped); MCP surface stays at 12 tools; all 3 flagship BPs pass Chrome DOM audit with 0 errors and 0 warnings.
+
 ## 1.2.0 — 2026-12-14
 
 ### Added
