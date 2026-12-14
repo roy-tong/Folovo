@@ -31,31 +31,40 @@ PLAN_SCHEMA = "folovo.design-plan/1"
 REGISTRY_SCHEMA = "folovo.design-primitives/1"
 REGISTRY_FILE = Path(__file__).with_name("design_primitives.json")
 
-THEMES = (
-    "cloud-teal",
-    "mocha-lacquer",
-    "obsidian-signal",
-    "future-dusk",
-    "terracotta-atelier",
-    "klein-editorial",
-    "executive-editorial",
-    "venture-narrative",
-    "product-minimalism",
-    "technical-precision",
-    "research-intelligence",
-    "brand-keynote",
-)
+def _load_shared_themes() -> tuple:
+    mod = knowledge._load("design_systems")
+    if mod is not None and hasattr(mod, "DESIGN_SYSTEMS"):
+        return tuple(mod.DESIGN_SYSTEMS.keys())
+    return (
+        "cloud-teal", "mocha-lacquer", "obsidian-signal", "future-dusk",
+        "terracotta-atelier", "klein-editorial", "executive-editorial",
+        "venture-narrative", "product-minimalism", "technical-precision",
+        "research-intelligence", "brand-keynote", "cyber-mint",
+        "matcha-coral", "butter-cobalt", "acid-noir",
+    )
 
-THEME_ALIASES = {
-    "light": "executive-editorial",
-    "dark": "brand-keynote",
-    "swiss": "klein-editorial",
-    "luxury": "mocha-lacquer",
-    "hardware": "obsidian-signal",
-    "dusk": "future-dusk",
-    "warm": "terracotta-atelier",
-    "teal": "cloud-teal",
-}
+
+THEMES = _load_shared_themes()
+
+
+def _load_shared_aliases() -> Dict[str, str]:
+    base = {
+        "light": "executive-editorial", "dark": "brand-keynote", "swiss": "klein-editorial",
+        "luxury": "mocha-lacquer", "hardware": "obsidian-signal", "dusk": "future-dusk",
+        "warm": "terracotta-atelier", "teal": "cloud-teal", "mint": "cyber-mint",
+        "cyber": "cyber-mint", "optical": "cyber-mint", "matcha": "matcha-coral",
+        "coral": "matcha-coral", "consumer": "matcha-coral", "butter": "butter-cobalt",
+        "cobalt": "butter-cobalt", "saas": "butter-cobalt", "acid": "acid-noir",
+        "agent": "acid-noir", "crypto": "acid-noir", "vc": "venture-narrative",
+        "board": "executive-editorial",
+    }
+    mod = knowledge._load("design_systems")
+    if mod is not None and hasattr(mod, "THEME_ALIASES"):
+        base.update(mod.THEME_ALIASES)
+    return base
+
+
+THEME_ALIASES = _load_shared_aliases()
 
 
 def normalize_theme(value: str) -> str:
@@ -217,6 +226,38 @@ def list_themes() -> List[Dict[str, Any]]:
     if mod is not None:
         return mod.list_themes()
     return [theme_spec(name) for name in THEMES]
+
+
+def recommend_design(
+    *,
+    industry: str = "",
+    purpose: str = "",
+    audience: str = "",
+    text: str = "",
+    requested_theme: str = "",
+) -> Dict[str, Any]:
+    """Recommend palette, dual-polarity rhythm & alternatives by industry and purpose."""
+    mod = knowledge._load("design_systems")
+    if mod is not None and hasattr(mod, "recommend_design_system"):
+        return mod.recommend_design_system(
+            industry=industry,
+            purpose=purpose,
+            audience=audience,
+            text=text,
+            requested_theme=requested_theme,
+        )
+    chosen = choose_theme("business", requested_theme)
+    return {
+        "industry_detected": "general",
+        "purpose": purpose or "deck",
+        "theme": chosen,
+        "hero_theme": chosen,
+        "content_theme": chosen,
+        "rhythm": "editorial-contrast",
+        "alternatives": [],
+        "rationale": "fallback theme selection",
+        "spec": theme_spec(chosen),
+    }
 
 
 def _supports(primitive: Dict[str, Any], renderer_key: str) -> bool:

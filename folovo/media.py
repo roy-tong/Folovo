@@ -187,23 +187,89 @@ def build_click_gif(
     }
 
 
+def render_svg_asset(
+    source: str,
+    out: str,
+    *,
+    fmt: str = "png",
+    theme: str = "butter-cobalt",
+    width: int = 0,
+    height: int = 0,
+    bg: str = "",
+    frames: int = 12,
+    fps: int = 10,
+    chrome: str = "",
+) -> Dict[str, Any]:
+    """Render an .svg file, raw <svg> string, or visual-spec .json into PNG / GIF / MP4."""
+    import json
+    from . import knowledge
+
+    svg_media = knowledge._load("svg_media")
+    if svg_media is None:
+        raise RuntimeError("缺少共享 SVG 媒体引擎 ovo_content.svg_media")
+    raw = str(source or "").strip()
+    src_path = Path(raw).expanduser()
+    if src_path.is_file():
+        if src_path.suffix.lower() == ".json":
+            spec = json.loads(src_path.read_text(encoding="utf-8"))
+            return svg_media.render_visual_spec_to_asset(
+                spec, out, fmt=fmt, theme=theme, width=width, height=height, bg=bg, chrome=chrome,
+            )
+        raw = src_path.read_text(encoding="utf-8")
+    kind = str(fmt or "png").strip().lower()
+    if kind == "png":
+        return svg_media.render_svg_to_png(raw, out, width=width, height=height, theme=theme, bg=bg, chrome=chrome)
+    if kind == "gif":
+        return svg_media.render_svg_to_gif(
+            raw, out, width=width or 800, height=height, theme=theme, bg=bg, frames=frames, fps=fps, chrome=chrome,
+        )
+    if kind == "mp4":
+        return svg_media.render_svg_to_mp4(
+            raw, out, width=width or 1280, height=height, theme=theme, bg=bg, frames=max(16, frames), fps=max(12, fps), chrome=chrome,
+        )
+    raise ValueError(f"不支持的输出格式：{fmt}（支持 png / gif / mp4）")
+
+
+def register_media_subcommands(media_sub: Any, handler: Any) -> None:
+    """Register ``folovo media render`` without growing ``cli.py``."""
+    r_cmd = media_sub.add_parser("render", help="把 SVG 或声明式视觉 JSON 渲染为 2x PNG、循环动图 GIF 或可选 MP4")
+    r_cmd.add_argument("source", help=".svg 文件或 visual spec .json 路径")
+    r_cmd.add_argument("--out", required=True, help="输出文件路径（.png / .gif / .mp4）")
+    r_cmd.add_argument("--format", choices=["png", "gif", "mp4"], default="png")
+    r_cmd.add_argument("--theme", default="butter-cobalt")
+    r_cmd.add_argument("--width", type=int, default=0)
+    r_cmd.add_argument("--height", type=int, default=0)
+    r_cmd.add_argument("--bg", default="", help="背景色或 transparent")
+    r_cmd.add_argument("--frames", type=int, default=12)
+    r_cmd.add_argument("--fps", type=int, default=10)
+    r_cmd.set_defaults(func=handler)
+
+
 def cli_media(args) -> int:
     """CLI adapter kept here so ``folovo/cli.py`` stays within its size ratchet."""
     import json
     import sys
 
-    if getattr(args, "media_action", "") != "gif":
-        print("未知 media 动作；当前支持 gif", file=sys.stderr)
-        return 2
+    action = getattr(args, "media_action", "")
     try:
-        result = build_click_gif(
-            args.title or "点击卡片查看",
-            args.detail or "这是点击后显示的内容",
-            args.out,
-            duration_ms=args.duration_ms,
-            font_path=args.font,
-        )
-    except (OSError, ValueError) as exc:
+        if action == "gif":
+            result = build_click_gif(
+                args.title or "点击卡片查看",
+                args.detail or "这是点击后显示的内容",
+                args.out,
+                duration_ms=args.duration_ms,
+                font_path=args.font,
+            )
+        elif action == "render":
+            result = render_svg_asset(
+                args.source, args.out, fmt=args.format, theme=args.theme,
+                width=args.width, height=args.height, bg=args.bg,
+                frames=args.frames, fps=args.fps,
+            )
+        else:
+            print("未知 media 动作；当前支持 gif / render", file=sys.stderr)
+            return 2
+    except (OSError, ValueError, RuntimeError) as exc:
         print(str(exc), file=sys.stderr)
         return 2
     print(json.dumps(result, ensure_ascii=False, indent=2))

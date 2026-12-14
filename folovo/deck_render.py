@@ -122,29 +122,20 @@ def render_builtin_deck(
     target.mkdir(parents=True, exist_ok=True)
     theme = str(plan.theme or brief.get("theme") or "executive-editorial")
     colors = slide_renderer.load_theme_colors(theme, mytaste_home())
-    slide_fragments = [
-        {
-            "label": page.label or f"{page.index:02d}",
-            "title": page.title,
-            "role": page.role,
-            "theme": page.theme or theme,
-            "track": page.track,
-            "html": (
-                deck_plan.render_page_boxes_html(page.boxes, colors)
-                if page.boxes else page.html
-            ),
-        }
-        for page in plan.pages
-    ]
     html_path = target / "deck.html"
-    rendered = slide_renderer.render_html_deck(
-        plan.title or str(brief.get("title") or "Folovo Deck"),
-        slide_fragments,
-        theme=theme,
-        colors=colors,
-        out_path=html_path,
-        canvas=plan.canvas,
-    )
+    from . import deck_studio as _deck_studio
+    rendered = _deck_studio.render_builtin_studio_slides(plan, brief, theme, html_path)
+    if rendered is None:
+        slide_fragments = [
+            {"label": page.label or f"{page.index:02d}", "title": page.title, "role": page.role,
+             "theme": page.theme or theme, "track": page.track,
+             "html": deck_plan.render_page_boxes_html(page.boxes, colors) if page.boxes else page.html}
+            for page in plan.pages
+        ]
+        rendered = slide_renderer.render_html_deck(
+            plan.title or str(brief.get("title") or "Folovo Deck"), slide_fragments,
+            theme=theme, colors=colors, out_path=html_path, canvas=plan.canvas,
+        )
     manifest = dict(rendered["rendered_manifest"], html=str(html_path.resolve()))
     render_manifest_path = target / "render-manifest.json"
     render_manifest_path.write_text(

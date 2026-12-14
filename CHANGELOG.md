@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.2.0 — 2026-12-14
+
+### Added
+
+- **Folovo Studio Deck Engine** (`folovo/deck_studio.py`, `folovo deck --studio/--studio-catalog/--pptx/--animate-pptx`, `folovo_export format="studio"|"studio_catalog"`): 13 full-height balanced 16:9 slide layouts (including `cinema_dashboard`) with built-in Chrome layout inspection, PDF export, and editable PowerPoint export (`folovo/renderers/studio_pptx.py`).
+- **36 Curated Palettes & Art Director** (`folovo/design.py`): integrates all 36 palettes from `ovo-lab>=1.2.0` (low-saturation quiet luxury, haute-couture tri-color, darkroom clash, and WGSN 2026 systems) plus `recommend_design()` Industry × Purpose routing.
+- **Procedural SVG & Media Pipeline** (`folovo/media.py`, `folovo media render`): 32 inline icons and 18 procedural SVG visual primitives (including broadcast-grade 4D `band_timeline`, metallic gradient `spotlight_bars`, Bloomberg-style `cinematic_trend`, 3D `isometric_stack`, `radar`, `funnel`, `before_after`, and `terminal`/`dashboard` mockups) with deterministic 2× PNG, looping GIF, and optional MP4 rendering.
+
+### Changed
+
+- Upgraded built-in deck component renderer (`folovo/deck_render.py`) to emit Studio-grade HTML cards, typography, and SVG visuals.
+- Requires `ovo-lab>=1.2.0`.
+
+### Verification
+
+- 304 tests pass (15 skipped); MCP tool count stays at 12; `SKILL.md` stays within line budget (286/300).
+
 ## 1.1.2 — 2026-12-13
 
 ### Fixed

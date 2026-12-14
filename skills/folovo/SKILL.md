@@ -120,7 +120,8 @@ folovo export-draft PROJECT D1 --format editions --targets wechat blog deck pptx
 MCP 使用 `folovo_export`，传 `format="editions"` 和 `targets=["wechat","blog","deck","pptx"]`。省略 targets 默认导出四种格式。用 `--out` 指定一个新目录，默认在项目 exports 下创建独立目录。任一目标缺少批准或渲染失败，整包停止，已有导出保留。
 
 - `wechat.html` 是严格适配公众号编辑器的纯内联十六进制样式片段（无 `<style>` / CSS 变量 / CSS Grid，暗色主题自动映射为公众号浅底可读高对比，正文外链自动转脚标+文末纯文本 URL，宽表自动包手机端横向滚动容器，配图带居中图注并支持本地图内联）；`blog.html` 是带报头、宽屏悬浮目录、`<figure>` 图注、响应式表格、打印样式与 12 套主题即时切换的独立页面。
-- `deck.html` 与 `deck.pptx` 按主稿或 `--platform` 指定的批准稿共同分页；文稿中带图片时自动切换为「左文右图画框」图文分栏（本地图自动 base64 内联 / PPTX 原生 `add_picture` 嵌入），支持 12 套跨界配色与 6 种图形母题。`prompt` 与 `review` 自动生成按章节绑定的 `visual_plan`（配图类型、比例与找图/生图 brief），`editions.json` 同时记录三端 `frontend_compat` 适配体检结果。
+- `deck.html` 与 `deck.pptx` 按主稿或 `--platform` 指定的批准稿共同分页；文稿中带图片时自动切换为「左文右图画框」图文分栏（本地图自动 base64 内联 / PPTX 原生 `add_picture` 嵌入），支持 16 套跨界配色与 6 种图形母题。`prompt` 与 `review` 自动生成按章节绑定的 `visual_plan`（配图类型、比例与找图/生图 brief），`editions.json` 同时记录三端 `frontend_compat` 适配体检结果。
+- **高审美 Studio Deck（推荐对外 BP / GTM / 高管汇报使用）**：不要手写 CSS 从零拼 HTML，直接用 `folovo deck --studio spec.json --out ./out --pdf --pptx [--animate-pptx] --png-dir ./pngs --audit`（MCP `folovo_export(format="studio", studio_spec=..., pdf=True, pptx=True, audit=True)`；目录见 `--studio-catalog` / `format="studio_catalog"`）。内置 16 套 2026 时尚/专业配色（含 `cyber-mint`、`butter-cobalt`、`matcha-coral`、`acid-noir` 等）、按行业×用途自动选色与双极性节奏（`editorial-contrast` 深色开收尾＋浅色高可读正文）、12 种防半空卡片多模态页面结构、32 个内联矢量图标与 15 种内联矢量图表/高表现力视觉原语（含 3D 等距分层架构 `isometric_stack`、终端/仪表盘矢量原型 `terminal`/`dashboard`、漏斗 `funnel`、雷达 `radar`、前后对比 `before_after`、闭环管线 `pipeline`、Hub-Spoke、柱状/环形/折线/象限/里程碑），HTML 演示自带克制微动效（打印 PDF 自动静止），PPTX 自动把矢量图渲染为 2× 高清 PNG 或循环动图 GIF 嵌入可编辑幻灯片；单独导出 SVG 静态图/动图/可选 MP4 用 `folovo media render <svg|spec.json> --out <file> --format png|gif|mp4`。
 - `editions.json` 记录各目标所用的稿件、审查、内容哈希、区块、引用、分页、对象坐标和文件哈希。区块标识基于内容和同内容出现次数。输出等待视觉复核，公众号还需在编辑器检查链接与图片。此命令只写本地文件。
 
 ## 专业交付闭环（deck 之后）
@@ -221,32 +222,17 @@ MCP 使用 `folovo_export`，传 `format="editions"` 和 `targets=["wechat","blo
 
 ### 话术
 
-开场：
-
-> 给我一段话、一个链接、一个名字都行。我先看看能挖出什么，再问你 2–3 个关键问题。
-
-平台：
-
-> 这篇主要发在哪？公众号和小红书的开头、长度、语气差别很大。不知道的话我先按公众号 3000 字走，后面可以再改。
-
-用户说“随便”：
-
-> 那我先定：公众号、3000 字、面向 AI 产品经理、偏分析。先按这个找料，任务卡出来你再看要不要改。
-
-用户说“直接写”：
-
-> 可以，但我先花一分钟给你一张任务卡和 5 条关键发现；方向不对现在改，比写完再改省时间。
+- 开场：「给我一段话、一个链接、一个名字都行。我先看看能挖出什么，再问你 2–3 个关键问题。」
+- 平台：「这篇主要发在哪？公众号和小红书的开头、长度、语气差别很大。不知道的话我先按公众号 3000 字走，后面可以再改。」
+- 随便：「那我先定：公众号、3000 字、面向 AI 产品经理、偏分析。先按这个找料，任务卡出来你再看要不要改。」
+- 直接写：「可以，但我先花一分钟给你一张任务卡和 5 条关键发现；方向不对现在改，比写完再改省时间。」
 
 ## Host search（默认，不需要 API）
 
 Folovo 是 agent 产品，优先用宿主 Agent 的搜索：
-
 1. `./scripts/folovo search-plan embodied` → 得到查询和目的。
-2. 用宿主 WebSearch/WebFetch/浏览器搜索这些查询；优先官方/一手，其次媒体，最后社区。
-3. 收集 3–8 个 URL，跳过登录/付费墙。
-4. `./scripts/folovo add-sources embodied --url URL1 --url URL2`。
-5. 再跑 `coverage`，报告缺口。
-
+2. 用宿主 WebSearch/WebFetch/浏览器搜索，优先官方/一手，其次媒体，最后社区。
+3. 收集 3–8 个 URL（跳过登录/付费墙）→ `./scripts/folovo add-sources embodied --url URL1 --url URL2` → 再跑 `coverage` 报告缺口。
 搜索 API 只在没有宿主搜索的 headless 场景做兜底，不是默认路径。
 
 ## 平台 profile
