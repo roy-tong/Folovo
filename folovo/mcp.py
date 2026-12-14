@@ -125,7 +125,7 @@ TOOLS: List[Dict[str, Any]] = [
     },
     {
         "name": "folovo_export",
-        "description": "Export an approved draft. format=md/html/both/artifact/editions/deck/r2p. editions writes WeChat, blog, HTML slides and editable PPTX; deck writes static HTML plus speaker notes and ovo.deck-review/1; creative tier accepts host-authored HTML and stays pending_visual_qa. No MCP approval.",
+        "description": "Export an approved draft or compose a Studio Deck (format=md/html/both/artifact/editions/deck/r2p/studio/studio_catalog). editions writes WeChat, blog, HTML slides and editable PPTX; deck emits ovo.deck-review/1; creative tier stays pending_visual_qa; studio compiles ovo.deck-studio/1 with 16 palettes, 12 layouts, icons and SVG charts.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -133,7 +133,7 @@ TOOLS: List[Dict[str, Any]] = [
                 "draft_id": {"type": "string", "default": "D1"},
                 "platform": {"type": "string"},
                 "format": {"type": "string", "enum": [
-                    "md", "html", "both", "artifact", "editions", "deck", "r2p"], "default": "md"},
+                    "md", "html", "both", "artifact", "editions", "deck", "r2p", "studio", "studio_catalog"], "default": "md"},
                 "out": {"type": "string"},
                 "targets": {"type": "array", "minItems": 1, "uniqueItems": True,
                             "items": {"enum": ["wechat", "blog", "deck", "pptx"]}},
@@ -141,11 +141,19 @@ TOOLS: List[Dict[str, Any]] = [
                 "workspace": {"type": "string"},
                 "run": {"type": "boolean", "default": False},
                 "theme": {"type": "string"},
+                "rhythm": {"type": "string", "enum": ["editorial-contrast", "darkroom-keynote", "gallery-light"]},
                 "render": {"type": "boolean", "default": True},
+                "pdf": {"type": "boolean", "default": False},
+                "pptx": {"type": "boolean", "default": False},
+                "animate_pptx": {"type": "boolean", "default": False},
+                "png_dir": {"type": "string"},
+                "audit": {"type": "boolean", "default": False},
+                "redline": {"type": "string"},
                 "tier": {"type": "string", "enum": ["structural-draft", "professional", "creative"]},
                 "creative": {"type": "object", "description": "host creative direction and free-form slides"},
+                "studio_spec": {"type": ["object", "string"], "description": "ovo.deck-studio/1 spec dict or JSON path"},
             },
-            "required": ["project"],
+            "required": [],
         },
     },
     {
@@ -431,11 +439,30 @@ def _call_review(arguments: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _call_export(arguments: Dict[str, Any]) -> Dict[str, Any]:
+    fmt = str(arguments.get("format", "md") or "md")
+    out = str(arguments.get("out") or "")
+    if fmt == "studio_catalog":
+        from . import deck_studio
+        return _tool_result(_dump(deck_studio.studio_catalog()))
+    if fmt == "studio":
+        from . import deck_studio
+        spec = arguments.get("studio_spec") or arguments.get("creative") or ""
+        result = deck_studio.compose_deck(
+            spec,
+            out_dir=out,
+            theme=str(arguments.get("theme", "") or ""),
+            rhythm=str(arguments.get("rhythm", "") or ""),
+            pdf=bool(arguments.get("pdf", False)),
+            pptx=bool(arguments.get("pptx", False)),
+            animate_pptx=bool(arguments.get("animate_pptx", False)),
+            png_dir=str(arguments.get("png_dir", "") or ""),
+            audit=bool(arguments.get("audit", False)),
+            redline_path=str(arguments.get("redline", "") or ""),
+        )
+        return _tool_result(_dump(result), is_error=not result.get("ok"))
     project = str(arguments["project"])
     draft_id = str(arguments.get("draft_id") or "D1")
     platform = str(arguments.get("platform") or "")
-    fmt = str(arguments.get("format", "md") or "md")
-    out = str(arguments.get("out") or "")
     if fmt == "editions":
         from .editions import export_editions
         return _tool_result(_dump(export_editions(project, draft_id, platform, out,

@@ -672,6 +672,10 @@ def cmd_export_draft(args: argparse.Namespace) -> int:
 
 
 def cmd_deck(args: argparse.Namespace) -> int:
+    from . import deck_studio
+    handled = deck_studio.handle_cli(args)
+    if handled is not None:
+        return handled
     result = deck.export_deck(
         args.project,
         args.draft_id,
@@ -1190,18 +1194,18 @@ def build_parser() -> argparse.ArgumentParser:
     export_r2p.add_argument("--run", action="store_true", help="调用 r2p 建 source/topic/brief")
     export_r2p.set_defaults(func=cmd_export_r2p)
 
-    deck_cmd = sub.add_parser("deck", help="把已批准稿导出为 My Taste 静态演示稿（可选）")
-    deck_cmd.add_argument("project")
+    deck_cmd = sub.add_parser("deck", help="把已批准稿导出为演示稿，或用 --studio 生成高审美多模态 Deck")
+    deck_cmd.add_argument("project", nargs="?", default="")
     deck_cmd.add_argument("draft_id", nargs="?", default="D1")
     deck_cmd.add_argument("--platform", default=None)
     deck_cmd.add_argument("--out", default=None, help="输出目录（默认项目 exports/deck-<draft_id>）")
-    deck_cmd.add_argument("--theme", default=None, help="executive-editorial / venture-narrative / ...")
+    deck_cmd.add_argument("--theme", default=None, help="cyber-mint / butter-cobalt / acid-noir / matcha-coral / ...")
     deck_cmd.add_argument("--tier", default="", choices=["", *deck.DECK_TIERS],
-                          help="structural-draft（结构草稿）/ professional（议程+逐节论证+附录）/ "
-                               "creative（需 My Taste Creative Direction，缺则降级）；"
-                               "不填按生产意图的默认档")
-    deck_cmd.add_argument("--no-render", action="store_true", help="只生成 deck brief 和讲者备注，不调用 My Taste")
+                          help="structural-draft / professional / creative")
+    deck_cmd.add_argument("--no-render", action="store_true", help="只生成 deck brief 和讲者备注")
     deck_cmd.add_argument("--creative-file", default="", help="宿主创意方向与自由页面 JSON；生成实际 HTML")
+    from . import deck_studio as _deck_studio_cli
+    _deck_studio_cli.register_cli_args(deck_cmd)
     deck_cmd.add_argument("--json", action="store_true")
     deck_cmd.set_defaults(func=cmd_deck)
 
@@ -1299,6 +1303,8 @@ def build_parser() -> argparse.ArgumentParser:
     gif_cmd.add_argument("--duration-ms", type=int, default=100)
     gif_cmd.add_argument("--font", default=None, help="中文字体 .ttf/.ttc 路径")
     gif_cmd.set_defaults(func=cmd_media)
+    from .media import register_media_subcommands
+    register_media_subcommands(media_sub, cmd_media)
 
     platforms_cmd = sub.add_parser("platforms", help="列出平台 profile")
     platforms_cmd.set_defaults(func=cmd_platforms)
