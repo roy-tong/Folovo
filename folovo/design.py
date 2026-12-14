@@ -442,3 +442,12 @@ def plan_for_project(project: Dict[str, Any], format_name: str = "", theme: str 
         theme=theme,
         constraints=constraints,
     )
+
+
+def direct_deck(spec: Dict[str, Any]) -> Dict[str, Any]:
+    """Run Folovo's 3-Stage Creative Director: Content -> Style -> Palette -> Page Routes."""
+    try:
+        from ovo_content import art_director
+    except ImportError as exc:
+        raise RuntimeError("direct_deck requires ovo-lab>=1.4.0") from exc
+    return art_director.direct_deck(spec)

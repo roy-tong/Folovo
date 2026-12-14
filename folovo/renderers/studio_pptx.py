@@ -237,6 +237,7 @@ def render_studio_pptx(
     except ImportError as exc:
         raise ValueError("Studio PPTX 导出需要安装 python-pptx（pip install 'folovo[editions]' 或使用 .venv）") from exc
     ds = knowledge._load("design_systems")
+    ad = knowledge._load("art_director")
     if ds is None:
         raise RuntimeError("缺少共享设计体系模块 ovo_content.design_systems")
 
@@ -245,14 +246,23 @@ def render_studio_pptx(
         raise ValueError("studio spec 至少需要一页 slide")
     title = str(spec.get("title") or "Folovo Studio Deck")
     brand = str(spec.get("brand") or title.split("·")[0].strip()[:24] or "FOLOVO")
-    rec = ds.recommend_design_system(
-        industry=str(spec.get("industry") or ""), purpose=str(spec.get("purpose") or ""),
-        audience=str(spec.get("audience") or ""), text=title, requested_theme=str(spec.get("theme") or ""),
-    )
-    rhythm = str(spec.get("rhythm") or rec["rhythm"]).strip().lower()
-    pair = ds.paired_themes(rec["theme"])
-    hero_t = pair["hero"] if rhythm != "gallery-light" else pair["content"]
-    body_t = pair["hero"] if rhythm == "darkroom-keynote" else pair["content"]
+    if ad is not None:
+        direction = ad.direct_deck(spec)
+        unified_theme = direction["stage_2_palette"]["theme"]
+        tonal = direction["stage_2_palette"]["tonal"]
+        routes_plan = [r["route"] for r in direction["stage_3_page_routes"]]
+    else:
+        rec = ds.recommend_design_system(
+            industry=str(spec.get("industry") or ""), purpose=str(spec.get("purpose") or ""),
+            audience=str(spec.get("audience") or ""), text=title, requested_theme=str(spec.get("theme") or ""),
+        )
+        unified_theme = rec["theme"]
+        c_tmp = ds.get_theme(unified_theme)["colors"]
+        tonal = {
+            "band_bg": c_tmp["surface_2"], "band_ink": c_tmp["ink"], "band_muted": c_tmp["muted"],
+            "band_accent": c_tmp["accent"], "band_line": c_tmp["line"], "wash_bg": c_tmp["surface"],
+        }
+        routes_plan = ["split_band_cover"] + ["frameless_stage"] * max(0, len(raw_slides) - 2) + (["manifesto_closer"] if len(raw_slides) > 1 else [])
     footer_default = str(spec.get("footer") or f"{brand} · {title[:40]}")
 
     prs = Presentation()
@@ -265,26 +275,14 @@ def render_studio_pptx(
         total = len(raw_slides)
         for idx, s in enumerate(raw_slides, start=1):
             layout = str(s.get("layout") or ("hero_bento" if idx == 1 else "icon_pillars")).strip().lower()
-            s_theme = hero_t if (idx == 1 or layout in ("hero_split", "hero_bento", "closing_cta")) else body_t
-            if str(s.get("theme") or "") in ds.DESIGN_SYSTEMS:
-                s_theme = str(s["theme"])
+            route = routes_plan[idx - 1] if idx - 1 < len(routes_plan) else "big_stat_canvas"
+            s_theme = unified_theme
             colors = ds.get_theme(s_theme)["colors"]
             slide = prs.slides.add_slide(blank)
             slide.background.fill.solid()
             slide.background.fill.fore_color.rgb = _rgb(colors["bg"])
             if s.get("notes"):
                 slide.notes_slide.notes_text_frame.text = str(s["notes"])
-
-            # Chrome header & footer
-            eyebrow = str(s.get("eyebrow") or f"{idx:02d}")
-            _add_text(slide, 64, 30, 1080, 24, f"{brand}  ·  {eyebrow}", size=13, color=colors["accent"], bold=True)
-            if s.get("tag"):
-                _add_rect(slide, 1340, 24, 196, 30, fill=colors["surface_2"], rounded=True)
-                _add_text(slide, 1340, 29, 196, 22, str(s["tag"])[:16], size=12.5, color=colors["accent"], bold=True, align="center")
-            _add_rect(slide, 64, 62, 1472, 1.5, fill=colors["line"])
-            _add_rect(slide, 64, 836, 1472, 1.5, fill=colors["line"])
-            _add_text(slide, 64, 846, 1200, 24, str(s.get("source") or footer_default), size=12.5, color=colors["muted"])
-            _add_text(slide, 1360, 846, 176, 24, f"{idx:02d} / {total:02d}", size=13, color=colors["ink"], bold=True, align="right")
 
             stitle = str(s.get("title") or "")
             slead = str(s.get("lead") or s.get("subtitle") or "")
@@ -293,6 +291,74 @@ def render_studio_pptx(
             visual = s.get("visual") if isinstance(s.get("visual"), dict) else None
             table = s.get("table") if isinstance(s.get("table"), dict) else None
             callout = s.get("callout")
+            eyebrow = str(s.get("eyebrow") or f"{idx:02d}")
+            src_txt = str(s.get("source") or footer_default)
+
+            # Full-bleed asymmetric tonal left band routes (mirrors HTML 3-stage Art Director)
+            if route in ("split_band_cover", "color_band_thesis", "manifesto_closer"):
+                bw = 720 if route == "split_band_cover" else (608 if route == "color_band_thesis" else 672)
+                _add_rect(slide, 0, 0, bw, 900, fill=tonal["band_bg"])
+                _add_rect(slide, bw - 3, 0, 3, 900, fill=tonal["band_accent"])
+                _add_text(slide, 54, 38, bw - 96, 24, f"{brand}  ·  {eyebrow}", size=12.5, color=tonal["band_accent"], bold=True)
+                _add_text(slide, 54, 80, bw - 96, 136 if route == "split_band_cover" else 112, stitle,
+                          size=42 if route == "split_band_cover" else 34, color=tonal["band_ink"], bold=True)
+                if slead:
+                    _add_text(slide, 54, 224 if route == "split_band_cover" else 198, bw - 96, 92, slead,
+                              size=18, color=tonal["band_muted"])
+                if route == "split_band_cover" and kpis:
+                    _add_rect(slide, 54, 466, bw - 108, 1.2, fill=tonal["band_line"])
+                    col_w = (bw - 132) / 2.0
+                    for ki, k in enumerate(kpis[:4]):
+                        r_i, c_i = divmod(ki, 2)
+                        kx, ky = 54 + c_i * (col_w + 24), 488 + r_i * 150
+                        _add_rect(slide, kx, ky, col_w, 2.2, fill=tonal["band_accent"])
+                        _add_text(slide, kx, ky + 10, col_w, 42, str(k.get("value") or ""), size=32, color=tonal["band_accent"], bold=True)
+                        _add_text(slide, kx, ky + 56, col_w, 28, str(k.get("label") or ""), size=16, color=tonal["band_ink"], bold=True)
+                        if k.get("sub"):
+                            _add_text(slide, kx, ky + 84, col_w, 26, str(k.get("sub") or ""), size=14, color=tonal["band_muted"])
+                elif route == "color_band_thesis" and cards:
+                    iy = 308
+                    for ci, c in enumerate(cards[:3]):
+                        if ci > 0:
+                            _add_rect(slide, 54, iy - 8, bw - 108, 1, fill=tonal["band_line"])
+                        _add_text(slide, 54, iy, bw - 108, 20, str(c.get("kicker") or f"0{ci + 1}"), size=12, color=tonal["band_accent"], bold=True)
+                        _add_text(slide, 54, iy + 22, bw - 108, 28, str(c.get("title") or ""), size=19, color=tonal["band_ink"], bold=True)
+                        _add_text(slide, 54, iy + 52, bw - 108, 72, str(c.get("desc") or c.get("text") or ""), size=16.5, color=tonal["band_muted"])
+                        iy += 144
+                elif route == "manifesto_closer" and s.get("boundary"):
+                    _add_rect(slide, 54, 610, 4, 108, fill=tonal["band_accent"])
+                    _add_text(slide, 70, 616, bw - 124, 96, f"证据边界：{s['boundary']}", size=16.5, color=tonal["band_ink"])
+                _add_rect(slide, 54, 836, bw - 108, 1, fill=tonal["band_line"])
+                _add_text(slide, 54, 846, bw - 108, 24, src_txt, size=12, color=tonal["band_muted"])
+
+                # Right canvas: frameless SVG / verification table
+                rx, rw = bw + 44, 1600 - bw - 96
+                if s.get("tag"):
+                    _add_rect(slide, 1340, 24, 196, 30, fill=colors["surface_2"], rounded=True)
+                    _add_text(slide, 1340, 29, 196, 22, str(s["tag"])[:16], size=12.5, color=colors["accent"], bold=True, align="center")
+                _add_rect(slide, rx, 62, rw, 1, fill=colors["line"])
+                _add_rect(slide, rx, 836, rw, 1, fill=colors["line"])
+                _add_text(slide, rx + rw - 160, 846, 160, 24, f"{idx:02d} / {total:02d}", size=13, color=colors["ink"], bold=True, align="right")
+                img = _resolve_media_asset(visual, s_theme, {**colors, "surface": colors["bg"]}, tmp_dir, f"s{idx:02d}_band", base_dir=base_dir, animate=animate, chrome=chrome)
+                if route == "manifesto_closer" and table:
+                    _draw_table(slide, rx, 86, rw, 310, table, colors)
+                    if img:
+                        _fit_picture(slide, img, rx, 418, rw, 396)
+                        embedded_visuals += 1
+                elif img:
+                    _fit_picture(slide, img, rx, 94, rw, 718)
+                    embedded_visuals += 1
+                continue
+
+            # Chrome header & footer for standard canvas routes
+            _add_text(slide, 64, 30, 1080, 24, f"{brand}  ·  {eyebrow}", size=13, color=colors["accent"], bold=True)
+            if s.get("tag"):
+                _add_rect(slide, 1340, 24, 196, 30, fill=colors["surface_2"], rounded=True)
+                _add_text(slide, 1340, 29, 196, 22, str(s["tag"])[:16], size=12.5, color=colors["accent"], bold=True, align="center")
+            _add_rect(slide, 64, 62, 1472, 1.5, fill=colors["line"])
+            _add_rect(slide, 64, 836, 1472, 1.5, fill=colors["line"])
+            _add_text(slide, 64, 846, 1200, 24, src_txt, size=12.5, color=colors["muted"])
+            _add_text(slide, 1360, 846, 176, 24, f"{idx:02d} / {total:02d}", size=13, color=colors["ink"], bold=True, align="right")
 
             if layout in ("hero_split", "hero_bento"):
                 _add_text(slide, 64, 210, 760, 140, stitle, size=44, color=colors["ink"], bold=True)

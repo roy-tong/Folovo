@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.4.0 — 2026-12-14
+
+### Added
+
+- **3-Stage Creative Director API** (`folovo.design.direct_deck(spec)` via `ovo-lab>=1.4.0`): explicitly reasons **Stage 1 Content → Style Archetype** (6 archetypes) → **Stage 2 Style → Single Unified Palette + WCAG-AA Same-Hue Tonal Ladder** → **Stage 3 Palette → 8 Architectural Page Routes** (`split_band_cover`, `color_band_thesis`, `frameless_stage`, `big_stat_canvas`, `editorial_table_split`, `full_bleed_diagram`, `editorial_columns`, `manifesto_closer`), guarded by `route_monotony`.
+- `folovo.deck_studio.studio_catalog()` now exposes all 6 `styles` and 8 `routes` alongside the 36 curated palettes and 26 SVG visuals.
+
+### Changed
+
+- **Editable Studio PPTX Exporter** (`folovo/renderers/studio_pptx.py`): upgraded to consume `art_director.direct_deck(spec)` so PowerPoint decks keep ONE unified palette across all slides and render native full-bleed left tonal bands (`band_bg` / `band_ink` / `band_accent`) on `split_band_cover`, `color_band_thesis`, and `manifesto_closer` slides.
+- Updated `skills/folovo/SKILL.md` (286/300 lines) with the 3-stage Art Director workflow.
+- Requires `ovo-lab>=1.4.0`.
+
+### Verification
+
+- `python3 -m unittest discover -s tests` (305 tests passing).
+- Rebuilt and Chrome-DOM-audited 3 flagship Studio BPs (34 slides total, HTML + PDF + editable PPTX): all `PASS` (0 error / 0 warning).
+
 ## 1.3.0 — 2026-12-14
 
 ### Added

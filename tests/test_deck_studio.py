@@ -92,6 +92,24 @@ class FolovoDeckStudioTest(unittest.TestCase):
             self.assertFalse(mcp_res.get("isError"))
             self.assertTrue((Path(tmp) / "mcp_out" / "deck.html").is_file())
 
+    def test_three_stage_art_director_via_design_api(self):
+        cat = deck_studio.studio_catalog()
+        self.assertGreaterEqual(len(cat.get("styles") or []), 6)
+        self.assertGreaterEqual(len(cat.get("routes") or []), 8)
+        plan = design.direct_deck({
+            "title": "Verovo AI 支出审计 BP",
+            "industry": "AI 财务审计",
+            "purpose": "investor_bp",
+            "slides": [
+                {"layout": "hero_split", "title": "收据即事实"},
+                {"layout": "split_media", "title": "核验引擎", "visual": {"kind": "receipt_audit"}},
+                {"layout": "closing_cta", "title": "下一步"},
+            ],
+        })
+        self.assertEqual(plan["stage_1_style"]["style"], "quiet-luxury-editorial")
+        self.assertEqual(plan["stage_2_palette"]["theme"], "pine-amber")
+        self.assertEqual(len(plan["stage_3_page_routes"]), 3)
+
 
 if __name__ == "__main__":
     unittest.main()
