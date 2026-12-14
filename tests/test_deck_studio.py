@@ -18,7 +18,8 @@ class FolovoDeckStudioTest(unittest.TestCase):
 
         rec = design.recommend_design(industry="新消费时尚品牌", purpose="gtm_sales")
         self.assertIn(rec["theme"], ("emerald-coral", "matcha-coral", "cartier-obsidian"))
-        self.assertEqual(rec["rhythm"], "editorial-contrast")
+        self.assertEqual(rec["rhythm"], "unified")
+        self.assertEqual(rec["hero_theme"], rec["content_theme"])
 
         auto_rec = design.recommend_design(industry="新能源汽车 SUV 销量复盘", purpose="investor_bp")
         self.assertEqual(auto_rec["theme"], "midnight-champagne")
