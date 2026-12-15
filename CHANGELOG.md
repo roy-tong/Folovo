@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.5.1 — 2026-12-15
+
+### Fixed
+
+- **FIX-03 Monotonic Risk-Tier Floor** (`folovo/risk_delivery.py`): `direct_deliver()` always computes `baseline_risk_tier = classify_content_risk(...)` first and prohibits downgrading via explicit `risk_tier` (escalation only).
+- **FIX-04 Strict Separation of Authorization, Independent Review, and External Receipt** (`folovo/risk_delivery.py`): removed mapping of `has_signed_auth` onto `has_independent_review` and `has_external_receipt`; separated `draft_delivered` from `external_published` and blocked `external_publish=True` without a verified external execution receipt from Growovo Action Gateway.
+
+### Verification
+
+- Full Folovo unit test suite passes including FIX-03 and FIX-04 gate-separation regressions.
+
 ## 1.5.0 — 2026-12-15
 
 ### Added
