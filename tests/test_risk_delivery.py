@@ -112,7 +112,98 @@ class RiskClassificationAndDeliveryTest(unittest.TestCase):
                 self.assertTrue(ok_res["ok"], ok_res)
                 self.assertFalse(ok_res["blocked"])
                 self.assertEqual("roy", ok_res["approved_actor"])
+                self.assertEqual("draft_delivered", ok_res["delivery_state"])
+                self.assertTrue(ok_res["evidence_separation"]["signed_authorization"])
+                self.assertFalse(ok_res["evidence_separation"]["independent_review"])
+                self.assertFalse(ok_res["evidence_separation"]["external_receipt"])
                 self.assertTrue(Path(ok_res["deliverable_path"]).is_file())
+            finally:
+                if old_secret is None:
+                    os.environ.pop("FOLOVO_APPROVAL_SECRET", None)
+                else:
+                    os.environ["FOLOVO_APPROVAL_SECRET"] = old_secret
+
+    def test_fix03_and_fix04_blocks_risk_downgrade_and_separates_three_proofs(self) -> None:
+        text = "# 正式公告\n\n产品 v1.5.1 已完成全部回归测试[E01]。"
+
+        # FIX-03: Explicit risk_tier CANNOT downgrade external_publish or official_announcement to low
+        with self.assertRaises(ValueError):
+            risk_delivery.direct_deliver(
+                text, task_kind="private_polish", external_publish=True, risk_tier="low"
+            )
+        with self.assertRaises(ValueError):
+            risk_delivery.direct_deliver(
+                text, task_kind="official_announcement", risk_tier="standard"
+            )
+        # Escalation (low -> elevated) IS permitted
+        escalated = risk_delivery.direct_deliver(text, task_kind="private_polish", risk_tier="elevated")
+        self.assertEqual("elevated", escalated["risk_tier"])
+        self.assertEqual("low", escalated["baseline_risk_tier"])
+        self.assertTrue(escalated["blocked"])
+
+        # FIX-04: Signed auth CANNOT substitute for external_receipt (external_publish) or independent_review (high)
+        with tempfile.TemporaryDirectory() as tmp:
+            old_secret = os.environ.get("FOLOVO_APPROVAL_SECRET")
+            os.environ["FOLOVO_APPROVAL_SECRET"] = str(Path(tmp) / "secret")
+            try:
+                sha = review_mod.content_sha256(text)
+                rec = {"id": "R1", "verdict": "PASS", "content_sha256": sha}
+                token = approval.issue_confirmation("direct", "D1", rec, "roy")
+
+                # 1. external_publish with signed auth ONLY -> MUST block (missing external_receipt / gateway)
+                ext_blocked = risk_delivery.direct_deliver(
+                    text, task_kind="official_announcement", external_publish=True,
+                    confirmation_token=token, review_record=rec, actor="roy",
+                    evidence_items=["E01", "E02", "E03", "E04"],
+                )
+                self.assertTrue(ext_blocked["blocked"])
+                self.assertEqual("blocked_pending_gateway", ext_blocked["delivery_state"])
+                self.assertEqual("growovo.action_gateway", ext_blocked["gateway_required"])
+                self.assertTrue(ext_blocked["evidence_separation"]["signed_authorization"])
+                self.assertFalse(ext_blocked["evidence_separation"]["external_receipt"])
+
+                # 2. external_publish WITH valid external_receipt -> external_published
+                ext_ok = risk_delivery.direct_deliver(
+                    text, task_kind="official_announcement", external_publish=True,
+                    confirmation_token=token, review_record=rec, actor="roy",
+                    evidence_items=["E01", "E02", "E03", "E04"],
+                    external_receipt={
+                        "receipt_id": "gw-rcpt-01", "gateway": "growovo.action_gateway",
+                        "external_url": "https://x.com/elliwoodtong/status/123", "status": "confirmed",
+                    },
+                )
+                self.assertTrue(ext_ok["ok"], ext_ok)
+                self.assertEqual("external_published", ext_ok["delivery_state"])
+                self.assertTrue(ext_ok["evidence_separation"]["external_receipt"])
+
+                # 3. High risk with signed auth ONLY (no distinct independent reviewer) -> MUST block
+                high_blocked = risk_delivery.direct_deliver(
+                    text, task_kind="contract_signoff",
+                    confirmation_token=token, review_record=rec, actor="roy",
+                    evidence_items=["E01", "E02", "E03", "E04"],
+                )
+                self.assertTrue(high_blocked["blocked"])
+                self.assertFalse(high_blocked["evidence_separation"]["independent_review"])
+
+                # 4. High risk with same actor as reviewer -> still blocked
+                high_self_rev = risk_delivery.direct_deliver(
+                    text, task_kind="contract_signoff",
+                    confirmation_token=token, review_record=rec, actor="roy",
+                    independent_review_record={"reviewer": "roy", "verdict": "PASS", "content_sha256": sha},
+                    evidence_items=["E01", "E02", "E03", "E04"],
+                )
+                self.assertTrue(high_self_rev["blocked"])
+
+                # 5. High risk with distinct independent reviewer -> draft_delivered
+                high_ok = risk_delivery.direct_deliver(
+                    text, task_kind="contract_signoff",
+                    confirmation_token=token, review_record=rec, actor="roy",
+                    independent_review_record={"reviewer": "alice-qa", "verdict": "PASS", "content_sha256": sha},
+                    evidence_items=["E01", "E02", "E03", "E04"],
+                )
+                self.assertTrue(high_ok["ok"], high_ok)
+                self.assertEqual("draft_delivered", high_ok["delivery_state"])
+                self.assertTrue(high_ok["evidence_separation"]["independent_review"])
             finally:
                 if old_secret is None:
                     os.environ.pop("FOLOVO_APPROVAL_SECRET", None)

@@ -213,29 +213,134 @@ def _check_elevated_gates(
     return extra, meta
 
 
-def _evaluate_gate(tier: str, checks: List[Dict[str, Any]], *, has_confirmation: bool, has_signed_auth: bool) -> Dict[str, Any]:
+def _evaluate_gate(
+    tier: str,
+    checks: List[Dict[str, Any]],
+    *,
+    has_confirmation: bool,
+    has_signed_auth: bool,
+    has_independent_review: bool = False,
+    has_external_receipt: bool = False,
+    delivery_mode: str = "draft",
+) -> Dict[str, Any]:
+    """Evaluate risk gate keeping authorization, independent review, and external receipt strictly separate."""
+    mode = str(delivery_mode or "draft").strip().lower()
     rp = _load_ovo_acceptance("risk_policy")
     if rp is not None:
-        return rp.evaluate_risk_gate(
-            tier, checks, has_confirmation=has_confirmation, has_signed_authorization=has_signed_auth,
-            has_independent_review=(tier != "high") or has_signed_auth, has_external_receipt=has_signed_auth,
-        )
+        kwargs: Dict[str, Any] = {
+            "has_confirmation": bool(has_confirmation),
+            "has_signed_authorization": bool(has_signed_auth),
+            "has_independent_review": bool(has_independent_review),
+            "has_external_receipt": bool(has_external_receipt),
+        }
+        try:
+            return rp.evaluate_risk_gate(tier, checks, delivery_mode=mode, **kwargs)
+        except TypeError:
+            # Older ovo_acceptance.risk_policy without delivery_mode parameter:
+            # enforce strict local fallback when mode == "draft" so we never fake has_external_receipt.
+            if mode != "draft":
+                return rp.evaluate_risk_gate(tier, checks, **kwargs)
     policy = dict(_FALLBACK_POLICIES[tier])
     warns = [c for c in checks if c["verdict"] == "PASS_WITH_GAP"]
     blockers = [{"code": "check_failed", "source": c["check_id"], "detail": c["detail"]}
                 for c in checks if c["verdict"] == "FAIL" and (policy["require_evidence_gate"] or c.get("blocking"))]
+    if policy["require_topic_confirmation"] and not has_confirmation:
+        blockers.append({"code": "missing_topic_confirmation", "source": "gate:topic_confirmation",
+                         "detail": "Topic or scope confirmation is required before delivery."})
     if policy["require_signed_authorization"] and not has_signed_auth:
-        blockers.append({"code": "missing_signed_authorization", "source": "gate:signed_authorization", "detail": "Signed authorization required."})
+        blockers.append({"code": "missing_signed_authorization", "source": "gate:signed_authorization",
+                         "detail": "Signed authorization required."})
+    if policy["require_independent_verification"] and not has_independent_review:
+        blockers.append({"code": "missing_independent_verification", "source": "gate:independent_verification",
+                         "detail": "Independent review by a separate reviewer is required for high-risk tasks."})
+    if policy["require_external_receipt"] and mode != "draft" and not has_external_receipt:
+        blockers.append({"code": "missing_external_receipt", "source": "gate:external_receipt",
+                         "detail": "External execution receipt from Growovo Action Gateway is required for external publish."})
     if policy["block_on_warnings"] and warns:
         blockers.append({"code": "warning_blocked_by_policy", "source": warns[0]["check_id"], "detail": warns[0]["detail"]})
     return {
-        "schema": "ovo.risk-policy/1", "tier": tier, "policy": policy,
+        "schema": "ovo.risk-policy/1",
+        "tier": tier,
+        "delivery_mode": mode,
+        "policy": policy,
         "verdict": "FAIL" if blockers else ("PASS_WITH_GAP" if warns else "PASS"),
-        "allowed": not blockers, "can_auto_deliver": (not blockers) and policy["auto_deliver"],
+        "allowed": not blockers,
+        "can_auto_deliver": (not blockers) and policy["auto_deliver"],
+        "evidence_separation": {
+            "topic_confirmation": bool(has_confirmation),
+            "signed_authorization": bool(has_signed_auth),
+            "independent_review": bool(has_independent_review),
+            "external_receipt": bool(has_external_receipt),
+        },
         "logging_items": list(checks),
         "display_warnings": [{"code": "check_warning", "source": w["check_id"], "detail": w["detail"]} for w in warns],
         "blocking_reasons": blockers,
     }
+
+
+def _verify_independent_review(
+    independent_review_record: Optional[Mapping[str, Any]],
+    text: str,
+    *,
+    approved_actor: str,
+) -> Tuple[bool, str]:
+    """Verify an independent review record produced by a distinct reviewer."""
+    if not isinstance(independent_review_record, Mapping) or not independent_review_record:
+        return False, "No independent review record supplied."
+    reviewer = str(
+        independent_review_record.get("reviewer")
+        or independent_review_record.get("checked_by")
+        or independent_review_record.get("actor")
+        or ""
+    ).strip()
+    if not reviewer:
+        return False, "Independent review record missing reviewer identity."
+    if approved_actor and reviewer.lower() == approved_actor.strip().lower():
+        return False, f"Independent reviewer {reviewer!r} must be distinct from authorizing actor {approved_actor!r}."
+    verdict = str(independent_review_record.get("verdict") or "").strip().upper()
+    if verdict != "PASS":
+        return False, f"Independent review verdict must be PASS (got {verdict or 'empty'})."
+    expected_sha = review_mod.content_sha256(text)
+    if independent_review_record.get("content_sha256") != expected_sha:
+        return False, "Independent review content_sha256 does not match current draft."
+    return True, f"Independent review verified by {reviewer}."
+
+
+def _verify_external_receipt(external_receipt: Optional[Mapping[str, Any]]) -> Tuple[bool, str]:
+    """Verify an external publication receipt emitted by an execution gateway."""
+    if not isinstance(external_receipt, Mapping) or not external_receipt:
+        return False, "No external execution receipt supplied; external publish must route through Growovo Action Gateway."
+    receipt_id = str(external_receipt.get("receipt_id") or external_receipt.get("id") or "").strip()
+    gateway = str(external_receipt.get("gateway") or external_receipt.get("source") or "").strip().lower()
+    external_ref = str(
+        external_receipt.get("external_url")
+        or external_receipt.get("platform_post_id")
+        or external_receipt.get("external_ref")
+        or ""
+    ).strip()
+    status = str(external_receipt.get("status") or external_receipt.get("verification_state") or "").strip().lower()
+    if not receipt_id or not external_ref:
+        return False, "External receipt requires non-empty receipt_id and external_url/platform_post_id."
+    if status and status not in ("confirmed", "published", "observed", "succeeded", "delivered"):
+        return False, f"External receipt status is not confirmed ({status})."
+    return True, f"External receipt {receipt_id} verified via {gateway or 'external_gateway'} ({external_ref})."
+
+
+def _enforce_no_downgrade(requested_tier: Optional[str], baseline_tier: str) -> str:
+    """Allow callers to escalate risk tier, NEVER downgrade below classified baseline."""
+    if requested_tier is None or not str(requested_tier).strip():
+        return baseline_tier
+    req = str(requested_tier).strip().lower()
+    if req not in RISK_TIERS:
+        raise ValueError(f"unknown risk_tier: {req!r} (expected {', '.join(RISK_TIERS)})")
+    rp = _load_ovo_acceptance("risk_policy")
+    if rp is not None and hasattr(rp, "enforce_min_tier"):
+        return rp.enforce_min_tier(req, baseline_tier, allow_downgrade=False)
+    if _TIER_ORDER[req] < _TIER_ORDER[baseline_tier]:
+        raise ValueError(
+            f"risk_tier downgrade prohibited: baseline={baseline_tier!r} cannot be lowered to requested={req!r}"
+        )
+    return _max_tier(baseline_tier, req)
 
 
 def _project_business_view(task_payload: Mapping[str, Any], tier: str) -> Dict[str, Any]:
@@ -258,33 +363,95 @@ def direct_deliver(
     risk_tier: Optional[str] = None, title: str = "Draft", public_facing: bool = False,
     external_publish: bool = False, has_external_claims: bool = False, project_id: str = "",
     draft_id: str = "D1", confirmation_token: str = "", review_record: Optional[Mapping[str, Any]] = None,
+    independent_review_record: Optional[Mapping[str, Any]] = None,
+    external_receipt: Optional[Mapping[str, Any]] = None,
     actor: str = "", evidence_items: Optional[Sequence[Any]] = None,
 ) -> Dict[str, Any]:
-    """Deliver content with risk-proportional friction while recording audit & business view."""
+    """Deliver content with monotonic risk-proportional friction and strictly separated evidence."""
     text, source_path = _resolve_draft_input(draft_text_or_path)
-    tier = (str(risk_tier).strip().lower() if risk_tier else classify_content_risk(
-        task_kind, public_facing=public_facing, external_publish=external_publish, has_external_claims=has_external_claims))
-    if tier not in RISK_TIERS:
-        raise ValueError(f"unknown risk_tier: {tier!r} (expected {', '.join(RISK_TIERS)})")
+    baseline_tier = classify_content_risk(
+        task_kind,
+        public_facing=public_facing,
+        external_publish=external_publish,
+        has_external_claims=has_external_claims,
+    )
+    # FIX-03: Callers may escalate risk_tier, NEVER downgrade below classified baseline.
+    tier = _enforce_no_downgrade(risk_tier, baseline_tier)
+    delivery_mode = "external_publish" if external_publish else "draft"
 
     checks = _lint_content(text, tier=tier, has_external_claims=has_external_claims)
     skipped_gates: List[str] = []
-    meta = {"has_confirmation": True, "has_signed_authorization": False, "approved_actor": ""}
+    meta = {
+        "has_confirmation": True,
+        "has_signed_authorization": False,
+        "has_independent_review": False,
+        "has_external_receipt": False,
+        "approved_actor": "",
+    }
     if tier == "low":
         skipped_gates = ["topic_confirmation", "outline_confirmation", "evidence_gate_4_items", "hmac_human_approval"]
-        gate_eval = _evaluate_gate("low", checks, has_confirmation=False, has_signed_auth=False)
+        gate_eval = _evaluate_gate(
+            "low", checks,
+            has_confirmation=False, has_signed_auth=False,
+            has_independent_review=False, has_external_receipt=False,
+            delivery_mode=delivery_mode,
+        )
     elif tier == "standard":
         skipped_gates = ["hmac_human_approval"]
-        gate_eval = _evaluate_gate("standard", checks, has_confirmation=True, has_signed_auth=False)
+        gate_eval = _evaluate_gate(
+            "standard", checks,
+            has_confirmation=True, has_signed_auth=False,
+            has_independent_review=False, has_external_receipt=False,
+            delivery_mode=delivery_mode,
+        )
     else:
-        extra, meta = _check_elevated_gates(
+        extra, elev_meta = _check_elevated_gates(
             text, tier=tier, project_id=project_id, draft_id=draft_id, confirmation_token=confirmation_token,
             review_record=review_record, actor=actor, evidence_items=evidence_items)
+        meta.update(elev_meta)
         checks.extend(extra)
-        gate_eval = _evaluate_gate(tier, checks, has_confirmation=meta["has_confirmation"], has_signed_auth=meta["has_signed_authorization"])
+
+        # FIX-04: Independent review & external receipt verified independently (never from signed auth!)
+        indep_ok, indep_detail = _verify_independent_review(
+            independent_review_record, text, approved_actor=meta.get("approved_actor") or str(actor or "")
+        )
+        meta["has_independent_review"] = indep_ok
+        if tier == "high" or independent_review_record is not None:
+            checks.append(_chk(
+                "independent_review",
+                "PASS" if indep_ok else "FAIL",
+                "info" if indep_ok else "error",
+                indep_detail,
+                blocking=(tier == "high" and not indep_ok),
+            ))
+
+        ext_ok, ext_detail = _verify_external_receipt(external_receipt)
+        meta["has_external_receipt"] = ext_ok
+        if external_publish or external_receipt is not None:
+            checks.append(_chk(
+                "external_receipt",
+                "PASS" if ext_ok else "FAIL",
+                "info" if ext_ok else "error",
+                ext_detail,
+                blocking=(external_publish and not ext_ok),
+            ))
+
+        gate_eval = _evaluate_gate(
+            tier, checks,
+            has_confirmation=meta["has_confirmation"],
+            has_signed_auth=meta["has_signed_authorization"],
+            has_independent_review=meta["has_independent_review"],
+            has_external_receipt=meta["has_external_receipt"],
+            delivery_mode=delivery_mode,
+        )
 
     blocked, content_sha = not bool(gate_eval.get("allowed", False)), _sha256_text(text)
     delivered, deliverable_path = not blocked, ""
+    if external_publish:
+        delivery_state = "external_published" if (delivered and meta["has_external_receipt"]) else "blocked_pending_gateway"
+    else:
+        delivery_state = "draft_delivered" if delivered else "blocked"
+
     if delivered and output_dir is not None and str(output_dir).strip():
         out_root = Path(output_dir).expanduser().resolve()
         out_root.mkdir(parents=True, exist_ok=True)
@@ -293,13 +460,22 @@ def direct_deliver(
         deliverable_path = str(target)
 
     blockers = [b["detail"] for b in (gate_eval.get("blocking_reasons") or [])]
-    decisions = ([f"请在终端运行 `folovo approve {project_id or '<project>'} {draft_id} --actor <name>` 完成具名签核"]
-                 if blocked and tier in ("elevated", "high") else [])
+    decisions: List[str] = []
+    if blocked and tier in ("elevated", "high"):
+        if not meta["has_signed_authorization"]:
+            decisions.append(f"请在终端运行 `folovo approve {project_id or '<project>'} {draft_id} --actor <name>` 完成具名签核")
+        if tier == "high" and not meta["has_independent_review"]:
+            decisions.append("请由另一位独立复核人提供绑定当前内容哈希的独立复核记录")
+        if external_publish and not meta["has_external_receipt"]:
+            decisions.append("外部发布必须经由 Growovo Action Gateway 执行并回传外部执行回执，不可由 Folovo 直接绕过发布")
+
     business_view = _project_business_view({
         "task_id": project_id or f"direct-{content_sha[7:15]}", "product": "folovo",
         "status": "completed" if delivered else ("needs_decision" if decisions else "unable_to_complete"),
-        "summary": (f"已完成「{title}」交付（{tier} 风险），可直接编辑使用。" if delivered
-                    else f"「{title}」在 {tier} 风险门禁被拦截，需先补齐证据或人工签核。"),
+        "summary": (
+            f"已完成「{title}」{'外部发布核验' if external_publish else '草稿交付'}（{tier} 风险）。" if delivered
+            else f"「{title}」在 {tier} 风险门禁被拦截，需先补齐证据、人工签核、独立复核或外部回执。"
+        ),
         "deliverables": [deliverable_path or f"{title}（可编辑文本）"] if delivered else [],
         "blockers": blockers, "decisions_needed": decisions,
         "next_step": "直接使用或继续编辑交付稿。" if delivered else (decisions[0] if decisions else blockers[0]),
@@ -308,13 +484,34 @@ def direct_deliver(
     result: Dict[str, Any] = {
         "schema": SCHEMA, "ok": delivered, "delivered": delivered, "blocked": blocked,
         "editable": bool(gate_eval.get("policy", {}).get("allow_editable_delivery", True)),
-        "title": title, "task_kind": task_kind, "risk_tier": tier, "verdict": gate_eval.get("verdict"),
+        "title": title, "task_kind": task_kind,
+        "baseline_risk_tier": baseline_tier,
+        "risk_tier": tier,
+        "delivery_mode": delivery_mode,
+        "delivery_state": delivery_state,
+        "gateway_required": "growovo.action_gateway" if external_publish else None,
+        "evidence_separation": {
+            "signed_authorization": bool(meta["has_signed_authorization"]),
+            "independent_review": bool(meta["has_independent_review"]),
+            "external_receipt": bool(meta["has_external_receipt"]),
+        },
+        "verdict": gate_eval.get("verdict"),
         "content": text if delivered else "", "content_sha256": content_sha, "deliverable_path": deliverable_path,
         "skipped_gates": skipped_gates, "display_warnings": gate_eval.get("display_warnings") or [],
         "blocking_reasons": gate_eval.get("blocking_reasons") or [], "approved_actor": meta.get("approved_actor") or "",
-        "audit_log": {"recorded_at": _utc_now(), "task_kind": task_kind, "risk_tier": tier, "content_sha256": content_sha,
-                      "source_path": source_path, "skipped_gates": skipped_gates,
-                      "checks": gate_eval.get("logging_items") or checks, "verdict": gate_eval.get("verdict")},
+        "audit_log": {
+            "recorded_at": _utc_now(), "task_kind": task_kind,
+            "baseline_risk_tier": baseline_tier, "risk_tier": tier,
+            "delivery_mode": delivery_mode, "delivery_state": delivery_state,
+            "content_sha256": content_sha, "source_path": source_path,
+            "skipped_gates": skipped_gates,
+            "evidence_separation": {
+                "signed_authorization": bool(meta["has_signed_authorization"]),
+                "independent_review": bool(meta["has_independent_review"]),
+                "external_receipt": bool(meta["has_external_receipt"]),
+            },
+            "checks": gate_eval.get("logging_items") or checks, "verdict": gate_eval.get("verdict"),
+        },
         "business_view": business_view,
     }
     if output_dir is not None and str(output_dir).strip():
