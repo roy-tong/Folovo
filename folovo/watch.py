@@ -7,11 +7,13 @@ still performs model work, while Folovo owns the schedule, state and audit.
 from __future__ import annotations
 
 import json
+import os
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from . import agent, projects, research, store
+from .file_lock import FileLock
 
 SCHEMA = "folovo.watch/1"
 WATCH_FILE = "watches.json"
@@ -19,6 +21,11 @@ WATCH_FILE = "watches.json"
 
 def _path() -> Path:
     return store.default_db_path().parent / WATCH_FILE
+
+
+def _lock() -> FileLock:
+    path = _path()
+    return FileLock(path.parent / (WATCH_FILE + ".lock"))
 
 
 def _now(value: Optional[str] = None) -> datetime:
@@ -41,7 +48,9 @@ def _load() -> Dict[str, Any]:
 def _save(doc: Dict[str, Any]) -> None:
     path = _path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    tmp = path.with_name(f".{WATCH_FILE}.{os.getpid()}.tmp")
+    tmp.write_text(json.dumps(doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    os.replace(tmp, path)
 
 
 def create(project_id: str, *, interval_hours: float, by: str,
@@ -51,25 +60,27 @@ def create(project_id: str, *, interval_hours: float, by: str,
     if float(interval_hours) <= 0:
         raise ValueError("interval_hours must be positive")
     projects.load_project(project_id)
-    doc = _load()
-    stamp = _now(now)
-    row = {
-        "project_id": project_id,
-        "interval_hours": float(interval_hours),
-        "owner": str(by).strip(),
-        "status": "active",
-        "created_at": stamp.isoformat(timespec="seconds"),
-        "next_due": stamp.isoformat(timespec="seconds"),
-        "last_run": None,
-        "runs": [],
-    }
-    doc["watches"][project_id] = row
-    _save(doc)
-    return row
+    with _lock():
+        doc = _load()
+        stamp = _now(now)
+        row = {
+            "project_id": project_id,
+            "interval_hours": float(interval_hours),
+            "owner": str(by).strip(),
+            "status": "active",
+            "created_at": stamp.isoformat(timespec="seconds"),
+            "next_due": stamp.isoformat(timespec="seconds"),
+            "last_run": None,
+            "runs": [],
+        }
+        doc["watches"][project_id] = row
+        _save(doc)
+        return row
 
 
 def status(project_id: str = "", *, now: Optional[str] = None) -> Dict[str, Any]:
-    doc = _load()
+    with _lock():
+        doc = _load()
     stamp = _now(now)
     rows = []
     for key, row in sorted(doc["watches"].items()):
@@ -81,38 +92,40 @@ def status(project_id: str = "", *, now: Optional[str] = None) -> Dict[str, Any]
 
 
 def run(project_id: str = "", *, now: Optional[str] = None) -> List[Dict[str, Any]]:
-    doc = _load()
-    stamp = _now(now)
-    results = []
-    for key, row in sorted(doc["watches"].items()):
-        if project_id and key != project_id:
-            continue
-        if row.get("status") != "active" or _now(row["next_due"]) > stamp:
-            continue
-        step = agent.next_step(key)
-        project = projects.load_project(key)
-        if step.get("stage") == "done" and project.get("mode") == "managed":
-            step = dict(step, topic_refresh=research.search_plan(key),
-                        topic_refresh_since=row.get("last_run") or row["created_at"])
-        row["last_run"] = stamp.isoformat(timespec="seconds")
-        row["next_due"] = (stamp + timedelta(hours=float(row["interval_hours"]))).isoformat(
-            timespec="seconds")
-        row.setdefault("runs", []).append({
-            "at": row["last_run"], "stage": step.get("stage"),
-            "requires_user_confirmation": step.get("requires_user_confirmation"),
-            "topic_refresh_requested": "topic_refresh" in step,
-        })
-        results.append({"project_id": key, "step": step})
-    if results:
-        _save(doc)
-    return results
+    with _lock():
+        doc = _load()
+        stamp = _now(now)
+        results = []
+        for key, row in sorted(doc["watches"].items()):
+            if project_id and key != project_id:
+                continue
+            if row.get("status") != "active" or _now(row["next_due"]) > stamp:
+                continue
+            step = agent.next_step(key)
+            project = projects.load_project(key)
+            if step.get("stage") == "done" and project.get("mode") == "managed":
+                step = dict(step, topic_refresh=research.search_plan(key),
+                            topic_refresh_since=row.get("last_run") or row["created_at"])
+            row["last_run"] = stamp.isoformat(timespec="seconds")
+            row["next_due"] = (stamp + timedelta(hours=float(row["interval_hours"]))).isoformat(
+                timespec="seconds")
+            row.setdefault("runs", []).append({
+                "at": row["last_run"], "stage": step.get("stage"),
+                "requires_user_confirmation": step.get("requires_user_confirmation"),
+                "topic_refresh_requested": "topic_refresh" in step,
+            })
+            results.append({"project_id": key, "step": step})
+        if results:
+            _save(doc)
+        return results
 
 
 def pause(project_id: str, *, paused: bool = True) -> Dict[str, Any]:
-    doc = _load()
-    row = doc["watches"].get(project_id)
-    if row is None:
-        raise ValueError("no watch for %r" % project_id)
-    row["status"] = "paused" if paused else "active"
-    _save(doc)
-    return row
+    with _lock():
+        doc = _load()
+        row = doc["watches"].get(project_id)
+        if row is None:
+            raise ValueError("no watch for %r" % project_id)
+        row["status"] = "paused" if paused else "active"
+        _save(doc)
+        return row

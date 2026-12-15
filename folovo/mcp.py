@@ -19,7 +19,7 @@ SERVER_INSTRUCTIONS = (
     "Use folovo_context for known task context and folovo_apply for host-produced semantic stages. Existing sufficient material may enter directly at the needed stage; polish skips research/topics/outline. "
     "The full article workflow remains folovo_start -> folovo_draft (intake/task confirmation/topics/outline/draft) -> folovo_review -> folovo_export; folovo_export format=deck is optional. "
     "Scenario entries: direct-polish uses folovo_start with intent=polish, then folovo_draft action=confirm_task, folovo_apply and folovo_next; open-host-collaboration uses folovo_context, folovo_apply and folovo_next; creative-deck-delivery uses folovo_export format=deck with a creative tier and host creative input. Every workflow step returns next_tool and next_args, and both are always among the twelve listed tools. "
-    "Folovo is early preview, L2/L3 acceptance has not passed, and it is not a delegated service. Creative delivery is static HTML only, with no PPTX and visual QA pending. "
+    "Folovo is early preview, L2/L3 acceptance has not passed, and it is not a delegated service. Studio Deck and editions support editable 16:9 PPTX alongside HTML; independent human visual QA remains pending. "
     "Human gates follow the project mode: copilot asks the user to select the topic and confirm the outline; delegated and managed let the host confirm those two steps from the stated goal, while the task card and final draft always require explicit human approval. Never auto-approve a draft. "
     "Blind evaluation is ovo-eval CLI-only (`python3 -m ovo_eval ...`) and requires an actual independent human reviewer; the producing agent must never self-certify review or adoption. "
     "Ask at most 3 questions per turn, explain why, offer defaults/examples, and record assumptions. For discovery, prefer host-agent search: folovo_research action=search_plan, use the host's WebSearch/WebFetch, then folovo_research action=add_sources; a paid search API is only a headless fallback. "
@@ -96,7 +96,7 @@ TOOLS: List[Dict[str, Any]] = [
                 "project": {"type": "string"},
                 "action": {"type": "string", "enum": [
                     "intake", "answer", "task_card", "confirm_task",
-                    "topics", "select_topic", "outline", "confirm_outline", "draft"]},
+                    "topics", "select_topic", "outline", "confirm_outline", "draft", "direct_deliver"]},
                 "question_id": {"type": "string"},
                 "value": {"type": "string"},
                 "count": {"type": "integer", "default": 5},
@@ -125,7 +125,7 @@ TOOLS: List[Dict[str, Any]] = [
     },
     {
         "name": "folovo_export",
-        "description": "Export an approved draft or compose a Studio Deck (format=md/html/both/artifact/editions/deck/r2p/studio/studio_catalog). editions writes WeChat, blog, HTML slides and editable PPTX; deck emits ovo.deck-review/1; creative tier stays pending_visual_qa; studio compiles ovo.deck-studio/1 with 16 palettes, 12 layouts, icons and SVG charts.",
+        "description": "Export an approved draft, run risk-tiered direct_deliver, export storyboard_handoff, or compose a Studio Deck (format=md/html/both/artifact/editions/deck/r2p/studio/studio_catalog/direct_deliver/storyboard_handoff). editions writes WeChat, blog, HTML slides and editable PPTX; deck emits ovo.deck-review/1; creative tier stays pending_visual_qa; studio compiles ovo.deck-studio/1 with 3-stage Art Director, palettes, layouts, icons and SVG charts.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -133,7 +133,8 @@ TOOLS: List[Dict[str, Any]] = [
                 "draft_id": {"type": "string", "default": "D1"},
                 "platform": {"type": "string"},
                 "format": {"type": "string", "enum": [
-                    "md", "html", "both", "artifact", "editions", "deck", "r2p", "studio", "studio_catalog"], "default": "md"},
+                    "md", "html", "both", "artifact", "editions", "deck", "r2p", "studio", "studio_catalog",
+                    "direct_deliver", "storyboard_handoff"], "default": "md"},
                 "out": {"type": "string"},
                 "targets": {"type": "array", "minItems": 1, "uniqueItems": True,
                             "items": {"enum": ["wechat", "blog", "deck", "pptx"]}},
@@ -215,10 +216,11 @@ TOOLS: List[Dict[str, Any]] = [
     },
     {
         "name": "folovo_context",
-        "description": "Apply bounded host context. Schema /2 accepts sequential operations [{op: patch|replace|remove, path, value}] on whitelisted JSON-pointer-like paths; remove omits value. Only effective changes increment host_context_revision and invalidate dependent outputs. Legacy /1 remains accepted.",
+        "description": "Apply bounded host context (/2 patch/replace/remove or legacy /1) or import Askovo seven-node reasoning (action=import_askovo_reasoning).",
         "inputSchema": {"type": "object", "properties": {
-            "project": {"type": "string"}, "context": {"type": "object"}},
-            "required": ["project", "context"]},
+            "project": {"type": "string"}, "context": {"type": "object"},
+            "action": {"type": "string", "enum": ["apply", "import_askovo_reasoning"]},
+            "askovo_reasoning": {"type": ["object", "string"]}}},
     },
     {
         "name": "folovo_apply",
@@ -236,12 +238,13 @@ TOOLS: List[Dict[str, Any]] = [
     },
     {
         "name": "folovo_editorial_memory",
-        "description": "Read verified adoption decisions, editorial notes and optional reported publication metrics for one named owner.",
+        "description": "Read verified adoption decisions/notes or manage local My Voice / My Taste preference learning (action=summary|record_feedback|synthesize|status|rollback).",
         "inputSchema": {"type": "object", "properties": {
-            "runs": {"type": "array", "items": {"type": "string"}},
-            "owner": {"type": "string"},
-            "publications": {"type": "array", "items": {"type": "string"}},
-        }, "required": ["runs", "owner"]},
+            "action": {"type": "string", "enum": ["summary", "record_feedback", "synthesize", "status", "rollback"], "default": "summary"},
+            "runs": {"type": "array", "items": {"type": "string"}}, "owner": {"type": "string"},
+            "publications": {"type": "array", "items": {"type": "string"}}, "store_dir": {"type": "string"},
+            "kind": {"type": "string"}, "decision": {"type": "string"}, "category": {"type": "string"},
+            "before": {}, "after": {}, "reason": {"type": "string"}, "event_id": {"type": "string"}}},
     },
 ]
 
@@ -384,6 +387,10 @@ def _call_research(arguments: Dict[str, Any]) -> Dict[str, Any]:
 
 def _call_draft(arguments: Dict[str, Any]) -> Dict[str, Any]:
     action = str(arguments.get("action") or "draft")
+    if action == "direct_deliver":
+        from . import risk_delivery
+        res = risk_delivery.handle_mcp_export("direct_deliver", arguments)
+        return _tool_result(_dump(res), is_error=not res.get("ok"))
     project = str(arguments.get("project") or "")
     if action == "intake":
         payload = projects.load_project(project)
@@ -441,6 +448,10 @@ def _call_review(arguments: Dict[str, Any]) -> Dict[str, Any]:
 def _call_export(arguments: Dict[str, Any]) -> Dict[str, Any]:
     fmt = str(arguments.get("format", "md") or "md")
     out = str(arguments.get("out") or "")
+    if fmt in ("direct_deliver", "storyboard_handoff"):
+        from . import risk_delivery
+        res = risk_delivery.handle_mcp_export(fmt, arguments)
+        return _tool_result(_dump(res), is_error=(fmt == "direct_deliver" and not res.get("ok")))
     if fmt == "studio_catalog":
         from . import deck_studio
         return _tool_result(_dump(deck_studio.studio_catalog()))
@@ -633,6 +644,9 @@ def _call_tool(name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
                    "task_card": intake.build_task_card(project)}
         return _tool_result(_dump(payload))
     if name == "folovo_context":
+        if arguments.get("action") == "import_askovo_reasoning" or "askovo_reasoning" in arguments:
+            from . import risk_delivery
+            return _tool_result(_dump(risk_delivery.handle_mcp_context(arguments)))
         from . import host_context
         result = host_context.apply_to_project(
             str(arguments["project"]), arguments.get("context") or {})
@@ -675,6 +689,9 @@ def _call_tool(name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
     if name == "folovo_platforms":
         return _tool_result(_dump(platforms.load_profiles()))
     if name == "folovo_editorial_memory":
+        if str(arguments.get("action") or "summary") != "summary":
+            from . import preference_learning
+            return _tool_result(_dump(preference_learning.handle_mcp(arguments)))
         result = evaluation.editorial_memory(arguments.get("runs") or [],
                                              str(arguments.get("owner") or ""),
                                              arguments.get("publications") or ())
