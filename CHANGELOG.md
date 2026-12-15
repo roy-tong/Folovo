@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.5.0 — 2026-12-15
+
+### Added
+
+- **FOL-01 Risk-Tiered Low-Friction Delivery** (`folovo/risk_delivery.py`, `folovo/modes.py`): integrates `ovo_acceptance.risk_policy` (`low`/`standard`/`elevated`/`high`) so low-risk internal drafts and decks deliver editable artifacts immediately without blocking confirmation ceremonies while preserving evidence and HMAC approval gates for elevated/high risk. Adds `FileLock` atomic writes to `folovo/watch.py`.
+- **FOL-02 My Voice / My Taste Incremental Preference Learning** (`folovo/preference_learning.py`): local portable preference store with deterministic edit diffs, rollback, and strict isolation between `personal_preference`, `objective_fact`, and `domain_rule`, exposed via `folovo_editorial_memory`.
+- **FOL-03 Studio & PPTX Real Visual Evaluation** (`folovo/visual_eval.py`): evaluates 3-stage Art Director coherence, HTML deck review, and real `.pptx` OOXML editability/font floor/title parity.
+
+### Verification
+
+- 319 unit tests pass; MCP surface remains fixed at 12 high-level tools.
+
 ## 1.4.0 — 2026-12-14
 
 ### Added

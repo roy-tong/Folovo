@@ -1,12 +1,12 @@
 # Feature status
 
-Last updated: 2026-12-15 · Version: 1.4.0
+Last updated: 2026-12-15 · Version: 1.5.0
 
 States: **Available** means exercised end to end and covered by tests. **Preview** means it works but has less mileage or a known gap. **Not yet** means it is designed but not shipped.
 
 Folovo remains in **early preview**. L2/L3 acceptance has not passed and it is not a delegated service. The scenario declarations below are discovery and verification references, not adoption claims.
 
-## Risk-tiered delivery, Studio Deck + PPTX, Preference Learning & Visual Eval (1.4.0, 2026-12-15)
+## Risk-tiered delivery, Studio Deck + PPTX, Preference Learning & Visual Eval (1.5.0, 2026-12-15)
 
 - **Risk-tiered low-friction delivery (`FOL-01`, `folovo/risk_delivery.py`, `folovo.risk-delivery/1`)**: Integrates `ovo_acceptance.risk_policy` (`low` / `standard` / `elevated` / `high`) and `ovo_acceptance.business_view` (`ovo.business-view/1`, fail-soft standalone). Low-risk tasks (`private_polish`, `internal_ppt`, `material_organize`, `personal_notes`) deliver editable outputs immediately with non-blocking audit logs; standard tasks surface fact/language/boundary warnings without blocking unless hard `FAIL`; elevated/high tasks enforce evidence sufficiency and HMAC human approval (`folovo/review.py` + `folovo/approval.py`). `folovo/modes.py` supports `gate_policy(mode, risk_tier=...)`, and `folovo/watch.py` guards `watches.json` with cross-platform `FileLock` and atomic replacement.
 - **3-stage Art Director & Studio Deck + editable tonal-band PPTX (`folovo/deck_studio.py`, `folovo/design.py`, `folovo/renderers/studio_pptx.py`)**: Compiles `ovo.deck-studio/1` through Content → Style Archetype → Single Unified Palette (tonal band system) → Per-Page Design Routes into 16:9 HTML, vector PDF, per-slide PNG, and native editable 16:9 PowerPoint (`.pptx`) shapes + embedded visuals.
