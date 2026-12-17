@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.5.3 — 2026-12-18
+
+### Added
+
+- **Fact-pack intake (CORE-174)**: `folovo add-fact-pack PROJECT --path PACK.json` ingests a `resovo.scientific-fact-pack/1` as evidence; every fact keeps `scope`, `conditions`, `evidence_classes` and `limitations`, only supported/verified claims enter the pool, and a pack without boundary fields is rejected as a whole.
+- **Private-data guard (FOL-171)**: `scripts/check_private_data.py` (`--tracked` in CI, `--staged` via `.githooks/pre-commit`, `--history` for audits) blocks account workspaces, credential files, local databases/exports and secret patterns; findings name the rule and path only. The account workspace removed in v1.5.2 remains readable in tags v1.1.1–v1.5.1; rewriting that history is a separate owner decision.
+
 ## 1.5.2 — 2026-12-17
 
 ### Changed

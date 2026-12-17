@@ -29,6 +29,9 @@ jobs:
         run: python -m unittest discover -s tests -v
       - name: MCP tools/list
         run: printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | python -m folovo.mcp
+      - name: No account workspaces, credentials or local run data in the public tree
+        if: matrix.python-version == '3.12' && matrix.os == 'ubuntu-latest'
+        run: python scripts/check_private_data.py --tracked --json
 
   windows-smoke:
     runs-on: windows-latest
