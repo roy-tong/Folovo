@@ -134,8 +134,8 @@ python3 -m folovo.cli deck humanoid D1 --theme executive-editorial
 From PyPI:
 
 ```bash
-pipx install folovo==1.5.1
-folovo --version
+<!--OVO:folovo-preview-->pipx install folovo==1.5.2
+folovo --version<!--/OVO:folovo-preview-->
 ```
 
 Install the CLI and MCP server from source:
