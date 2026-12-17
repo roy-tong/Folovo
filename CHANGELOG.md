@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.5.2 — 2026-12-17
+
+### Changed
+
+- **Repository Hygiene**: removed private account operational drafts (`讯智算公众号/`) from the public Folovo repository while keeping all 12 MCP tools, Studio Deck/PPTX pipeline, and risk-tiered delivery contracts intact.
+
+### Verification
+
+- Full Folovo offline unit test suite and JSON-RPC MCP `tools/list` smoke check pass.
+
 ## 1.5.1 — 2026-12-15
 
 ### Fixed
