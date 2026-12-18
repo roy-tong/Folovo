@@ -10,3 +10,17 @@ build/
 .venv/
 .pytest_cache/
 exports/
+
+# Account operating workspaces, credentials and local run data never belong in
+# the public repository (v1.5.2 removed one that had been committed since v1.1.1).
+*公众号*/
+week-20*/
+.env
+.env.*
+!.env.example
+*.cookie
+config/feeds.local.json
+profiles/
+*.db
+*.sqlite
+*.sqlite3
