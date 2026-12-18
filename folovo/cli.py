@@ -13,7 +13,6 @@ from .feeds import describe as describe_feeds, profile_feeds
 from .pipeline import latest_run, load_run, run_sweep
 from .sources import FEEDS, SOURCE_REGISTRY, fetch_all, resolve_sources
 
-
 def _print_sweep(result: Dict[str, Any], quiet: bool = False) -> None:
     manifest = result.get("manifest", {})
     counts = manifest.get("counts", {})
@@ -1102,6 +1101,7 @@ def build_parser() -> argparse.ArgumentParser:
     search_plan.add_argument("--json", action="store_true")
     search_plan.set_defaults(func=cmd_search_plan)
 
+    research.register_fact_pack_subcommand(sub)
     add_sources = sub.add_parser("add-sources", help="批量追加 URL 作为证据（host search 结果）")
     add_sources.add_argument("project")
     add_sources.add_argument("--url", action="append", default=[])

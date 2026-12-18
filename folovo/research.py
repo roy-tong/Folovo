@@ -588,6 +588,134 @@ def add_sources(project_id: str, urls: Iterable[str], kind: str = "web_article")
     return {"added": len(added), "reclassified": reclassified, "failed": failed, "items": len(items), "coverage": cov}
 
 
+FACT_PACK_SCHEMA = "resovo.scientific-fact-pack/1"
+#: Only claims Resovo itself marks as supported or verified enter the evidence pool.
+FACT_PACK_ACCEPTED_STATUSES = ("supported", "verified")
+
+
+def _fact_pack_item(pack: Dict[str, Any], fact: Dict[str, Any], path: str) -> Dict[str, Any]:
+    claim = str(fact.get("claim") or "").strip()
+    claim_id = str(fact.get("claim_id") or "")
+    digest = hashlib.sha1((FACT_PACK_SCHEMA + path + claim_id + claim).encode("utf-8")).hexdigest()
+    conditions = [str(c) for c in fact.get("conditions") or []]
+    limitations = [str(x) for x in fact.get("limitations") or []]
+    body = claim
+    if conditions:
+        body += "\n\n适用条件：" + "；".join(conditions)
+    if limitations:
+        body += "\n\n证据边界：" + "；".join(limitations)
+    return {
+        "id": "fact-" + digest[:12],
+        "source": {
+            "kind": "scientific_fact",
+            "name": "科研事实包",
+            "weight": 1.0,
+            "fact_pack": path,
+            "claim_id": claim_id,
+            "status": str(fact.get("status") or ""),
+            "evidence_classes": [str(c) for c in fact.get("evidence_classes") or []],
+            "evidence_ids": [str(e) for e in fact.get("evidence_ids") or []],
+            "scope": str(fact.get("scope") or ""),
+            "conditions": conditions,
+            "limitations": limitations,
+        },
+        "title": clean_text(claim, 300),
+        "title_original": None,
+        "summary": clean_text(body, 900),
+        "content_excerpt": clean_text(body, 1500),
+        "url": "resovo-fact-pack://%s#%s" % (Path(path).name, claim_id),
+        "url_page": path,
+        "author": None,
+        "published_at": pack.get("generated_at"),
+        "fetched_at": iso(now_utc()),
+        "lang": "zh",
+        "category": "other",
+        "tags": ["fact_pack"],
+        "native": {"score": None, "score_kind": "fact_pack", "content_hash": digest},
+        "query": {},
+        "rank_score": 95.0,
+        "cluster_id": "",
+        "duplicate_of": None,
+        "also_seen_in": [],
+        "duplicate_count": 1,
+        "published_at_estimated": False,
+    }
+
+
+def add_fact_pack(project_id: str, path: str) -> Dict[str, Any]:
+    """Ingest a ``resovo.scientific-fact-pack/1`` as evidence (CORE-174).
+
+    The pack's boundaries travel with every fact: scope, conditions, evidence
+    classes and limitations are stored on the item and repeated in its text.
+    Claims Resovo has not marked supported/verified are refused, and a pack
+    without those boundary fields is rejected as a whole rather than silently
+    flattened into neutral "facts".
+    """
+    project = load_project(project_id)
+    if (project.get("intake") or {}).get("status") != "confirmed":
+        raise ValueError("任务卡尚未确认；先运行 folovo confirm-task " + project_id)
+    pack_path = Path(path).expanduser()
+    try:
+        pack = json.loads(pack_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise ValueError("无法读取科研事实包 %s：%s" % (pack_path, exc)) from exc
+    if not isinstance(pack, dict) or pack.get("schema") != FACT_PACK_SCHEMA:
+        raise ValueError("不是 %s 文档" % FACT_PACK_SCHEMA)
+    facts = pack.get("facts")
+    if not isinstance(facts, list) or not facts:
+        raise ValueError("科研事实包没有 facts")
+    for index, fact in enumerate(facts):
+        for field in ("scope", "conditions", "evidence_classes", "limitations", "claim_id", "claim", "status"):
+            if field not in fact:
+                raise ValueError("facts[%d] 缺少必填字段 %s；事实包必须携带证据边界" % (index, field))
+
+    existing_items = read_jsonl(project_id, "items.jsonl")
+    existing_urls = {canonical_url(item.get("url") or item.get("url_page") or "") for item in existing_items}
+    added: List[Dict[str, Any]] = []
+    refused: List[Dict[str, str]] = []
+    for fact in facts:
+        status = str(fact.get("status") or "").lower()
+        if status not in FACT_PACK_ACCEPTED_STATUSES:
+            refused.append({"claim_id": str(fact.get("claim_id") or ""), "status": status,
+                            "reason": "only supported/verified claims are evidence"})
+            continue
+        item = _fact_pack_item(pack, fact, str(pack_path))
+        key = canonical_url(item["url"])
+        if key in existing_urls:
+            continue
+        existing_urls.add(key)
+        added.append(item)
+    items = dedupe(existing_items + added)
+    _assign_evidence(items)
+    write_jsonl(project_id, "items.jsonl", items)
+    entities = _entities_from_items(project, items)
+    write_json(project_id, "entities.json", entities)
+    facts_out = _facts_from_items(items, entities)
+    write_jsonl(project_id, "facts.jsonl", facts_out)
+    cov = coverage(project_id)
+    write_json(project_id, "coverage.json", cov)
+    _db_save_research(project_id, items, facts_out, entities)
+    return {"added": len(added), "refused": refused, "fact_pack": pack.get("generated_at"),
+            "items": len(items), "coverage": cov}
+
+
+def _fact_pack_command(args) -> int:
+    result = add_fact_pack(args.project, args.path)
+    print("已导入科研事实包：新增 %d 条，拒绝 %d 条，当前证据 %d 条" % (
+        result["added"], len(result["refused"]), result["items"]))
+    for row in result["refused"]:
+        print("  拒绝 %s（status=%s）：%s" % (row["claim_id"], row["status"], row["reason"]))
+    return 0
+
+
+def register_fact_pack_subcommand(sub) -> None:
+    """Attach ``add-fact-pack`` to the research subparsers (kept out of cli.py's size budget)."""
+    fact_pack = sub.add_parser("add-fact-pack", help="导入 Resovo 科研事实包（resovo.scientific-fact-pack/1）作为带边界的证据")
+    fact_pack.add_argument("project")
+    fact_pack.add_argument("--path", required=True)
+    fact_pack.set_defaults(func=_fact_pack_command)
+
+
 def add_source(project_id: str, url: str, kind: str = "web_article") -> Dict[str, Any]:
     result = add_sources(project_id, [url], kind=kind)
     if result.get("added", 0) == 0 and not result.get("reclassified"):
