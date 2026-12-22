@@ -110,6 +110,78 @@ class FolovoDeckStudioTest(unittest.TestCase):
         self.assertEqual(plan["stage_2_palette"]["theme"], "pine-amber")
         self.assertEqual(len(plan["stage_3_page_routes"]), 3)
 
+    def test_interactive_studio_deck_and_media_binding_verification(self):
+        import hashlib
+        from folovo import visual_eval
+
+        cat = deck_studio.studio_catalog()
+        self.assertEqual(
+            ["before_after_slider", "param_simulator", "frame_scrubber"],
+            cat.get("interactive_widgets"),
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            frame = root / "frame0.png"
+            frame.write_bytes(
+                b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
+                b"\x08\x02\x00\x00\x00\x90wS\xde\x00\x00\x00\x0cIDATx\x9cc`\x00\x00\x00\x02\x00\x01"
+                b"\xe2!\xbc3\x00\x00\x00\x00IEND\xaeB`\x82"
+            )
+            real_sha = "sha256:" + hashlib.sha256(frame.read_bytes()).hexdigest()
+            binding = {
+                "schema": "ovo.media-binding/1",
+                "binding_id": "mb-folovo-1",
+                "project_id": "proj-f",
+                "assets": [{"asset_id": "A1", "ref": "frame0.png", "kind": "image", "sha256": real_sha}],
+                "bindings": [{"asset_id": "A1", "target_kind": "slide", "target_id": "02"}],
+            }
+            mb_path = root / "binding.json"
+            mb_path.write_text(json.dumps(binding, ensure_ascii=False), encoding="utf-8")
+
+            spec = {
+                "title": "Folovo 交互式演示实测",
+                "brand": "FOLOVO",
+                "slides": [
+                    {
+                        "label": "01",
+                        "title": "参数沙盘测试",
+                        "notes": "演示现场调参",
+                        "interactive": {
+                            "kind": "param_simulator",
+                            "controls": [{"id": "n", "label": "Agent 数量", "min": 1, "max": 20, "step": 1, "value": 5}],
+                            "outputs": [{"id": "cost", "label": "总成本", "expr": "n * 12", "prefix": "$", "decimals": 0}],
+                        },
+                    },
+                    {
+                        "label": "02",
+                        "title": "对照测试",
+                        "interactive": {
+                            "kind": "before_after_slider",
+                            "before": {"label": "旧版", "src": "frame0.png"},
+                            "after": {"label": "新版", "src": "frame0.png"},
+                        },
+                    },
+                ],
+            }
+            spec_path = root / "spec.json"
+            spec_path.write_text(json.dumps(spec, ensure_ascii=False), encoding="utf-8")
+
+            res = deck_studio.compose_deck(spec_path, out_dir=root / "out", media_binding=mb_path)
+            self.assertTrue(res["ok"], res)
+            self.assertTrue(res["interactive"]["enabled"])
+            self.assertEqual(2, res["interactive"]["widget_count"])
+            self.assertEqual("PASS", res["media_binding"]["verdict"])
+
+            # visual_eval recognizes interactive slides as non-empty
+            ad_eval = visual_eval.evaluate_art_direction(spec)
+            self.assertFalse(any(f["id"] == "empty_slide" for f in ad_eval["findings"]))
+
+            # Tampered local media file fails closed when media_binding is supplied
+            frame.write_bytes(b"corrupted-bytes")
+            bad = deck_studio.compose_deck(spec_path, out_dir=root / "out_bad", media_binding=mb_path)
+            self.assertFalse(bad["ok"])
+            self.assertEqual("FAIL", bad["media_binding"]["verdict"])
+
 
 if __name__ == "__main__":
     unittest.main()

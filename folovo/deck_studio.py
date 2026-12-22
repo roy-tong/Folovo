@@ -56,8 +56,9 @@ def compose_deck(
     audit: bool = False,
     redline_path: str = "",
     chrome: str = "",
+    media_binding: Optional[Union[Dict[str, Any], str, Path]] = None,
 ) -> Dict[str, Any]:
-    """Render a declarative ``ovo.deck-studio/1`` spec into 16:9 HTML (+ optional audit/PDF/PNG)."""
+    """Render a declarative ``ovo.deck-studio/1`` spec into 16:9 HTML (+ optional interactive widgets/audit/PDF/PNG)."""
     studio = _require_studio()
     base_dir: Optional[Path] = None
     if isinstance(spec_or_path, (str, Path)):
@@ -71,6 +72,17 @@ def compose_deck(
     else:
         raise ValueError("spec_or_path must be a dict or JSON file path")
 
+    if media_binding:
+        if isinstance(media_binding, (str, Path)):
+            mb_path = Path(media_binding).expanduser().resolve()
+            if not mb_path.is_file():
+                raise FileNotFoundError(f"media_binding 文件不存在：{mb_path}")
+            spec["media_binding"] = json.loads(mb_path.read_text(encoding="utf-8"))
+            if base_dir is None:
+                base_dir = mb_path.parent
+        elif isinstance(media_binding, dict):
+            spec["media_binding"] = dict(media_binding)
+
     if theme:
         spec["theme"] = theme
     if rhythm:
@@ -83,16 +95,22 @@ def compose_deck(
     html_path = target_dir / "deck.html"
 
     rendered = studio.render_studio_deck(spec, out_path=html_path, base_dir=base_dir)
+    binding_ok = True
+    if isinstance(rendered.get("media_binding"), dict):
+        binding_ok = bool(rendered["media_binding"].get("ok", False))
     result: Dict[str, Any] = {
-        "ok": True,
+        "ok": binding_ok,
         "schema": rendered["schema"],
         "renderer": "folovo-studio",
         "title": rendered["title"],
         "slides": rendered["slides"],
         "html": str(html_path),
         "design_direction": rendered["design_direction"],
+        "interactive": rendered.get("interactive") or {"enabled": False, "widget_count": 0, "widgets": []},
         "safety": rendered["safety"],
     }
+    if "media_binding" in rendered:
+        result["media_binding"] = rendered["media_binding"]
 
     if pptx:
         from .renderers.studio_pptx import render_studio_pptx
@@ -123,7 +141,7 @@ def compose_deck(
             result["pdf_check"] = audited.get("pdf_check")
         if audited.get("pngs"):
             result["pngs"] = audited["pngs"]
-        result["ok"] = bool(audited["ok"])
+        result["ok"] = bool(result["ok"] and audited["ok"])
     return result
 
 
@@ -190,6 +208,7 @@ def register_cli_args(deck_parser: Any) -> None:
     deck_parser.add_argument("--png-dir", default="", help="同步导出逐页 PNG 视觉抽检图目录（仅 --studio 模式）")
     deck_parser.add_argument("--audit", action="store_true", help="同步运行无头 Chrome 版式/空洞/字号/红线审计")
     deck_parser.add_argument("--redline", default="", help="保密红线词表路径（仅 --studio --audit）")
+    deck_parser.add_argument("--media-binding", default="", help="可选 ovo.media-binding/1 资产绑定清单路径（构建期核验真实文件 SHA-256）")
 
 
 def handle_cli(args: Any) -> Optional[int]:
@@ -202,6 +221,8 @@ def handle_cli(args: Any) -> Optional[int]:
             print(f"配色体系（{len(cat['themes'])} 套）：" + ", ".join(t["id"] for t in cat["themes"]))
             print(f"页面结构（{len(cat['layouts'])} 种）：" + ", ".join(cat["layouts"]))
             print(f"矢量图表（{len(cat['visuals'])} 种）：" + ", ".join(cat["visuals"]))
+            if cat.get("interactive_widgets"):
+                print(f"交互组件（{len(cat['interactive_widgets'])} 种）：" + ", ".join(cat["interactive_widgets"]))
             print(f"内置图标（{len(cat['icons'])} 个）：" + ", ".join(cat["icons"]))
         return 0
     spec_path = str(getattr(args, "studio", "") or "").strip()
@@ -218,13 +239,19 @@ def handle_cli(args: Any) -> Optional[int]:
         png_dir=getattr(args, "png_dir", "") or "",
         audit=bool(getattr(args, "audit", False)),
         redline_path=getattr(args, "redline", "") or "",
+        media_binding=getattr(args, "media_binding", "") or None,
     )
     if getattr(args, "json", False):
         print(json.dumps(res, ensure_ascii=False, indent=2))
     else:
         dd = res["design_direction"]
-        print(f"Studio Deck：{res['html']}（{res['slides']} 页｜theme={dd['theme']}｜rhythm={dd['rhythm']}）")
+        inter = res.get("interactive") or {}
+        inter_tag = f"｜交互组件={inter.get('widget_count', 0)}" if inter.get("enabled") else ""
+        print(f"Studio Deck：{res['html']}（{res['slides']} 页｜theme={dd['theme']}｜rhythm={dd['rhythm']}{inter_tag}）")
         print(f"美学策略：{dd['rationale']}")
+        if res.get("media_binding"):
+            mb = res["media_binding"]
+            print(f"资产绑定：{mb.get('verdict')}（{mb.get('binding_count', 0)} 条绑定｜{mb.get('file_verification', 'declared_only')}）")
         if res.get("pdf"):
             print(f"矢量 PDF：{res['pdf']['pdf']}（{res['pdf']['pages']} 页）")
         if res.get("pptx"):

@@ -25,7 +25,7 @@ _NS = {
 _SLIDE_PATH_RE = re.compile(r"^ppt/slides/slide(\d+)\.xml$")
 _TAG_RE = re.compile(r"<[^>]+>")
 _CONTENT_KEYS = (
-    "lead", "subtitle", "kpis", "cards", "table", "visual", "left_visual", "right_visual",
+    "lead", "subtitle", "kpis", "cards", "table", "visual", "interactive", "left_visual", "right_visual",
     "bullets", "columns", "items", "steps", "milestones", "callout", "quote", "body", "boundary", "hero_card",
 )
 _MIN_READABLE_PT = 10.0

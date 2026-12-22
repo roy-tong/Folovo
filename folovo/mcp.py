@@ -125,7 +125,7 @@ TOOLS: List[Dict[str, Any]] = [
     },
     {
         "name": "folovo_export",
-        "description": "Export an approved draft, run risk-tiered direct_deliver, export storyboard_handoff, or compose a Studio Deck (format=md/html/both/artifact/editions/deck/r2p/studio/studio_catalog/direct_deliver/storyboard_handoff). editions writes WeChat, blog, HTML slides and editable PPTX; deck emits ovo.deck-review/1; creative tier stays pending_visual_qa; studio compiles ovo.deck-studio/1 with 3-stage Art Director, palettes, layouts, icons and SVG charts.",
+        "description": "Export an approved draft, run risk-tiered direct_deliver, export storyboard_handoff, or compose a Studio Deck (format=md/html/both/artifact/editions/deck/r2p/studio/studio_catalog/direct_deliver/storyboard_handoff). editions writes WeChat, blog, HTML slides and editable PPTX; deck emits ovo.deck-review/1; creative tier stays pending_visual_qa; studio compiles ovo.deck-studio/1 with 3-stage Art Director, palettes, layouts, icons, SVG charts, offline interactive widgets (before_after_slider/param_simulator/frame_scrubber), and optional ovo.media-binding/1 file SHA-256 verification.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -153,6 +153,7 @@ TOOLS: List[Dict[str, Any]] = [
                 "tier": {"type": "string", "enum": ["structural-draft", "professional", "creative"]},
                 "creative": {"type": "object", "description": "host creative direction and free-form slides"},
                 "studio_spec": {"type": ["object", "string"], "description": "ovo.deck-studio/1 spec dict or JSON path"},
+                "media_binding": {"type": ["object", "string"], "description": "optional ovo.media-binding/1 manifest dict or JSON path for SHA-256 asset verification"},
             },
             "required": [],
         },
@@ -469,6 +470,7 @@ def _call_export(arguments: Dict[str, Any]) -> Dict[str, Any]:
             png_dir=str(arguments.get("png_dir", "") or ""),
             audit=bool(arguments.get("audit", False)),
             redline_path=str(arguments.get("redline", "") or ""),
+            media_binding=arguments.get("media_binding") or None,
         )
         return _tool_result(_dump(result), is_error=not result.get("ok"))
     project = str(arguments["project"])

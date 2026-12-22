@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.6.0 — 2026-12-22
+
+### Added
+
+- **Native Interactive HTML Presentation (`ovo-lab>=1.8.0`)**: Studio Decks (`folovo deck --studio` / MCP `folovo_export(format="studio")`) now compile three declarative, 100% offline, CSP-safe interactive widgets (`before_after_slider`, `param_simulator`, `frame_scrubber` including `mode="panorama"`) into a single self-contained HTML deck with zero external network dependencies (`connect-src 'none'`), fullscreen (`F`), speaker notes drawer (`N`), touch swipe navigation, and pre-rendered initial values for static PDF/print fidelity.
+- **Real-file SHA-256 media binding verification (`--media-binding` / MCP `media_binding`)**: `folovo deck --studio` and `folovo_export(format="studio")` validate `ovo.media-binding/1` manifests against actual local media bytes on disk (blocking missing files, hash mismatches, path traversal, symlink escapes, and slide/shot mismatches) before shipping.
+- **Studio catalog & visual evaluator updates**: `studio_catalog()` exposes `interactive_widgets`; `folovo/visual_eval.py` recognizes `interactive` slides as non-empty content; `skills/folovo/SKILL.md` documents the interactive presentation workflow.
+
+### Verification
+
+- Full Folovo offline test suite (327 tests), private-data guard (`--tracked`), JSON-RPC MCP `tools/list` smoke check, and real headless Chrome layout audit (`0 error`) pass.
+
 ## 1.5.3 — 2026-12-18
 
 ### Repository history
