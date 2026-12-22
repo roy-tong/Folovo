@@ -83,7 +83,13 @@ def directives_for(project: Dict[str, Any], *, stage: str = "draft", kind: str =
 
 
 def rules_for(project: Dict[str, Any], stage: str = "draft", kind: str = "") -> str:
-    return str(directives_for(project, stage=stage, kind=kind).get("prompt_block") or FALLBACK_PROMPT_BLOCK)
+    base = str(directives_for(project, stage=stage, kind=kind).get("prompt_block") or FALLBACK_PROMPT_BLOCK)
+    try:
+        from . import preference_learning
+        learned = preference_learning.load_learned_voice_prompt()
+    except Exception:  # noqa: BLE001
+        learned = ""
+    return f"{base}\n{learned}" if learned else base
 
 
 def augment_prompt_pack(
@@ -193,7 +199,7 @@ def audit_draft(
     """Run shared editorial hygiene audit on a draft and map findings to review issues."""
     mod = _shared()
     if mod is None:
-        return {"available": False, "verdict": "PASS", "findings": [], "issues": [], "fail": False, "warn": False}
+        return {"available": False, "verdict": "UNCHECKED", "findings": [], "issues": [], "fail": False, "warn": False}
     try:
         result = mod.audit_markdown_hygiene(
             markdown,

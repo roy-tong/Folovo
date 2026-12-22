@@ -44,6 +44,34 @@ _HEADING_RE = re.compile(r"(?m)^\s{0,3}#{1,4}\s+(.+?)\s*$")
 _CLAUSE_SPLIT_RE = re.compile(r"[。！？!?；;\n]+")
 
 
+def load_learned_voice_prompt(store_dir: Optional[str | Path] = None) -> str:
+    """Read local ``my-voice-learned.json`` overlay and format concise prompt guidance (empty if absent)."""
+    root = _resolve_store(store_dir)
+    path = root / VOICE_OVERLAY_FILE
+    if not path.is_file():
+        return ""
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return ""
+    if not isinstance(doc, dict):
+        return ""
+    lines: List[str] = []
+    avoided = [str(x.get("expression") or "").strip() for x in (doc.get("avoided_expressions") or []) if isinstance(x, dict)]
+    avoided = [x for x in avoided if x][:12]
+    if avoided:
+        lines.append("用户已学习禁词/避讳表达（禁止使用）：" + "、".join(avoided))
+    structs = [str(x.get("structure") or "").strip() for x in (doc.get("preferred_structures") or []) if isinstance(x, dict)]
+    structs = [x for x in structs if x][:8]
+    if structs:
+        lines.append("用户偏好结构：" + "、".join(structs))
+    rejected = [str(x.get("pattern") or "").strip() for x in (doc.get("rejected_patterns") or []) if isinstance(x, dict)]
+    rejected = [x for x in rejected if x][:6]
+    if rejected:
+        lines.append("用户明确拒绝的写法：" + "；".join(rejected))
+    return "\n".join(lines)
+
+
 def _utc_now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 

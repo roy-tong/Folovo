@@ -214,6 +214,14 @@ def adapt_fallback(
     return body.strip() + "\n"
 
 
+_OFFICIAL_GATE_PATTERNS = {
+    "contact_info": re.compile(r"(?:加微|加我微信|vx[:：\s]*[a-z0-9_-]{4,}|微信号[:：\s]*[a-z0-9_-]{4,})", re.I),
+    "induce_follow": re.compile(r"(?:关注后回复|四连拿|点赞自取|关注领取)"),
+    "induce_share": re.compile(r"(?:转发抽奖|分享解锁|集赞免费)"),
+    "anxiety_sell": re.compile(r"(?:再不.{0,8}就晚了|不学就会被淘汰)"),
+}
+
+
 def fit(markdown: str, platform: str, intent: str = "") -> Dict[str, Any]:
     profiles = load_profiles()
     profile = profiles.get(platform) or profiles["wechat"]
@@ -241,6 +249,13 @@ def fit(markdown: str, platform: str, intent: str = "") -> Dict[str, Any]:
         warnings.append(f"thread 只有 {thread_parts} 段，建议 5–12 段")
     if intent != "polish" and platform in ("wechat", "zhihu", "blog") and citations == 0:
         issues.append(f"{profile['name']} 缺少行内引用")
+    for gate in profile.get("official_gates") or []:
+        det = str(gate.get("detector") or gate.get("code") or "")
+        pat = _OFFICIAL_GATE_PATTERNS.get(det)
+        if pat and pat.search(markdown):
+            msg = f"官方合规提醒[{gate.get('code')}]: {gate.get('fix') or gate.get('statement') or det}"
+            if msg not in warnings:
+                warnings.append(msg)
     verdict = "FAIL" if issues else ("PASS_WITH_GAP" if warnings else "PASS")
     return {
         "platform": platform,

@@ -15,28 +15,32 @@ from .projects import (
     write_json,
 )
 from .normalize import clean_text
+from .platforms import PLATFORM_PROFILES as _PLATFORM_PROFILES
 
-PLATFORM_LABELS = {
-    "wechat": "公众号",
-    "xiaohongshu": "小红书",
-    "zhihu": "知乎",
-    "x": "X / Twitter",
-    "blog": "博客/官网",
-    "newsletter": "Newsletter",
-    "linkedin": "LinkedIn",
-    "video": "视频脚本",
+# Single source of truth derived from folovo.platforms.PLATFORM_PROFILES.
+PLATFORM_LABELS = {pid: str(cfg["name"]) for pid, cfg in _PLATFORM_PROFILES.items()}
+DEFAULT_LENGTH = {pid: int(cfg["default"]) for pid, cfg in _PLATFORM_PROFILES.items()}
+
+_PLATFORM_STYLE_NOTES = {
+    "wechat": "深度、结构、引用",
+    "xiaohongshu": "钩子、短段、标签",
+    "zhihu": "论证、反方、引用",
+    "x": "5–12 条 thread",
+    "blog": "SEO、完整结构",
+    "newsletter": "摘要 + items",
+    "linkedin": "专业、克制",
+    "video": "3–5 分钟，口播 + 画面",
 }
 
-DEFAULT_LENGTH = {
-    "wechat": 3000,
-    "xiaohongshu": 600,
-    "zhihu": 2500,
-    "x": 1200,
-    "blog": 3000,
-    "newsletter": 1200,
-    "linkedin": 1200,
-    "video": 1200,
-}
+
+def _platform_option(pid: str) -> Dict[str, str]:
+    cfg = _PLATFORM_PROFILES[pid]
+    note = _PLATFORM_STYLE_NOTES.get(pid, str(cfg.get("tone") or ""))
+    if pid in ("x", "video"):
+        hint = note
+    else:
+        hint = f"{cfg['min']}–{cfg['max']} 字，{note}"
+    return {"value": pid, "label": str(cfg["name"]), "hint": hint}
 
 QUESTIONS: Dict[str, Dict[str, Any]] = {
     "q_seed_type": {
@@ -60,16 +64,7 @@ QUESTIONS: Dict[str, Dict[str, Any]] = {
         "question": "这篇主要发在哪？",
         "why": "平台决定长度、开头、结构和语气；公众号和小红书几乎是两种写法。",
         "type": "single_select",
-        "options": [
-            {"value": "wechat", "label": "公众号", "hint": "1500–4000 字，深度、结构、引用"},
-            {"value": "xiaohongshu", "label": "小红书", "hint": "300–800 字，钩子、短段、标签"},
-            {"value": "zhihu", "label": "知乎", "hint": "1500–4000 字，论证、反方、引用"},
-            {"value": "x", "label": "X / Twitter", "hint": "5–12 条 thread"},
-            {"value": "blog", "label": "博客/官网", "hint": "2000–5000 字，SEO"},
-            {"value": "newsletter", "label": "Newsletter", "hint": "800–1500 字，摘要 + items"},
-            {"value": "linkedin", "label": "LinkedIn", "hint": "800–1500 字，专业、克制"},
-            {"value": "video", "label": "视频脚本", "hint": "3–5 分钟，口播 + 画面"},
-        ],
+        "options": [_platform_option(pid) for pid in _PLATFORM_PROFILES],
         "default": "wechat",
         "allow_skip": True,
         "examples": ["不知道就先按公众号 3000 字走，后面可以再改小红书"],

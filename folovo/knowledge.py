@@ -421,6 +421,7 @@ def overlay(profiles: Dict[str, Dict[str, Any]], *, intent: str = INTENT) -> Dic
         "platforms": [],
         "overridden": 0,
         "applied_rules": [],
+        "official_gates": [],
         "boundary": BOUNDARY,
         "compatible": None,
         "compatibility": {"state": "unknown",
@@ -437,6 +438,7 @@ def overlay(profiles: Dict[str, Dict[str, Any]], *, intent: str = INTENT) -> Dic
         compiler = _load("policy")
         if compiler is not None:
             rules = []
+            official_gate_rules = []
             report["effective_policies"] = {}
             for platform in sorted(profiles):
                 compiled = compiler.compile_policy({
@@ -447,11 +449,19 @@ def overlay(profiles: Dict[str, Dict[str, Any]], *, intent: str = INTENT) -> Dic
                     "unresolved": compiled.get("unresolved") or [],
                 }
                 for entry in compiled.get("applied") or []:
-                    if str(entry.get("rule_id") or "").startswith(PRODUCT_PREFIX):
+                    rid = str(entry.get("rule_id") or "")
+                    if rid.startswith(PRODUCT_PREFIX):
                         rules.append(dict(entry, platform=platform))
+                    elif str(entry.get("kind") or "") == "official" and _topic(rid).startswith("gate."):
+                        official_gate_rules.append(dict(entry, platform=platform))
         else:
-            rules = module.select(pack, intent=intent,
-                                  kinds=("hard", "official", "editorial_default"))
+            raw_selected = module.select(pack, intent=intent,
+                                         kinds=("hard", "official", "editorial_default"))
+            rules = [r for r in raw_selected if str(r.get("rule_id") or "").startswith(PRODUCT_PREFIX)]
+            official_gate_rules = [
+                r for r in raw_selected
+                if str(r.get("kind") or "") == "official" and _topic(str(r.get("rule_id") or "")).startswith("gate.")
+            ]
             report["policy_fallback"] = "ovo_content.policy unavailable; selected raw rules"
     except Exception as exc:  # noqa: BLE001 知识包坏了不能把内容生产变成失败
         report["reason"] = "shared pack unreadable: %s" % exc
@@ -482,6 +492,26 @@ def overlay(profiles: Dict[str, Dict[str, Any]], *, intent: str = INTENT) -> Dic
             report["applied_rules"].append(rule_id)
         if platform not in report["platforms"]:
             report["platforms"].append(platform)
+    for gate in official_gate_rules:
+        rid = str(gate.get("rule_id") or "")
+        platform = str(gate.get("platform") or "")
+        profile = profiles.get(platform)
+        if profile is None:
+            continue
+        val = gate.get("value") if isinstance(gate.get("value"), dict) else {}
+        entry = {
+            "rule_id": rid,
+            "code": str(val.get("code") or _topic(rid).split(".", 1)[-1]),
+            "level": str(val.get("level") or "warning"),
+            "detector": val.get("detector"),
+            "statement": str(val.get("statement") or ""),
+            "fix": str(val.get("fix") or ""),
+        }
+        gates_list = profile.setdefault("official_gates", [])
+        if not any(g.get("rule_id") == rid for g in gates_list):
+            gates_list.append(entry)
+        if rid not in report["official_gates"]:
+            report["official_gates"].append(rid)
     _last_report = report
     _note_usage(report)
     return report
@@ -496,6 +526,7 @@ def last_report() -> Dict[str, Any]:
         "platforms": [],
         "overridden": 0,
         "applied_rules": [],
+        "official_gates": [],
         "boundary": BOUNDARY,
         "reason": "knowledge pack not resolved yet",
     }

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import re
 from html import escape
-from typing import Dict, List, Tuple
+from typing import Dict, List, Optional, Tuple
 from urllib.parse import urlsplit
 
 from .. import design, knowledge
@@ -29,6 +29,43 @@ _ATTR_SRC_RE = re.compile(r'\bsrc=["\']([^"\']+)["\']', re.I)
 _ATTR_ALT_RE = re.compile(r'\balt=["\']([^"\']*)["\']', re.I)
 
 
+def _hex_to_rgb(hex_color: str) -> Optional[tuple]:
+    raw = str(hex_color or "").strip().lstrip("#")
+    if len(raw) == 3:
+        raw = "".join(ch * 2 for ch in raw)
+    if len(raw) != 6:
+        return None
+    try:
+        return tuple(int(raw[i:i + 2], 16) for i in (0, 2, 4))
+    except ValueError:
+        return None
+
+
+def _rel_luminance(rgb: tuple) -> float:
+    def _lin(ch: int) -> float:
+        s = ch / 255.0
+        return s / 12.92 if s <= 0.03928 else ((s + 0.055) / 1.055) ** 2.4
+    r, g, b = rgb
+    return 0.2126 * _lin(r) + 0.7152 * _lin(g) + 0.0722 * _lin(b)
+
+
+def _ensure_light_canvas_accent(hex_color: str, min_ratio: float = 4.5) -> str:
+    """Guarantee WCAG AA contrast (>= 4.5:1) against WeChat's white canvas."""
+    rgb = _hex_to_rgb(hex_color)
+    if rgb is None:
+        return "#1F5F63"
+    ratio = 1.05 / (_rel_luminance(rgb) + 0.05)
+    if ratio >= min_ratio:
+        return hex_color
+    r, g, b = rgb
+    for step in range(1, 20):
+        scale = max(0.15, 1.0 - step * 0.05)
+        cand = (int(r * scale), int(g * scale), int(b * scale))
+        if (1.05 / (_rel_luminance(cand) + 0.05)) >= min_ratio:
+            return "#{:02X}{:02X}{:02X}".format(*cand)
+    return "#1F5F63"
+
+
 def _wechat_palette(theme: str = "") -> Dict[str, str]:
     """Resolve concrete hex colors safe for WeChat's white/light reading canvas."""
     chosen = design.normalize_theme(theme) or "cloud-teal"
@@ -37,12 +74,11 @@ def _wechat_palette(theme: str = "") -> Dict[str, str]:
         spec = ds.get_theme(chosen)
         c = spec["colors"]
         if spec.get("polarity") == "dark":
-            # Keep the dark theme's signature accent but enforce dark ink on WeChat light canvas.
-            accent = c["accent"]
+            # Keep the dark theme's signature hue while guaranteeing >=4.5:1 contrast on white.
             return {
                 "ink": "#1C2128",
                 "muted": "#5A6573",
-                "accent": "#1F5F63" if accent.upper() in ("#E2B778", "#5EEAD4", "#2DD4BF") else accent,
+                "accent": _ensure_light_canvas_accent(c["accent"]),
                 "surface": "#F6F7F9",
                 "line": "#DCE1E8",
                 "code_bg": "#F1F3F6",
@@ -50,7 +86,7 @@ def _wechat_palette(theme: str = "") -> Dict[str, str]:
         return {
             "ink": c["ink"],
             "muted": c["muted"],
-            "accent": c["accent"],
+            "accent": _ensure_light_canvas_accent(c["accent"]),
             "surface": c["surface_2"],
             "line": c["line"],
             "code_bg": c["surface_2"],

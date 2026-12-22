@@ -140,12 +140,31 @@ LUXURY_WORDS = (
     "高定", "奢品", "奢侈品", "珠宝", "卡地亚", "爱马仕", "波尔多", "家族办公室",
     "couture", "luxury",
 )
+ATELIER_WORDS = (
+    "工坊", "手作", "酒红", "匠人", "定制工坊", "atelier", "maison", "oxblood", "bespoke",
+)
 HUMANITIES_WORDS = (
-    "人文", "出版", "书籍", "画廊", "油画", "艺术", "美学", "atelier",
+    "人文", "出版", "书籍", "画廊", "油画", "艺术", "美学",
+)
+HARDWARE_WORDS = (
+    "硬件", "芯片", "传感器", "摄像头", "360", "光学", "无人机", "可穿戴",
+    "hardware", "silicon", "chip", "sensor", "camera", "lidar",
+)
+AI_FRONTIER_WORDS = (
+    "大模型", "多模态", "前沿ai", "前沿模型", "agi", "llm", "foundation model",
+    "ai frontier", "reasoning model", "scaling law",
+)
+SWISS_WORDS = (
+    "瑞士", "网格系统", "包豪斯", "国际主义", "克莱因蓝",
+    "swiss", "bauhaus", "klein", "typographic grid",
+)
+BIO_TECH_WORDS = (
+    "生物", "医药", "医疗", "基因", "临床", "生命科学",
+    "biotech", "bio-tech", "genomics", "clinical", "pharma", "healthcare",
 )
 PRODUCT_WORDS = (
-    "硬件", "汽车", "机器人", "具身", "芯片", "设备", "摄像头", "耳机",
-    "hardware", "robot", "device", "camera", "electric vehicle",
+    "汽车", "机器人", "具身", "设备", "耳机", "软件产品", "saas",
+    "robot", "device", "electric vehicle", "product launch",
 )
 BRAND_WORDS = (
     "发布", "品牌", "launch", "brand", "keynote", "campaign", "发布会",
@@ -218,8 +237,18 @@ def infer_task_type(project: Dict[str, Any], signals: Optional[Sequence[str]] = 
         return "monograph"
     if any(word in text for word in EXHIBITION_WORDS):
         return "exhibition"
+    if any(word in text for word in ATELIER_WORDS):
+        return "atelier"
     if any(word in text for word in LUXURY_WORDS):
         return "luxury"
+    if any(word in text for word in SWISS_WORDS):
+        return "swiss"
+    if any(word in text for word in BIO_TECH_WORDS):
+        return "bio_tech"
+    if any(word in text for word in HARDWARE_WORDS):
+        return "hardware"
+    if any(word in text for word in AI_FRONTIER_WORDS):
+        return "ai_frontier"
     if any(word in text for word in PRODUCT_WORDS):
         return "product"
     if any(word in text for word in BRAND_WORDS):
