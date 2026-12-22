@@ -27,8 +27,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: Install shared professional layer
-        run: python -m pip install "ovo-lab>=1.8.1"
+      - name: Install and verify shared professional layer
+        run: |
+          python -m pip install "ovo-lab==1.8.3"
+          python -c 'import importlib.metadata, inspect; from ovo_content.art_director import direct_deck; assert importlib.metadata.version("ovo-lab") == "1.8.3"; assert "preferences" in inspect.signature(direct_deck).parameters'
       - name: Require tag on main and matching package version
         run: |
           TAG="${{ github.event.inputs.tag || github.ref_name }}"
