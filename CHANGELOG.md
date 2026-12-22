@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.6.3 — 2026-12-22
+
+### Fixed
+
+- Require the published `ovo-lab>=1.8.3` shared layer and pin CI/release verification to 1.8.3 so `direct_deck(preferences=...)`, learned palette selection and editorial lookbook routes execute against the intended APIs.
+- Assert the installed shared distribution version and `direct_deck` signature before the release test suite, preventing an old resolved dependency from producing a false release candidate.
+
+### Verification
+
+- Clean installation of PyPI `ovo-lab==1.8.3` and the Folovo 1.6.3 wheel passes all 331 tests (15 conditional skips), MCP `tools/list`, and the private-data guard.
+- A six-page Stage Keynote HTML generated from those installed wheels passes real browser navigation, replay, step-build, before/after dragging and scenario metric morphing; no PPTX is generated.
+
 ## 1.6.2 — 2026-12-22
 
 ### Added
