@@ -143,13 +143,13 @@ def _resolve_media_asset(
         return None
 
 
-def _draw_card(slide, x: float, y: float, w: float, h: float, card: Dict[str, Any], colors: Dict[str, str], *, stripe: str = "top") -> None:
-    _add_rect(slide, x, y, w, h, fill=colors["surface"], line=colors["line"], rounded=True)
+def _draw_card(slide, x: float, y: float, w: float, h: float, card: Dict[str, Any], colors: Dict[str, str], *, stripe: str = "top", sharp: bool = False) -> None:
+    _add_rect(slide, x, y, w, h, fill=("" if sharp else colors["surface"]), line=colors["line"], rounded=not sharp)
     accent = colors["accent_2"] if (card.get("accent_alt") or card.get("gold")) else colors["accent"]
     if stripe == "left":
-        _add_rect(slide, x, y + 6, 5, h - 12, fill=accent)
+        _add_rect(slide, x, y + (0 if sharp else 6), 3 if sharp else 5, h - (0 if sharp else 12), fill=accent)
     else:
-        _add_rect(slide, x + 6, y, w - 12, 4, fill=accent)
+        _add_rect(slide, x + (0 if sharp else 6), y, w - (0 if sharp else 12), 2.5 if sharp else 4, fill=accent)
     cy = y + 16
     kicker = str(card.get("kicker") or card.get("tag") or "").strip()
     title = str(card.get("title") or card.get("label") or "").strip()
@@ -207,17 +207,17 @@ def _draw_table(slide, x: float, y: float, w: float, h: float, table: Dict[str, 
                 run.font.color.rgb = _rgb(colors["accent"] if is_hi else (colors["ink"] if (is_head or c_idx == 0) else colors["muted"]))
 
 
-def _draw_callout(slide, x: float, y: float, w: float, callout: Any, colors: Dict[str, str]) -> None:
+def _draw_callout(slide, x: float, y: float, w: float, callout: Any, colors: Dict[str, str], *, sharp: bool = False) -> None:
     if not callout:
         return
     badge = str(callout.get("badge") or callout.get("label") or "").strip() if isinstance(callout, dict) else ""
     text = str(callout.get("text") or "").strip() if isinstance(callout, dict) else str(callout)
-    _add_rect(slide, x, y, w, 54, fill=colors["surface_2"], line=colors["line"], rounded=True)
-    _add_rect(slide, x, y, 5, 54, fill=colors["accent"])
+    _add_rect(slide, x, y, w, 54, fill=("" if sharp else colors["surface_2"]), line=colors["line"], rounded=not sharp)
+    _add_rect(slide, x, y, 3 if sharp else 5, 54, fill=colors["accent"])
     tx = x + 20
     if badge:
         bw = min(160, max(96, len(badge) * 18 + 24))
-        _add_rect(slide, tx, y + 11, bw, 32, fill=colors["accent"], rounded=True)
+        _add_rect(slide, tx, y + 11, bw, 32, fill=colors["accent"], rounded=not sharp)
         _add_text(slide, tx, y + 15, bw, 24, badge, size=13.5, color=colors["bg"], bold=True, align="center")
         tx += bw + 14
     _add_text(slide, tx, y + 14, w - (tx - x) - 16, 32, text, size=16.5, color=colors["ink"], bold=True)
@@ -247,10 +247,13 @@ def render_studio_pptx(
     title = str(spec.get("title") or "Folovo Studio Deck")
     brand = str(spec.get("brand") or title.split("·")[0].strip()[:24] or "FOLOVO")
     if ad is not None:
-        direction = ad.direct_deck(spec)
+        from .. import design as _design_mod
+        prefs = spec.get("preferences") if isinstance(spec.get("preferences"), dict) else _design_mod.load_learned_taste_preferences()
+        direction = ad.direct_deck(spec, preferences=prefs or None)
         unified_theme = direction["stage_2_palette"]["theme"]
         tonal = direction["stage_2_palette"]["tonal"]
         routes_plan = [r["route"] for r in direction["stage_3_page_routes"]]
+        sharp_mode = str(direction.get("stage_1_style", {}).get("radius") or "") == "0px"
     else:
         rec = ds.recommend_design_system(
             industry=str(spec.get("industry") or ""), purpose=str(spec.get("purpose") or ""),
@@ -263,6 +266,7 @@ def render_studio_pptx(
             "band_accent": c_tmp["accent"], "band_line": c_tmp["line"], "wash_bg": c_tmp["surface"],
         }
         routes_plan = ["split_band_cover"] + ["frameless_stage"] * max(0, len(raw_slides) - 2) + (["manifesto_closer"] if len(raw_slides) > 1 else [])
+        sharp_mode = False
     footer_default = str(spec.get("footer") or f"{brand} · {title[:40]}")
 
     prs = Presentation()
@@ -353,12 +357,86 @@ def render_studio_pptx(
             # Chrome header & footer for standard canvas routes
             _add_text(slide, 64, 30, 1080, 24, f"{brand}  ·  {eyebrow}", size=13, color=colors["accent"], bold=True)
             if s.get("tag"):
-                _add_rect(slide, 1340, 24, 196, 30, fill=colors["surface_2"], rounded=True)
+                _add_rect(slide, 1340, 24, 196, 30, fill=("" if sharp_mode else colors["surface_2"]), line=(colors["line"] if sharp_mode else ""), rounded=not sharp_mode)
                 _add_text(slide, 1340, 29, 196, 22, str(s["tag"])[:16], size=12.5, color=colors["accent"], bold=True, align="center")
             _add_rect(slide, 64, 62, 1472, 1.5, fill=colors["line"])
             _add_rect(slide, 64, 836, 1472, 1.5, fill=colors["line"])
             _add_text(slide, 64, 846, 1200, 24, src_txt, size=12.5, color=colors["muted"])
             _add_text(slide, 1360, 846, 176, 24, f"{idx:02d} / {total:02d}", size=13, color=colors["ink"], bold=True, align="right")
+
+            # Native editable support for new avant-garde routes (TOC / Monolith Stat / Timeline / Colophon)
+            if route == "editorial_index_toc" or isinstance(s.get("chapters"), list):
+                _add_text(slide, 64, 96, 480, 112, stitle, size=40, color=colors["ink"], bold=True)
+                if slead:
+                    _add_text(slide, 64, 218, 480, 110, slead, size=18, color=colors["muted"])
+                _add_rect(slide, 576, 86, 1.5, 728, fill=colors["line"])
+                chaps = [c for c in (s.get("chapters") or cards) if isinstance(c, dict)][:6]
+                row_h = max(84, min(116, int(700 / max(1, len(chaps)))))
+                for ci, ch in enumerate(chaps, start=1):
+                    ry = 96 + (ci - 1) * row_h
+                    if ci > 1:
+                        _add_rect(slide, 616, ry - 10, 920, 1, fill=colors["line"])
+                    _add_text(slide, 616, ry, 64, 30, f"{ci:02d}", size=16, color=colors["accent"], bold=True)
+                    _add_text(slide, 686, ry, 680, 32, str(ch.get("title") or ch.get("name") or ""), size=21, color=colors["ink"], bold=True)
+                    if ch.get("desc") or ch.get("scope"):
+                        _add_text(slide, 686, ry + 34, 680, 36, str(ch.get("desc") or ch.get("scope") or ""), size=16.5, color=colors["muted"])
+                    _add_text(slide, 1380, ry, 156, 30, str(ch.get("page") or f"P.{ci + 1:02d}"), size=15, color=colors["ink"], bold=True, align="right")
+                continue
+
+            if route == "monolith_stat_hero" and (kpis or cards):
+                hk = kpis[0] if kpis else {"value": cards[0].get("metric") or "", "label": cards[0].get("title") or "", "sub": cards[0].get("desc") or ""}
+                _add_text(slide, 64, 112, 760, 156, str(hk.get("value") or ""), size=96, color=colors["accent"], bold=True)
+                _add_text(slide, 64, 286, 760, 92, stitle, size=32, color=colors["ink"], bold=True)
+                _add_rect(slide, 864, 108, 1.5, 340, fill=colors["line"])
+                _add_text(slide, 896, 112, 640, 26, str(hk.get("label") or "METRIC SCOPE"), size=14, color=colors["accent"], bold=True)
+                if slead:
+                    _add_text(slide, 896, 148, 640, 180, slead, size=18.5, color=colors["muted"])
+                _add_rect(slide, 64, 486, 1472, 1.5, fill=colors["line"])
+                sup = cards[:3] if (cards and kpis) else [
+                    {"metric": k.get("value"), "title": k.get("label"), "desc": k.get("sub")} for k in kpis[1:4]
+                ]
+                if sup:
+                    cw = (1472 - 20 * (len(sup) - 1)) / float(len(sup))
+                    for ci, c in enumerate(sup):
+                        _draw_card(slide, 64 + ci * (cw + 20), 516, cw, 280, c, colors, stripe="top", sharp=sharp_mode)
+                continue
+
+            if route == "editorial_timeline_spine" and (s.get("milestones") or cards):
+                _add_text(slide, 64, 82, 820, 96, stitle, size=36, color=colors["ink"], bold=True)
+                if slead:
+                    _add_text(slide, 916, 90, 620, 90, slead, size=17.5, color=colors["muted"])
+                _add_rect(slide, 64, 232, 1472, 2, fill=colors["ink"])
+                ms = [m for m in (s.get("milestones") or cards) if isinstance(m, dict)][:5]
+                cw = (1472 - 18 * (max(1, len(ms)) - 1)) / float(max(1, len(ms)))
+                for ci, m in enumerate(ms):
+                    mx = 64 + ci * (cw + 18)
+                    is_act = str(m.get("status") or "").lower() in ("active", "done") or ci == 0
+                    _add_rect(slide, mx, 226, 12, 12, fill=(colors["accent"] if is_act else colors["bg"]), line=colors["ink"])
+                    card_m = {
+                        "kicker": m.get("phase") or m.get("kicker") or f"PHASE {ci + 1:02d}",
+                        "title": m.get("name") or m.get("title") or "",
+                        "desc": m.get("desc") or "",
+                        "foot": m.get("evidence") or m.get("foot") or "",
+                    }
+                    _draw_card(slide, mx, 260 + (32 if ci % 2 == 1 else 0), cw, 430, card_m, colors, stripe="top", sharp=sharp_mode)
+                if callout:
+                    _draw_callout(slide, 64, 744, 1472, callout, colors, sharp=sharp_mode)
+                continue
+
+            if route == "colophon_poster":
+                _add_text(slide, 64, 112, 920, 190, stitle, size=48, color=colors["ink"], bold=True)
+                _add_rect(slide, 1016, 112, 1.5, 290, fill=colors["line"])
+                if slead:
+                    _add_text(slide, 1046, 136, 490, 220, slead, size=18.5, color=colors["muted"])
+                _add_rect(slide, 64, 456, 1472, 1.5, fill=colors["ink"])
+                cols_c = list(cards[:3])
+                if s.get("boundary"):
+                    cols_c.append({"kicker": "BOUNDARY // 证据边界", "title": "核验与人工目检", "desc": str(s["boundary"])})
+                if cols_c:
+                    cw = (1472 - 20 * (len(cols_c) - 1)) / float(len(cols_c))
+                    for ci, c in enumerate(cols_c):
+                        _draw_card(slide, 64 + ci * (cw + 20), 486, cw, 310, c, colors, stripe="top", sharp=sharp_mode)
+                continue
 
             if layout in ("hero_split", "hero_bento"):
                 _add_text(slide, 64, 210, 760, 140, stitle, size=44, color=colors["ink"], bold=True)

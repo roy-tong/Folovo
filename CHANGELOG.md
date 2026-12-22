@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.6.2 — 2026-12-22
+
+### Added
+
+- **Apple Keynote-Grade Page & In-Slide Motion (`ovo-lab>=1.8.2`)**: Ships 60fps directional overlapping slide transitions (leaving slide recedes in depth while entering slide glides in smoothly, zero black-flash cuts), top 2px Keynote progress bar, 4-beat in-slide choreographed builds across all 21 routes (mask-lift display headlines, 75ms staggered item cascades, stage depth glide, smooth rolling hero metrics), `R` replay hotkey, and `B` (`逐条 B`) on-click step-build toggle — 100% offline/CSP-safe and bypassed in `?hud=0`/PDF print.
+- **10 Avant-Garde Fashion Poster & Scenario Deck Routes (`ovo-lab>=1.8.2`)**: Connects all 12 style archetypes (adding `brutalist-luxury-poster`, `japanese-zen-editorial`, `cinematic-campaign-lookbook`, `swiss-modular-press`) and 21 routes (`poster_manifesto_cover`, `editorial_asymmetry`, `lookbook_bleed`, `colophon_poster`, `editorial_index_toc`, `zen_vertical_cover`, `cinematic_photo_overlay`, `monolith_stat_hero`, `swiss_bento_editorial`, `editorial_timeline_spine`) across CLI, MCP (`folovo_export(format="studio_directions"|"studio")`), and `skills/folovo/SKILL.md`.
+- **Dynamic 23-Palette Fashion Activation & Learned Taste Integration (`folovo/design.py`, `folovo/deck_studio.py`)**: Replaces hardcoded `"executive-editorial"` defaults across `slide_plan.py`, `deck_render.py`, `delivery.py`, and `renderers/slides.py` with `design.resolve_default_theme()`, automatically loading `my-taste-learned.json` preferences and supporting `--studio-directions --topic`.
+
+### Fixed & Hardened
+
+- **Editable Studio PPTX Parity (`folovo/renderers/studio_pptx.py`)**: Passes learned taste preferences into `art_director.direct_deck()` so HTML and PPTX lock the exact same palette/style, respects 0px sharp architectural geometry (`sharp_mode`), and natively renders `editorial_index_toc` (`chapters`), `monolith_stat_hero`, `editorial_timeline_spine` (`milestones`), and `colophon_poster`.
+- **Visual Evaluator Accuracy (`folovo/visual_eval.py`)**: Adds `chapters` to recognized content keys and checks planned routes from `stage_3_page_routes` so 2-note editorial lookbook spreads (`lookbook_bleed` / `gallery_spread`) do not falsely trigger `interactive_stage_crowding`.
+- **File-Size & MCP Budget Guards**: Keeps `folovo/slide_plan.py` under its 986-line ratchet (`983` lines) and `folovo/mcp.py` well under its 800-line ceiling (`785` lines, fixed 12-tool surface).
+
+### Verification
+
+- Full Folovo offline unit test suite (331 tests), private-data guard (`--tracked`, 0 findings), JSON-RPC MCP `tools/list` (12 tools), editable PPTX evaluation (`PASS`), and headless Chrome multi-direction PNG visual QA (33 rendered slides across 6 fashion/editorial worlds, `0 error`) pass.
+
 ## 1.6.1 — 2026-12-22
 
 ### Added

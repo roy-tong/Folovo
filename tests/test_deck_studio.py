@@ -228,6 +228,86 @@ class FolovoDeckStudioTest(unittest.TestCase):
             self.assertIn('data-border-mode="deconstructed-index"', html)
             self.assertIn('data-frameless="1"', html)
 
+    def test_learned_preferences_and_domain_adaptive_fashion_directions(self):
+        from folovo import preference_learning
+
+        with tempfile.TemporaryDirectory() as tmp:
+            store = Path(tmp) / "prefs"
+            preference_learning.record_edit_feedback(
+                store,
+                kind="taste",
+                before={"theme": "pine-amber", "style": "quiet-luxury-editorial"},
+                after={"theme": "bordeaux-lv", "style": "architectural-monograph"},
+                decision="edited",
+                reason="不要松针绿，改用波尔多复古高定色",
+            )
+            preference_learning.synthesize_profile(store)
+            learned = design.load_learned_taste_preferences(store)
+            self.assertIsNotNone(learned)
+
+            plan = design.direct_deck(
+                {"title": "年度商业计划 BP", "industry": "商业", "slides": [{"title": "概览"}]},
+                store_dir=store,
+            )
+            self.assertEqual(plan["stage_2_palette"]["theme"], "bordeaux-lv")
+
+            # CLI --studio-directions --topic dynamically surfaces domain fashion palettes
+            dtc = deck_studio.propose_directions({"title": "全球金融科技跨境战略与卡地亚旗舰"}, store_dir=store)
+            themes = {d["theme"] for d in dtc["directions"]}
+            self.assertTrue({"prussian-shinbashi", "bordeaux-lv"} & themes)
+            self.assertIn("cartier-obsidian", themes)
+
+            # infer_task_type recognizes fashion/monograph/exhibition topics
+            self.assertEqual(design.infer_task_type({"title": "安藤忠雄建筑画册展陈"}), "monograph")
+            self.assertEqual(design.infer_task_type({"title": "Margiela 先锋时装走秀方案"}), "exhibition")
+            self.assertEqual(design.resolve_default_theme({"title": "安藤忠雄建筑画册展陈"}), "gallery-monolith")
+
+    def test_new_scenario_routes_visual_eval_and_pptx_parity(self):
+        from folovo import visual_eval
+
+        spec = {
+            "title": "瑞士模块化出版全场景实测",
+            "brand": "FOLOVO PRESS",
+            "style": "swiss-modular-press",
+            "theme": "prussian-shinbashi",
+            "slides": [
+                {"label": "01", "role": "agenda", "title": "全篇目录", "chapters": [
+                    {"title": "一、背景", "desc": "市场格局", "page": "P.02"},
+                    {"title": "二、里程碑", "desc": "核心指标", "page": "P.03"},
+                ]},
+                {"label": "02", "role": "milestone", "title": "14天自然采用验证刚需", "lead": "零买量增长。",
+                 "kpis": [{"value": "314★", "label": "Stars", "sub": "14天"}],
+                 "cards": [{"kicker": "PR", "metric": "17", "title": "上游合并", "desc": "真实采纳"}]},
+                {"label": "03", "title": "无框扫幕对比", "lead": "编辑部双栏说明。",
+                 "interactive": {"kind": "before_after_slider", "before": {"label": "旧"}, "after": {"label": "新"}},
+                 "cards": [{"title": "要点一", "desc": "说明一"}, {"title": "要点二", "desc": "说明二"}]},
+                {"label": "04", "title": "路线图", "milestones": [
+                    {"phase": "Q1", "title": "基础", "desc": "引擎", "status": "done"},
+                    {"phase": "Q2", "title": "扩张", "desc": "交付", "status": "active"},
+                    {"phase": "Q3", "title": "商业化", "desc": "留存", "status": "next"},
+                ]},
+                {"label": "05", "title": "收官与边界", "boundary": "需人工目检。"},
+            ],
+        }
+        ad_eval = visual_eval.evaluate_art_direction(spec)
+        fids = {f["id"] for f in ad_eval["findings"]}
+        self.assertNotIn("sparse_slide", fids)
+        self.assertNotIn("empty_slide", fids)
+        self.assertNotIn("interactive_stage_crowding", fids)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            has_pptx = True
+            try:
+                import pptx as _pptx  # noqa: F401
+            except ImportError:
+                has_pptx = False
+            res = deck_studio.compose_deck(spec, out_dir=Path(tmp) / "out", pptx=has_pptx)
+            self.assertTrue(res["ok"])
+            if has_pptx:
+                self.assertTrue(res.get("pptx") and Path(res["pptx"]).is_file())
+                pptx_eval = visual_eval.evaluate_pptx(res["pptx"], expected_titles=[s["title"] for s in spec["slides"]])
+                self.assertEqual(pptx_eval["verdict"], "PASS", pptx_eval)
+
 
 if __name__ == "__main__":
     unittest.main()

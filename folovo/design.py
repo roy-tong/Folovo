@@ -22,6 +22,7 @@ Four questions (Folovo AGENTS.md):
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence
 
@@ -116,6 +117,9 @@ ADD_BY_TASK = {
     "humanities": ("layout.bento-proof",),
     "swiss": ("visual.hairline-grid", "layout.bento-proof"),
     "bio_tech": ("visual.hairline-grid", "layout.bento-proof"),
+    "monograph": ("visual.hairline-grid",),
+    "exhibition": ("visual.hairline-grid",),
+    "atelier": ("visual.hairline-grid",),
 }
 
 MOTION_PREFIX = "motion."
@@ -124,6 +128,21 @@ WEB_ONLY = {"motion.scroll-pin"}
 MAX_PRIMITIVES = 8
 MIN_PRIMITIVES = 4
 
+MONOGRAPH_WORDS = (
+    "画册", "展陈", "美术馆", "建筑", "静奢", "策展",
+    "monograph", "lookbook", "the row", "celine", "kinfolk", "cereal",
+)
+EXHIBITION_WORDS = (
+    "先锋", "时装", "走秀", "解构", "海报", "粗野", "时装周", "杂志版式",
+    "runway", "avant-garde", "margiela", "acne", "032c", "brutalist", "poster", "awwwards",
+)
+LUXURY_WORDS = (
+    "高定", "奢品", "奢侈品", "珠宝", "卡地亚", "爱马仕", "波尔多", "家族办公室",
+    "couture", "luxury",
+)
+HUMANITIES_WORDS = (
+    "人文", "出版", "书籍", "画廊", "油画", "艺术", "美学", "atelier",
+)
 PRODUCT_WORDS = (
     "硬件", "汽车", "机器人", "具身", "芯片", "设备", "摄像头", "耳机",
     "hardware", "robot", "device", "camera", "electric vehicle",
@@ -195,10 +214,18 @@ def infer_task_type(project: Dict[str, Any], signals: Optional[Sequence[str]] = 
         hint,
     ]).lower()
 
+    if any(word in text for word in MONOGRAPH_WORDS):
+        return "monograph"
+    if any(word in text for word in EXHIBITION_WORDS):
+        return "exhibition"
+    if any(word in text for word in LUXURY_WORDS):
+        return "luxury"
     if any(word in text for word in PRODUCT_WORDS):
         return "product"
     if any(word in text for word in BRAND_WORDS):
         return "brand"
+    if any(word in text for word in HUMANITIES_WORDS):
+        return "humanities"
     if intent == "report" or platform == "report":
         return "research"
     if intent == "deck" or platform in ("bp-deck", "pitch", "investor-bp"):
@@ -451,11 +478,77 @@ def plan_for_project(project: Dict[str, Any], format_name: str = "", theme: str 
     )
 
 
-def propose_directions(context: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+DEFAULT_EDITORIAL_THEME = "gallery-monolith"
+
+
+def load_learned_taste_preferences(store_dir: Optional[str | Path] = None) -> Optional[Dict[str, Any]]:
+    """Read local ``my-taste-learned.json`` overlay if present (non-blocking)."""
+    candidates: List[Path] = []
+    if store_dir and str(store_dir).strip():
+        candidates.append(Path(store_dir).expanduser().resolve() / "my-taste-learned.json")
+    env_dir = str(os.environ.get("FOLOVO_PREFERENCES_DIR") or "").strip()
+    if env_dir:
+        candidates.append(Path(env_dir).expanduser().resolve() / "my-taste-learned.json")
+    candidates.append((Path.cwd() / ".folovo" / "preferences" / "my-taste-learned.json").resolve())
+    for path in candidates:
+        if path.is_file():
+            try:
+                data = json.loads(path.read_text(encoding="utf-8"))
+                if isinstance(data, dict) and int(data.get("event_count") or 0) > 0:
+                    return data
+            except (OSError, ValueError):
+                continue
+    return None
+
+
+def resolve_default_theme(
+    project: Optional[Dict[str, Any]] = None,
+    *,
+    requested: str = "",
+    fallback: str = DEFAULT_EDITORIAL_THEME,
+    preferences: Optional[Dict[str, Any]] = None,
+) -> str:
+    """Resolve a theme dynamically from project signals + learned taste instead of hardcoding executive-editorial."""
+    req = normalize_theme(requested)
+    if req in THEMES:
+        return req
+    prefs = preferences if preferences is not None else load_learned_taste_preferences()
+    if isinstance(project, dict) and project:
+        task_type = infer_task_type(project)
+        if task_type in ("monograph", "exhibition", "luxury", "humanities"):
+            return choose_theme(task_type)
+        mod = knowledge._load("art_director")
+        if mod is not None and hasattr(mod, "direct_deck"):
+            seed = project.get("seed") if isinstance(project.get("seed"), dict) else {}
+            plan = mod.direct_deck(
+                {
+                    "title": str(project.get("title") or ""),
+                    "industry": str(seed.get("text") or ""),
+                    "audience": str(project.get("audience") or ""),
+                    "slides": [],
+                },
+                preferences=prefs,
+            )
+            picked = str((plan.get("stage_2_palette") or {}).get("theme") or "")
+            if picked in THEMES and picked not in ("pine-amber", "executive-editorial"):
+                return picked
+    return normalize_theme(fallback) if normalize_theme(fallback) in THEMES else DEFAULT_EDITORIAL_THEME
+
+
+def propose_directions(
+    context: Optional[Dict[str, Any]] = None,
+    *,
+    preferences: Optional[Dict[str, Any]] = None,
+    store_dir: Optional[str | Path] = None,
+) -> Dict[str, Any]:
     """Return 3 fashion/architecture/exhibition visual directions that avoid generic AI tropes."""
+    prefs = preferences if preferences is not None else load_learned_taste_preferences(store_dir)
     mod = knowledge._load("art_director")
     if mod is not None and hasattr(mod, "propose_visual_directions"):
-        return mod.propose_visual_directions(context)
+        try:
+            return mod.propose_visual_directions(context, preferences=prefs)
+        except TypeError:
+            return mod.propose_visual_directions(context)
     return {
         "schema": "ovo.visual-directions/1",
         "topic": str((context or {}).get("title") or ""),
@@ -471,10 +564,19 @@ def propose_directions(context: Optional[Dict[str, Any]] = None) -> Dict[str, An
     }
 
 
-def direct_deck(spec: Dict[str, Any]) -> Dict[str, Any]:
+def direct_deck(
+    spec: Dict[str, Any],
+    *,
+    preferences: Optional[Dict[str, Any]] = None,
+    store_dir: Optional[str | Path] = None,
+) -> Dict[str, Any]:
     """Run Folovo's 3-Stage Creative Director: Content -> Style -> Palette -> Page Routes."""
     try:
         from ovo_content import art_director
     except ImportError as exc:
         raise RuntimeError("direct_deck requires ovo-lab>=1.4.0") from exc
-    return art_director.direct_deck(spec)
+    prefs = preferences if preferences is not None else load_learned_taste_preferences(store_dir)
+    try:
+        return art_director.direct_deck(spec, preferences=prefs)
+    except TypeError:
+        return art_director.direct_deck(spec)
