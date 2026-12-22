@@ -39,9 +39,14 @@ def presentation_policy() -> Dict[str, Any]:
     }
 
 
-def propose_directions(context: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+def propose_directions(
+    context: Optional[Dict[str, Any]] = None,
+    *,
+    preferences: Optional[Dict[str, Any]] = None,
+    store_dir: Optional[Union[str, Path]] = None,
+) -> Dict[str, Any]:
     """Return 3 distinct fashion/architecture/exhibition visual directions (anti-AI-slop)."""
-    return design_mod.propose_directions(context)
+    return design_mod.propose_directions(context, preferences=preferences, store_dir=store_dir)
 
 
 def recommend_design(
@@ -108,6 +113,10 @@ def compose_deck(
         spec["rhythm"] = rhythm
     if frameless is not None:
         spec["frameless"] = bool(frameless)
+    if "preferences" not in spec:
+        learned = design_mod.load_learned_taste_preferences()
+        if learned:
+            spec["preferences"] = learned
 
     target_dir = Path(out_dir).expanduser().resolve() if out_dir else (
         (base_dir or Path.cwd()) / "studio-deck"
@@ -223,6 +232,7 @@ def register_cli_args(deck_parser: Any) -> None:
     deck_parser.add_argument("--studio", default="", help="按 ovo.deck-studio/1 JSON 规格生成高审美多模态 HTML/PDF Deck")
     deck_parser.add_argument("--studio-catalog", action="store_true", help="列出 39 套配色、8 大风格、11 种建筑路线、4 类交互组件与矢量图标")
     deck_parser.add_argument("--studio-directions", action="store_true", help="输出 3 套跳出大众 AI 味的时尚/建筑/展陈视觉方向建议")
+    deck_parser.add_argument("--topic", default="", help="配合 --studio-directions 按题材/行业从 23 套时尚与高定色系中动态推荐")
     deck_parser.add_argument("--style", default="", help="风格原型（如 architectural-monograph / avant-garde-exhibition / haute-couture-magazine）")
     deck_parser.add_argument("--frameless", action="store_true", help="强制开启无框建筑网格模式（禁用圆角套娃卡片与发光边框）")
     deck_parser.add_argument("--rhythm", default="", help="极性节奏：unified / editorial-contrast / darkroom-keynote / gallery-light")
@@ -238,7 +248,8 @@ def register_cli_args(deck_parser: Any) -> None:
 def handle_cli(args: Any) -> Optional[int]:
     """Execute ``folovo deck --studio*`` modes; return None to fall through to standard deck."""
     if getattr(args, "studio_directions", False):
-        proposal = propose_directions()
+        topic = str(getattr(args, "topic", "") or "").strip()
+        proposal = propose_directions({"title": topic} if topic else None)
         if getattr(args, "json", False):
             print(json.dumps(proposal, ensure_ascii=False, indent=2))
         else:

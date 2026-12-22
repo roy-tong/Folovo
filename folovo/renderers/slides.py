@@ -230,7 +230,7 @@ def _boxes_to_plan(
     pages: List[List[Box]],
     page_citations: List[List[str]],
     *,
-    theme: str = "executive-editorial",
+    theme: str = "gallery-monolith",
     deck_id: str = "editions",
     notes: Optional[List[str]] = None,
     page_media: Optional[List[List[Dict[str, str]]]] = None,
@@ -300,7 +300,7 @@ def plan_deck_from_document(
     blocks: List[Block],
     sources: Dict[str, Dict[str, str]],
     *,
-    theme: str = "executive-editorial",
+    theme: str = "gallery-monolith",
     deck_id: str = "editions",
 ):
     """Build a canonical ``ovo.deck-plan/1`` directly from document IR blocks."""
@@ -321,7 +321,7 @@ def plan_deck_from_document(
 
 def _build_review_document(title: str, pages: List[List[Box]],
                             page_citations: List[List[str]], *,
-                            theme: str = "executive-editorial",
+                            theme: str = "gallery-monolith",
                             notes: Optional[List[str]] = None) -> Dict[str, Any]:
     """Convert planned edition slides into the shared ``ovo.deck-review/1`` document."""
     deck_plan = knowledge._load("deck_plan")

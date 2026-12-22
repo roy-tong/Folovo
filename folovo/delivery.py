@@ -762,7 +762,7 @@ def build_design_request(project_id: str, references_path: str = "") -> Dict[str
         "audience": _text(project.get("audience") or "", 160),
         "path": path["path"],
         "path_reason": path["reason"],
-        "theme": design_plan.get("theme") or "executive-editorial",
+        "theme": design_plan.get("theme") or design.DEFAULT_EDITORIAL_THEME,
         "design_plan": design_plan,
         "thesis": spine.get("thesis") or "",
         "coverage": {

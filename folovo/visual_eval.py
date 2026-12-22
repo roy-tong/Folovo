@@ -25,7 +25,7 @@ _NS = {
 _SLIDE_PATH_RE = re.compile(r"^ppt/slides/slide(\d+)\.xml$")
 _TAG_RE = re.compile(r"<[^>]+>")
 _CONTENT_KEYS = (
-    "lead", "subtitle", "kpis", "cards", "table", "visual", "interactive", "left_visual", "right_visual",
+    "lead", "subtitle", "kpis", "cards", "chapters", "table", "visual", "interactive", "left_visual", "right_visual",
     "bullets", "columns", "items", "steps", "milestones", "callout", "quote", "body", "boundary", "hero_card",
 )
 _MIN_READABLE_PT = 10.0
@@ -97,8 +97,14 @@ def evaluate_art_direction(deck_spec_or_plan: Any) -> Dict[str, Any]:
         delivery_mode = str(
             data.get("delivery_mode") or plan.get("delivery_mode") or "executive_read"
         ).strip().lower()
+        s3_plan = plan.get("stage_3_page_routes") if isinstance(plan.get("stage_3_page_routes"), list) else []
         for idx, slide in enumerate(slides, start=1):
             title, has_body = str(slide.get("title") or "").strip(), _slide_has_content(slide)
+            planned_route = (
+                str(s3_plan[idx - 1].get("route") or "").strip().lower()
+                if idx - 1 < len(s3_plan) and isinstance(s3_plan[idx - 1], Mapping)
+                else ""
+            )
             if not title and not has_body:
                 findings.append(_finding("empty_slide", "error", f"Slide {idx} is completely empty.", slide=idx))
             elif not title:
@@ -126,7 +132,12 @@ def evaluate_art_direction(deck_spec_or_plan: Any) -> Dict[str, Any]:
                 "frame_scrubber", "sequence_scrubber", "cinema_reel", "panorama_viewer", "angle_scrubber",
             ):
                 cards_list = [c for c in (slide.get("cards") or []) if isinstance(c, Mapping)]
-                if len(cards_list) >= 2:
+                slide_route = str(slide.get("route") or planned_route or "").strip().lower()
+                is_editorial_spread = slide_route in ("lookbook_bleed", "gallery_spread") or (
+                    delivery_mode != "stage_keynote" and slide_route not in ("keynote_motion",) and str(slide.get("layout") or "").strip().lower() != "keynote_motion"
+                )
+                crowd_limit = 3 if is_editorial_spread else 2
+                if len(cards_list) >= crowd_limit:
                     findings.append(_finding(
                         "interactive_stage_crowding",
                         "warning",

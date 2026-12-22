@@ -455,10 +455,15 @@ def _call_export(arguments: Dict[str, Any]) -> Dict[str, Any]:
         from . import risk_delivery
         res = risk_delivery.handle_mcp_export(fmt, arguments)
         return _tool_result(_dump(res), is_error=(fmt == "direct_deliver" and not res.get("ok")))
-    if fmt in ("studio_catalog", "studio_directions"):
+    if fmt == "studio_catalog":
         from . import deck_studio
-        fn = deck_studio.studio_catalog if fmt == "studio_catalog" else deck_studio.propose_directions
-        return _tool_result(_dump(fn()))
+        return _tool_result(_dump(deck_studio.studio_catalog()))
+    if fmt == "studio_directions":
+        from . import deck_studio
+        ctx = arguments.get("studio_spec") if isinstance(arguments.get("studio_spec"), dict) else {}
+        if not ctx and arguments.get("project"):
+            ctx = {"title": str(arguments.get("project") or "")}
+        return _tool_result(_dump(deck_studio.propose_directions(ctx or None)))
     if fmt == "studio":
         from . import deck_studio
         spec = arguments.get("studio_spec") or arguments.get("creative") or ""
@@ -675,15 +680,11 @@ def _call_tool(name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
             return _tool_result(_dump(agent.task_result(str(arguments["project"]))))
         if action == "delivery":
             return _call_delivery(arguments)
-        project = projects.load_project(str(arguments["project"]))
-        context = generate.load_context(str(arguments["project"]))
+        project, context = projects.load_project(str(arguments["project"])), generate.load_context(str(arguments["project"]))
         payload = {
-            "project": project,
-            "coverage": context["coverage"],
-            "counts": {"items": len(context["items"]), "facts": len(context["facts"]),
-                       "topics": len(context["topics"])},
-            "questions": intake.next_questions(project),
-            "next": agent.next_step(str(arguments["project"])),
+            "project": project, "coverage": context["coverage"],
+            "counts": {"items": len(context["items"]), "facts": len(context["facts"]), "topics": len(context["topics"])},
+            "questions": intake.next_questions(project), "next": agent.next_step(str(arguments["project"])),
         }
         return _tool_result(_dump(payload, 16000))
     if name == "folovo_project":
@@ -694,10 +695,8 @@ def _call_tool(name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
         if str(arguments.get("action") or "summary") != "summary":
             from . import preference_learning
             return _tool_result(_dump(preference_learning.handle_mcp(arguments)))
-        result = evaluation.editorial_memory(arguments.get("runs") or [],
-                                             str(arguments.get("owner") or ""),
-                                             arguments.get("publications") or ())
-        return _tool_result(_dump(result))
+        return _tool_result(_dump(evaluation.editorial_memory(
+            arguments.get("runs") or [], str(arguments.get("owner") or ""), arguments.get("publications") or ())))
     return _tool_result(f"未知工具：{name}", is_error=True)
 
 
@@ -714,38 +713,30 @@ def _handle(message: Dict[str, Any]) -> None:
             pass
         requested = params.get("protocolVersion") or DEFAULT_PROTOCOL_VERSION
         version = requested if requested in SUPPORTED_PROTOCOL_VERSIONS else DEFAULT_PROTOCOL_VERSION
-        _respond(
-            request_id,
-            {
-                "protocolVersion": version,
-                "capabilities": {"tools": {"listChanged": False}},
-                "serverInfo": {"name": SERVER_NAME, "version": __version__},
-                "instructions": SERVER_INSTRUCTIONS,
-            },
-        )
+        _respond(request_id, {
+            "protocolVersion": version,
+            "capabilities": {"tools": {"listChanged": False}},
+            "serverInfo": {"name": SERVER_NAME, "version": __version__},
+            "instructions": SERVER_INSTRUCTIONS,
+        })
         return
 
     if method in ("notifications/initialized", "initialized"):
         return
-
     if method == "ping":
         _respond(request_id, {})
         return
-
     if method == "tools/list":
         _respond(request_id, {"tools": TOOLS})
         return
-
     if method == "tools/call":
-        name = str(params.get("name", ""))
-        arguments = params.get("arguments") or {}
+        name, arguments = str(params.get("name", "")), params.get("arguments") or {}
         started = __import__("time").monotonic()
         try:
             from . import telemetry as _telemetry
             attempt_id = _telemetry.new_attempt_id()
-            _telemetry.emit("capability.invoked", status="pending",
-                            product_event="mcp.tool.started", attempt_id=attempt_id,
-                            details={"phase": "tool", "intent": name})
+            _telemetry.emit("capability.invoked", status="pending", product_event="mcp.tool.started",
+                            attempt_id=attempt_id, details={"phase": "tool", "intent": name})
         except Exception:
             _telemetry = None
         try:
@@ -760,9 +751,8 @@ def _handle(message: Dict[str, Any]) -> None:
             if _telemetry is not None:
                 _telemetry.emit("capability.failed", status="failed",
                                 duration_ms=int((__import__("time").monotonic() - started) * 1000),
-                                error_code=type(exc).__name__,
-                                product_event="mcp.tool.failed", attempt_id=attempt_id,
-                                details={"phase": "tool", "intent": name})
+                                error_code=type(exc).__name__, product_event="mcp.tool.failed",
+                                attempt_id=attempt_id, details={"phase": "tool", "intent": name})
             _respond(request_id, _tool_result(f"{type(exc).__name__}: {exc}", is_error=True))
         return
 

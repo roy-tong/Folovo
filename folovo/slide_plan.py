@@ -318,13 +318,10 @@ def _variant_count(project_id: str, draft: Dict[str, Any]) -> int:
 
 
 def build_brief(
-    project_id: str,
-    draft_id: str = "D1",
-    theme: str = "executive-editorial",
-    platform: str = "",
-    tier: str = "",
+    project_id: str, draft_id: str = "D1", theme: str = "", platform: str = "", tier: str = "",
 ) -> Dict[str, Any]:
     project = load_project(project_id)
+    theme = design_mod.resolve_default_theme(project, requested=theme)
     draft = read_json(project_id, f"drafts/{draft_id}.json", {})
     if not draft:
         raise FileNotFoundError(f"draft not found: {draft_id}")
@@ -963,7 +960,7 @@ def plan_from_brief(
         subtitle=clean_text(brief.get("subtitle") or "", 200),
         mode="creative" if slides is not None else "brief",
         tier=str((brief.get("creative") or {}).get("design_tier") or DRAFT_TIER),
-        theme=str(brief.get("theme") or "executive-editorial"),
+        theme=str(brief.get("theme") or design_mod.DEFAULT_EDITORIAL_THEME),
         canvas=canvas,
         pages=pages,
         spine=spine,

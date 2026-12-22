@@ -120,7 +120,7 @@ def render_builtin_deck(
     plan = plan_from_brief(brief, compile_boxes=True)
     target = Path(out_dir).expanduser()
     target.mkdir(parents=True, exist_ok=True)
-    theme = str(plan.theme or brief.get("theme") or "executive-editorial")
+    theme = str(plan.theme or brief.get("theme") or design_mod.DEFAULT_EDITORIAL_THEME)
     colors = slide_renderer.load_theme_colors(theme, mytaste_home())
     html_path = target / "deck.html"
     from . import deck_studio as _deck_studio
@@ -576,7 +576,7 @@ def export_deck(
 ) -> Dict[str, Any]:
     if creative is not None:
         return apply_creative(project_id, draft_id, creative, out=out)
-    brief = build_brief(project_id, draft_id, theme=theme or "executive-editorial",
+    brief = build_brief(project_id, draft_id, theme=theme,
                         platform=platform, tier=tier)
     package = Path(out).expanduser() if out else project_dir(project_id) / "exports" / f"deck-{draft_id}"
     package.mkdir(parents=True, exist_ok=True)
