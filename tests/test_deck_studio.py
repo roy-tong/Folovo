@@ -116,7 +116,7 @@ class FolovoDeckStudioTest(unittest.TestCase):
 
         cat = deck_studio.studio_catalog()
         self.assertEqual(
-            ["before_after_slider", "param_simulator", "frame_scrubber"],
+            ["before_after_slider", "scenario_morph", "param_simulator", "frame_scrubber"],
             cat.get("interactive_widgets"),
         )
         with tempfile.TemporaryDirectory() as tmp:
@@ -181,6 +181,52 @@ class FolovoDeckStudioTest(unittest.TestCase):
             bad = deck_studio.compose_deck(spec_path, out_dir=root / "out_bad", media_binding=mb_path)
             self.assertFalse(bad["ok"])
             self.assertEqual("FAIL", bad["media_binding"]["verdict"])
+
+    def test_fashion_directions_cli_and_mcp_with_style_and_frameless(self):
+        proposal = design.propose_directions({"title": "高定展陈提案"})
+        self.assertEqual(len(proposal["directions"]), 3)
+        self.assertEqual(
+            {d["theme"] for d in proposal["directions"]},
+            {"gallery-monolith", "runway-monochrome", "maison-oxblood"},
+        )
+
+        # CLI --studio-directions
+        parser = cli.build_parser()
+        args = parser.parse_args(["deck", "--studio-directions", "--json"])
+        self.assertEqual(cli.cmd_deck(args), 0)
+
+        # MCP studio_directions & style/frameless passthrough (still 12 tools)
+        self.assertEqual(len(mcp.TOOLS), 12)
+        mcp_dir = mcp._call_tool("folovo_export", {"format": "studio_directions"})
+        self.assertFalse(mcp_dir.get("isError"))
+
+        spec = {
+            "title": "先锋展陈实测",
+            "brand": "ATELIER",
+            "slides": [
+                {"label": "01", "title": "先锋展陈开篇", "kpis": [{"value": "0px", "label": "建筑锐角"}]},
+                {"label": "02", "title": "无框参数沙盘", "interactive": {
+                    "kind": "param_simulator",
+                    "controls": [{"id": "x", "label": "基数", "min": 1, "max": 10, "step": 1, "value": 4}],
+                    "outputs": [{"id": "y", "label": "产出", "expr": "x * 5", "decimals": 0}],
+                }, "cards": [{"kicker": "[01]", "title": "无框呈现", "desc": "融入建筑网格"}]},
+            ],
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            res = deck_studio.compose_deck(
+                spec,
+                out_dir=Path(tmp) / "out",
+                style="avant-garde-exhibition",
+                theme="runway-monochrome",
+                frameless=True,
+            )
+            self.assertTrue(res["ok"])
+            self.assertEqual(res["design_direction"]["style"], "avant-garde-exhibition")
+            self.assertEqual(res["design_direction"]["theme"], "runway-monochrome")
+            self.assertTrue(res["design_direction"]["frameless"])
+            html = Path(res["html"]).read_text(encoding="utf-8")
+            self.assertIn('data-border-mode="deconstructed-index"', html)
+            self.assertIn('data-frameless="1"', html)
 
 
 if __name__ == "__main__":

@@ -25,8 +25,23 @@ def _require_studio():
 
 
 def studio_catalog() -> Dict[str, Any]:
-    """List all 16 design systems, 12 layout archetypes, 9 SVG visual types and 32 icons."""
+    """List all 39 design systems, 8 styles, 11 architectural routes, 4 interactive widgets, delivery modes, 27 SVG types and 32 icons."""
     return _require_studio().studio_catalog()
+
+
+def presentation_policy() -> Dict[str, Any]:
+    """Return Folovo's presentation delivery modes and stage-keynote choreography policy."""
+    cat = studio_catalog()
+    return {
+        "delivery_modes": cat.get("delivery_modes") or {},
+        "presentation_policy": cat.get("presentation_policy") or {},
+        "interactive_widgets": cat.get("interactive_widgets") or [],
+    }
+
+
+def propose_directions(context: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """Return 3 distinct fashion/architecture/exhibition visual directions (anti-AI-slop)."""
+    return design_mod.propose_directions(context)
 
 
 def recommend_design(
@@ -48,7 +63,9 @@ def compose_deck(
     out_dir: Union[str, Path] = "",
     *,
     theme: str = "",
+    style: str = "",
     rhythm: str = "",
+    frameless: Optional[bool] = None,
     pdf: bool = False,
     pptx: bool = False,
     animate_pptx: bool = False,
@@ -85,8 +102,12 @@ def compose_deck(
 
     if theme:
         spec["theme"] = theme
+    if style:
+        spec["style"] = style
     if rhythm:
         spec["rhythm"] = rhythm
+    if frameless is not None:
+        spec["frameless"] = bool(frameless)
 
     target_dir = Path(out_dir).expanduser().resolve() if out_dir else (
         (base_dir or Path.cwd()) / "studio-deck"
@@ -200,8 +221,11 @@ def render_builtin_studio_slides(plan: Any, brief: Dict[str, Any], theme: str, h
 def register_cli_args(deck_parser: Any) -> None:
     """Attach Folovo Deck Studio flags to the existing ``folovo deck`` subparser."""
     deck_parser.add_argument("--studio", default="", help="按 ovo.deck-studio/1 JSON 规格生成高审美多模态 HTML/PDF Deck")
-    deck_parser.add_argument("--studio-catalog", action="store_true", help="列出 16 套配色、12 种版式、9 种矢量图表与 32 种图标")
-    deck_parser.add_argument("--rhythm", default="", help="极性节奏：editorial-contrast / darkroom-keynote / gallery-light")
+    deck_parser.add_argument("--studio-catalog", action="store_true", help="列出 39 套配色、8 大风格、11 种建筑路线、4 类交互组件与矢量图标")
+    deck_parser.add_argument("--studio-directions", action="store_true", help="输出 3 套跳出大众 AI 味的时尚/建筑/展陈视觉方向建议")
+    deck_parser.add_argument("--style", default="", help="风格原型（如 architectural-monograph / avant-garde-exhibition / haute-couture-magazine）")
+    deck_parser.add_argument("--frameless", action="store_true", help="强制开启无框建筑网格模式（禁用圆角套娃卡片与发光边框）")
+    deck_parser.add_argument("--rhythm", default="", help="极性节奏：unified / editorial-contrast / darkroom-keynote / gallery-light")
     deck_parser.add_argument("--pdf", action="store_true", help="同步导出 16:9 矢量 PDF（仅 --studio 模式）")
     deck_parser.add_argument("--pptx", action="store_true", help="同步导出可编辑高保真 16:9 PPTX（含矢量图/动图，仅 --studio 模式）")
     deck_parser.add_argument("--animate-pptx", action="store_true", help="PPTX 中的 SVG 图表以循环动图 GIF 嵌入（需 Pillow）")
@@ -213,12 +237,26 @@ def register_cli_args(deck_parser: Any) -> None:
 
 def handle_cli(args: Any) -> Optional[int]:
     """Execute ``folovo deck --studio*`` modes; return None to fall through to standard deck."""
+    if getattr(args, "studio_directions", False):
+        proposal = propose_directions()
+        if getattr(args, "json", False):
+            print(json.dumps(proposal, ensure_ascii=False, indent=2))
+        else:
+            print("反大众 AI 味视觉方向（3 套来自时尚圈 / 建筑与展陈圈）：")
+            for idx, item in enumerate(proposal.get("directions") or [], start=1):
+                print(f"{idx}. {item.get('label')}  [style={item.get('style')} | theme={item.get('theme')}]")
+                print(f"   视觉语法：{item.get('visual_grammar')}")
+        return 0
     if getattr(args, "studio_catalog", False):
         cat = studio_catalog()
         if getattr(args, "json", False):
             print(json.dumps(cat, ensure_ascii=False, indent=2))
         else:
             print(f"配色体系（{len(cat['themes'])} 套）：" + ", ".join(t["id"] for t in cat["themes"]))
+            if cat.get("styles"):
+                print(f"风格原型（{len(cat['styles'])} 种）：" + ", ".join(s["id"] for s in cat["styles"]))
+            if cat.get("routes"):
+                print(f"建筑路线（{len(cat['routes'])} 种）：" + ", ".join(cat["routes"]))
             print(f"页面结构（{len(cat['layouts'])} 种）：" + ", ".join(cat["layouts"]))
             print(f"矢量图表（{len(cat['visuals'])} 种）：" + ", ".join(cat["visuals"]))
             if cat.get("interactive_widgets"):
@@ -232,7 +270,9 @@ def handle_cli(args: Any) -> Optional[int]:
         spec_path,
         out_dir=getattr(args, "out", "") or "",
         theme=getattr(args, "theme", "") or "",
+        style=getattr(args, "style", "") or "",
         rhythm=getattr(args, "rhythm", "") or "",
+        frameless=True if getattr(args, "frameless", False) else None,
         pdf=bool(getattr(args, "pdf", False)),
         pptx=bool(getattr(args, "pptx", False)),
         animate_pptx=bool(getattr(args, "animate_pptx", False)),

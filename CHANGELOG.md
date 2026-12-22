@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.6.1 — 2026-12-22
+
+### Added
+
+- **Stage Keynote Automated Motion Strategy (`docs/03-表达与演示产品策略-v1-20261222.md`, `ovo-lab>=1.8.1`)**: Codifies three delivery modes (`stage_keynote`, `executive_read`, `qa_sandbox`) across Art Director, Studio Deck, CLI, MCP, and `SKILL.md`. Stage presentations default to `layout="keynote_motion"` (34/66 minimal narrative + full visual stage) with effortless automated motion (`frame_scrubber` 60fps Canvas spherical 360° auto-pan & smooth sequence glide, `before_after_slider` auto-sweep wipe, zero-slider `scenario_morph` rolling numbers) and auto-dimming chapter navigation (`←/→`, `F`, `N`).
+- **Anti-Simulation-Lab Visual Guardrails (`folovo/visual_eval.py`)**: Automatically catches `simulation_lab_on_stage` (3+ manual sliders outside `qa_sandbox`), `interactive_stage_crowding` (multi-card clutter crowding a motion stage), and `manual_controls_on_stage` (`autoplay=False`/`minimal=False` in `stage_keynote`), while allowing pure `keynote_motion` cinema sequences.
+- **Anti-AI-Slop Visual Direction Presets & Frameless Exhibition Grammar**: Exposes `studio_directions` (`architectural-monograph`, `avant-garde-exhibition`, `haute-couture-magazine`) and `--frameless` mode alongside `presentation_policy()`.
+
+### Verification
+
+- Full Folovo offline unit test suite (329 tests), private-data guard (`--tracked`), JSON-RPC MCP `tools/list` smoke check, and headless Chrome Keynote motion audit (`0 error`) pass.
+
 ## 1.6.0 — 2026-12-22
 
 ### Added

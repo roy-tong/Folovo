@@ -36,6 +36,7 @@ def _load_shared_themes() -> tuple:
     if mod is not None and hasattr(mod, "DESIGN_SYSTEMS"):
         return tuple(mod.DESIGN_SYSTEMS.keys())
     return (
+        "gallery-monolith", "runway-monochrome", "maison-oxblood",
         "cloud-teal", "mocha-lacquer", "obsidian-signal", "future-dusk",
         "terracotta-atelier", "klein-editorial", "executive-editorial",
         "venture-narrative", "product-minimalism", "technical-precision",
@@ -57,6 +58,9 @@ def _load_shared_aliases() -> Dict[str, str]:
         "cobalt": "butter-cobalt", "saas": "butter-cobalt", "acid": "acid-noir",
         "agent": "acid-noir", "crypto": "acid-noir", "vc": "venture-narrative",
         "board": "executive-editorial",
+        "monolith": "gallery-monolith", "gallery": "gallery-monolith",
+        "runway": "runway-monochrome", "monochrome": "runway-monochrome",
+        "maison": "maison-oxblood", "oxblood": "maison-oxblood",
     }
     mod = knowledge._load("design_systems")
     if mod is not None and hasattr(mod, "THEME_ALIASES"):
@@ -85,6 +89,9 @@ THEME_BY_TASK = {
     "humanities": "terracotta-atelier",
     "swiss": "klein-editorial",
     "bio_tech": "cloud-teal",
+    "monograph": "gallery-monolith",
+    "exhibition": "runway-monochrome",
+    "atelier": "maison-oxblood",
 }
 
 #: Base primitives that every substantial deliverable can use.
@@ -442,6 +449,26 @@ def plan_for_project(project: Dict[str, Any], format_name: str = "", theme: str 
         theme=theme,
         constraints=constraints,
     )
+
+
+def propose_directions(context: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """Return 3 fashion/architecture/exhibition visual directions that avoid generic AI tropes."""
+    mod = knowledge._load("art_director")
+    if mod is not None and hasattr(mod, "propose_visual_directions"):
+        return mod.propose_visual_directions(context)
+    return {
+        "schema": "ovo.visual-directions/1",
+        "topic": str((context or {}).get("title") or ""),
+        "anti_ai_bans": [
+            "禁用松针绿编辑风 vs 曜石霓虹青暗房风二选一",
+            "禁用圆角套娃卡片、满屏 999px 胶囊标签、毛玻璃与蓝紫渐变",
+        ],
+        "directions": [
+            {"id": "architectural-monograph:gallery-monolith", "style": "architectural-monograph", "theme": "gallery-monolith", "frameless": True},
+            {"id": "avant-garde-exhibition:runway-monochrome", "style": "avant-garde-exhibition", "theme": "runway-monochrome", "frameless": True},
+            {"id": "haute-couture-magazine:maison-oxblood", "style": "haute-couture-magazine", "theme": "maison-oxblood", "frameless": True},
+        ],
+    }
 
 
 def direct_deck(spec: Dict[str, Any]) -> Dict[str, Any]:

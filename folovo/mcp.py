@@ -125,7 +125,7 @@ TOOLS: List[Dict[str, Any]] = [
     },
     {
         "name": "folovo_export",
-        "description": "Export an approved draft, run risk-tiered direct_deliver, export storyboard_handoff, or compose a Studio Deck (format=md/html/both/artifact/editions/deck/r2p/studio/studio_catalog/direct_deliver/storyboard_handoff). editions writes WeChat, blog, HTML slides and editable PPTX; deck emits ovo.deck-review/1; creative tier stays pending_visual_qa; studio compiles ovo.deck-studio/1 with 3-stage Art Director, palettes, layouts, icons, SVG charts, offline interactive widgets (before_after_slider/param_simulator/frame_scrubber), and optional ovo.media-binding/1 file SHA-256 verification.",
+        "description": "Export an approved draft, run risk-tiered direct_deliver, export storyboard_handoff, or compose a Studio Deck (format=md/html/both/artifact/editions/deck/r2p/studio/studio_catalog/direct_deliver/storyboard_handoff). editions writes WeChat, blog, HTML slides and editable PPTX; deck emits ovo.deck-review/1; creative tier stays pending_visual_qa; studio compiles ovo.deck-studio/1 with 3-stage Art Director, delivery modes (stage_keynote/executive_read/qa_sandbox), Keynote automated motion (keynote_motion + scenario_morph/auto-sweep before_after_slider/auto-glide frame_scrubber & 60fps spherical panorama — avoid multi-slider simulation labs on stage), and optional ovo.media-binding/1 file SHA-256 verification.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -134,7 +134,7 @@ TOOLS: List[Dict[str, Any]] = [
                 "platform": {"type": "string"},
                 "format": {"type": "string", "enum": [
                     "md", "html", "both", "artifact", "editions", "deck", "r2p", "studio", "studio_catalog",
-                    "direct_deliver", "storyboard_handoff"], "default": "md"},
+                    "studio_directions", "direct_deliver", "storyboard_handoff"], "default": "md"},
                 "out": {"type": "string"},
                 "targets": {"type": "array", "minItems": 1, "uniqueItems": True,
                             "items": {"enum": ["wechat", "blog", "deck", "pptx"]}},
@@ -142,7 +142,9 @@ TOOLS: List[Dict[str, Any]] = [
                 "workspace": {"type": "string"},
                 "run": {"type": "boolean", "default": False},
                 "theme": {"type": "string"},
-                "rhythm": {"type": "string", "enum": ["editorial-contrast", "darkroom-keynote", "gallery-light"]},
+                "style": {"type": "string"},
+                "frameless": {"type": "boolean"},
+                "rhythm": {"type": "string", "enum": ["unified", "editorial-contrast", "darkroom-keynote", "gallery-light"]},
                 "render": {"type": "boolean", "default": True},
                 "pdf": {"type": "boolean", "default": False},
                 "pptx": {"type": "boolean", "default": False},
@@ -453,22 +455,20 @@ def _call_export(arguments: Dict[str, Any]) -> Dict[str, Any]:
         from . import risk_delivery
         res = risk_delivery.handle_mcp_export(fmt, arguments)
         return _tool_result(_dump(res), is_error=(fmt == "direct_deliver" and not res.get("ok")))
-    if fmt == "studio_catalog":
+    if fmt in ("studio_catalog", "studio_directions"):
         from . import deck_studio
-        return _tool_result(_dump(deck_studio.studio_catalog()))
+        fn = deck_studio.studio_catalog if fmt == "studio_catalog" else deck_studio.propose_directions
+        return _tool_result(_dump(fn()))
     if fmt == "studio":
         from . import deck_studio
         spec = arguments.get("studio_spec") or arguments.get("creative") or ""
         result = deck_studio.compose_deck(
-            spec,
-            out_dir=out,
-            theme=str(arguments.get("theme", "") or ""),
-            rhythm=str(arguments.get("rhythm", "") or ""),
-            pdf=bool(arguments.get("pdf", False)),
-            pptx=bool(arguments.get("pptx", False)),
+            spec, out_dir=out, theme=str(arguments.get("theme", "") or ""),
+            style=str(arguments.get("style", "") or ""), rhythm=str(arguments.get("rhythm", "") or ""),
+            frameless=arguments.get("frameless") if "frameless" in arguments else None,
+            pdf=bool(arguments.get("pdf", False)), pptx=bool(arguments.get("pptx", False)),
             animate_pptx=bool(arguments.get("animate_pptx", False)),
-            png_dir=str(arguments.get("png_dir", "") or ""),
-            audit=bool(arguments.get("audit", False)),
+            png_dir=str(arguments.get("png_dir", "") or ""), audit=bool(arguments.get("audit", False)),
             redline_path=str(arguments.get("redline", "") or ""),
             media_binding=arguments.get("media_binding") or None,
         )

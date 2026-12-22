@@ -94,6 +94,9 @@ def evaluate_art_direction(deck_spec_or_plan: Any) -> Dict[str, Any]:
     if "slides" in data:
         if not slides:
             findings.append(_finding("empty_deck", "error", "Deck spec contains zero slides."))
+        delivery_mode = str(
+            data.get("delivery_mode") or plan.get("delivery_mode") or "executive_read"
+        ).strip().lower()
         for idx, slide in enumerate(slides, start=1):
             title, has_body = str(slide.get("title") or "").strip(), _slide_has_content(slide)
             if not title and not has_body:
@@ -102,6 +105,45 @@ def evaluate_art_direction(deck_spec_or_plan: Any) -> Dict[str, Any]:
                 findings.append(_finding("missing_slide_title", "error", f"Slide {idx} has no title.", slide=idx))
             elif not has_body:
                 findings.append(_finding("sparse_slide", "warning", f"Slide {idx} ('{title[:24]}') has title only.", slide=idx))
+            # Stage Keynote discipline: avoid simulation-lab slider clutter & crowded motion stages
+            widget = slide.get("interactive") if isinstance(slide.get("interactive"), Mapping) else (
+                slide.get("visual") if isinstance(slide.get("visual"), Mapping) else None
+            )
+            w_kind = str((widget or {}).get("kind") or (widget or {}).get("type") or "").strip().lower()
+            if w_kind in ("param_simulator", "interactive_simulator", "sandbox"):
+                ctrls = [c for c in ((widget or {}).get("controls") or []) if isinstance(c, Mapping)]
+                if len(ctrls) >= 3 and delivery_mode != "qa_sandbox":
+                    findings.append(_finding(
+                        "simulation_lab_on_stage",
+                        "warning",
+                        f"Slide {idx} places {len(ctrls)} manual sliders on stage (simulation-lab anti-pattern); "
+                        "prefer zero-slider scenario_morph with automatic rolling numbers unless delivery_mode='qa_sandbox'.",
+                        slide=idx,
+                    ))
+            if w_kind in (
+                "before_after_slider", "before_after_compare", "compare_slider", "auto_wipe",
+                "scenario_morph", "metric_morph", "keynote_scenarios",
+                "frame_scrubber", "sequence_scrubber", "cinema_reel", "panorama_viewer", "angle_scrubber",
+            ):
+                cards_list = [c for c in (slide.get("cards") or []) if isinstance(c, Mapping)]
+                if len(cards_list) >= 2:
+                    findings.append(_finding(
+                        "interactive_stage_crowding",
+                        "warning",
+                        f"Slide {idx} crowds motion widget '{w_kind}' with {len(cards_list)} cards; "
+                        "use layout='keynote_motion' (34/66 minimal narrative + full visual stage).",
+                        slide=idx,
+                    ))
+                if delivery_mode == "stage_keynote" and (
+                    (widget or {}).get("autoplay") is False or (widget or {}).get("minimal") is False
+                ):
+                    findings.append(_finding(
+                        "manual_controls_on_stage",
+                        "warning",
+                        f"Slide {idx} disables autoplay/minimal mode in stage_keynote; "
+                        "prefer automatic single-click choreography on stage.",
+                        slide=idx,
+                    ))
 
     s1 = plan.get("stage_1_style") if isinstance(plan.get("stage_1_style"), Mapping) else {}
     s2 = plan.get("stage_2_palette") if isinstance(plan.get("stage_2_palette"), Mapping) else {}
@@ -134,14 +176,16 @@ def evaluate_art_direction(deck_spec_or_plan: Any) -> Dict[str, Any]:
                                      f"Multiple polarities across page routes: {', '.join(sorted(polarities))}."))
 
         routes = [str(r.get("route") or "") for r in s3 if isinstance(r, Mapping)]
-        for idx in range(1, len(routes)):
-            if routes[idx] and routes[idx] == routes[idx - 1]:
-                adjacent_repeats.append(idx + 1)
-                findings.append(_finding("adjacent_route_repetition", "warning",
-                                         f"Slide {idx + 1} repeats adjacent route {routes[idx]!r}.", slide=idx + 1))
-        if len(routes) >= 3 and len(set(routes)) == 1:
-            findings.append(_finding("zero_route_diversity", "error",
-                                     f"All {len(routes)} slides share identical route {routes[0]!r}."))
+        is_keynote_sequence = bool(routes) and all(r == "keynote_motion" for r in routes)
+        if not is_keynote_sequence:
+            for idx in range(1, len(routes)):
+                if routes[idx] and routes[idx] == routes[idx - 1]:
+                    adjacent_repeats.append(idx + 1)
+                    findings.append(_finding("adjacent_route_repetition", "warning",
+                                             f"Slide {idx + 1} repeats adjacent route {routes[idx]!r}.", slide=idx + 1))
+            if len(routes) >= 3 and len(set(routes)) == 1:
+                findings.append(_finding("zero_route_diversity", "error",
+                                         f"All {len(routes)} slides share identical route {routes[0]!r}."))
 
     return {
         "schema": SCHEMA, "section": "art_direction", **_summarize(findings, unchecked=unchecked),

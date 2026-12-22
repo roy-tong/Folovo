@@ -184,6 +184,63 @@ class VisualEvalTest(unittest.TestCase):
             rc = ve.main(["--spec", str(spec_file), "--pptx", str(pptx_path)])
             self.assertEqual(0, rc)
 
+    def test_stage_keynote_guardrails_catch_simulation_lab_and_crowding(self) -> None:
+        # 1) Pure automated keynote_motion sequence passes cleanly with zero errors/warnings
+        clean_keynote = {
+            "title": "产品发布会 Keynote",
+            "purpose": "keynote",
+            "slides": [
+                {
+                    "layout": "keynote_motion",
+                    "title": "自动全景巡航",
+                    "interactive": {"kind": "frame_scrubber", "mode": "panorama", "src": "pano.jpg", "autoplay": True, "minimal": True},
+                },
+                {
+                    "layout": "keynote_motion",
+                    "title": "自动激光扫幕",
+                    "interactive": {"kind": "before_after_slider", "autoplay": True, "minimal": True},
+                },
+                {
+                    "layout": "keynote_motion",
+                    "title": "零滑块场景演进",
+                    "interactive": {"kind": "scenario_morph", "autoplay": True, "scenarios": [{"label": "A", "metrics": []}]},
+                },
+            ],
+        }
+        ok_rep = ve.evaluate_art_direction(clean_keynote)
+        self.assertEqual("PASS", ok_rep["verdict"], ok_rep["findings"])
+
+        # 2) Multi-slider simulation lab + crowded cards + manual controls trigger stage warnings
+        cluttered = {
+            "title": "产品路演",
+            "purpose": "keynote",
+            "slides": [
+                {
+                    "title": "满屏滑块仿真页",
+                    "interactive": {
+                        "kind": "param_simulator",
+                        "controls": [{"id": "a"}, {"id": "b"}, {"id": "c"}],
+                        "outputs": [{"id": "out", "expr": "a+b+c"}],
+                    },
+                },
+                {
+                    "title": "卡片挤占动效页",
+                    "interactive": {"kind": "before_after_slider", "autoplay": False, "minimal": False},
+                    "cards": [{"title": "C1"}, {"title": "C2"}],
+                },
+            ],
+        }
+        warn_rep = ve.evaluate_art_direction(cluttered)
+        ids = {f["id"] for f in warn_rep["findings"]}
+        self.assertIn("simulation_lab_on_stage", ids)
+        self.assertIn("interactive_stage_crowding", ids)
+        self.assertIn("manual_controls_on_stage", ids)
+
+        # 3) Explicit qa_sandbox mode permits multi-slider param_simulator without simulation_lab_on_stage
+        sandbox_spec = dict(cluttered, delivery_mode="qa_sandbox", slides=[cluttered["slides"][0]])
+        sb_rep = ve.evaluate_art_direction(sandbox_spec)
+        self.assertNotIn("simulation_lab_on_stage", {f["id"] for f in sb_rep["findings"]})
+
 
 if __name__ == "__main__":
     unittest.main()

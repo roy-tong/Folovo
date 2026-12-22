@@ -1,10 +1,16 @@
 # Feature status
 
-Last updated: 2026-12-17 · Version: 1.5.2
+Last updated: 2026-12-22 · Version: 1.6.1
 
 States: **Available** means exercised end to end and covered by tests. **Preview** means it works but has less mileage or a known gap. **Not yet** means it is designed but not shipped.
 
 Folovo remains in **early preview**. L2/L3 acceptance has not passed and it is not a delegated service. The scenario declarations below are discovery and verification references, not adoption claims.
+
+## Keynote Motion Presentation & Presentation Strategy (1.6.0–1.6.1, 2026-12-22)
+
+- **Stage Keynote automated motion (`ovo_content.interactive_widgets`, `deck_routes.py`, `art_director.py`, `docs/03-表达与演示产品策略-v1-20261222.md`)**: Codifies three explicit delivery modes (`stage_keynote`, `executive_read`, `qa_sandbox`). Stage presentations default to `layout="keynote_motion"` (34/66 minimal narrative + full visual canvas) with zero-fiddle automated motion (`frame_scrubber` 60fps Canvas spherical 360° auto-pan & smooth sequence glide, `before_after_slider` auto-sweep wipe, `scenario_morph` rolling-number showcase), single-file offline HTML (`connect-src 'none'`), and auto-dimming chapter navigation (`←/→`, `F`, `N`).
+- **Anti-simulation-lab quality guardrails (`folovo/visual_eval.py`)**: Automatically flags `simulation_lab_on_stage` (3+ manual sliders outside `qa_sandbox`), `interactive_stage_crowding` (cards crowding a motion canvas), and `manual_controls_on_stage` (`autoplay=False`/`minimal=False` in `stage_keynote`).
+- **Real-file SHA-256 media binding (`--media-binding` / `ovo.media-binding/1`)**: Validates local media bytes on disk before deck export, blocking missing files, hash tampering, path traversal (`../`), absolute paths, symlink escapes, and slide/shot mismatches.
 
 ## Risk-tiered delivery, Studio Deck + PPTX, Preference Learning & Visual Eval (1.5.0, 2026-12-15)
 
