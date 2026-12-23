@@ -4,14 +4,14 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "folovo"
-version = "1.6.3"
+version = "1.6.4"
 description = "Folovo: from signal to folio. Keyword-driven multi-source content and document intelligence with local time series."
 readme = "README.md"
 requires-python = ">=3.9"
 license = { text = "MIT" }
 authors = [{ name = "Roy.Tong" }]
 keywords = ["content-production", "document-production", "reports", "presentations", "research", "intelligence", "rss", "aihot", "mcp", "agent-skill"]
-dependencies = ["ovo-lab>=1.8.3"]
+dependencies = ["ovo-lab>=1.8.4"]
 
 [project.urls]
 Homepage = "https://roy-tong.github.io/ovo/folovo/"

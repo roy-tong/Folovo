@@ -596,7 +596,15 @@ FACT_PACK_ACCEPTED_STATUSES = ("supported", "verified")
 def _fact_pack_item(pack: Dict[str, Any], fact: Dict[str, Any], path: str) -> Dict[str, Any]:
     claim = str(fact.get("claim") or "").strip()
     claim_id = str(fact.get("claim_id") or "")
-    digest = hashlib.sha1((FACT_PACK_SCHEMA + path + claim_id + claim).encode("utf-8")).hexdigest()
+    source_project = str(pack.get("project_id") or Path(path).stem)
+    identity = source_project + "\n" + claim_id
+    digest = hashlib.sha1(identity.encode("utf-8")).hexdigest()
+    content_hash = hashlib.sha256(json.dumps({
+        key: fact.get(key) for key in (
+            "claim", "status", "scope", "conditions", "limitations",
+            "evidence_classes", "evidence_ids", "artifact_version", "release_policy",
+        )
+    }, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
     conditions = [str(c) for c in fact.get("conditions") or []]
     limitations = [str(x) for x in fact.get("limitations") or []]
     body = claim
@@ -611,6 +619,7 @@ def _fact_pack_item(pack: Dict[str, Any], fact: Dict[str, Any], path: str) -> Di
             "name": "科研事实包",
             "weight": 1.0,
             "fact_pack": path,
+            "project_id": source_project,
             "claim_id": claim_id,
             "status": str(fact.get("status") or ""),
             "evidence_classes": [str(c) for c in fact.get("evidence_classes") or []],
@@ -623,7 +632,7 @@ def _fact_pack_item(pack: Dict[str, Any], fact: Dict[str, Any], path: str) -> Di
         "title_original": None,
         "summary": clean_text(body, 900),
         "content_excerpt": clean_text(body, 1500),
-        "url": "resovo-fact-pack://%s#%s" % (Path(path).name, claim_id),
+        "url": "resovo-fact-pack://%s/%s" % (source_project, claim_id),
         "url_page": path,
         "author": None,
         "published_at": pack.get("generated_at"),
@@ -631,7 +640,7 @@ def _fact_pack_item(pack: Dict[str, Any], fact: Dict[str, Any], path: str) -> Di
         "lang": "zh",
         "category": "other",
         "tags": ["fact_pack"],
-        "native": {"score": None, "score_kind": "fact_pack", "content_hash": digest},
+        "native": {"score": None, "score_kind": "fact_pack", "content_hash": content_hash},
         "query": {},
         "rank_score": 95.0,
         "cluster_id": "",
@@ -643,13 +652,13 @@ def _fact_pack_item(pack: Dict[str, Any], fact: Dict[str, Any], path: str) -> Di
 
 
 def add_fact_pack(project_id: str, path: str) -> Dict[str, Any]:
-    """Ingest a ``resovo.scientific-fact-pack/1`` as evidence (CORE-174).
+    """Synchronize a ``resovo.scientific-fact-pack/1`` into the active evidence pool.
 
-    The pack's boundaries travel with every fact: scope, conditions, evidence
-    classes and limitations are stored on the item and repeated in its text.
-    Claims Resovo has not marked supported/verified are refused, and a pack
-    without those boundary fields is rejected as a whole rather than silently
-    flattened into neutral "facts".
+    Source project plus claim ID identifies a conclusion. Changed content or
+    boundaries supersede the active item and preserve the old item in history;
+    explicit exclusions retract active material. Missing items in an incremental
+    pack stay unchanged. The pack's boundaries travel with every fact and are
+    repeated in its text; packs without those fields are rejected as a whole.
     """
     project = load_project(project_id)
     if (project.get("intake") or {}).get("status") != "confirmed":
@@ -662,30 +671,78 @@ def add_fact_pack(project_id: str, path: str) -> Dict[str, Any]:
     if not isinstance(pack, dict) or pack.get("schema") != FACT_PACK_SCHEMA:
         raise ValueError("不是 %s 文档" % FACT_PACK_SCHEMA)
     facts = pack.get("facts")
-    if not isinstance(facts, list) or not facts:
-        raise ValueError("科研事实包没有 facts")
+    excluded = pack.get("excluded_unverified_claim_ids") or []
+    if not isinstance(facts, list) or not isinstance(excluded, list) or (not facts and not excluded):
+        raise ValueError("科研事实包没有 facts 或明确撤回项")
     for index, fact in enumerate(facts):
         for field in ("scope", "conditions", "evidence_classes", "limitations", "claim_id", "claim", "status"):
             if field not in fact:
                 raise ValueError("facts[%d] 缺少必填字段 %s；事实包必须携带证据边界" % (index, field))
 
     existing_items = read_jsonl(project_id, "items.jsonl")
-    existing_urls = {canonical_url(item.get("url") or item.get("url_page") or "") for item in existing_items}
-    added: List[Dict[str, Any]] = []
+    source_project = str(pack.get("project_id") or pack_path.stem)
+    replacements: Dict[tuple[str, str], Dict[str, Any]] = {}
+    withdrawn: set[tuple[str, str]] = {
+        (source_project, str(claim_id)) for claim_id in excluded if str(claim_id or "").strip()
+    }
     refused: List[Dict[str, str]] = []
     for fact in facts:
         status = str(fact.get("status") or "").lower()
+        claim_id = str(fact.get("claim_id") or "")
         if status not in FACT_PACK_ACCEPTED_STATUSES:
-            refused.append({"claim_id": str(fact.get("claim_id") or ""), "status": status,
+            refused.append({"claim_id": claim_id, "status": status,
                             "reason": "only supported/verified claims are evidence"})
+            if claim_id:
+                withdrawn.add((source_project, claim_id))
             continue
-        item = _fact_pack_item(pack, fact, str(pack_path))
-        key = canonical_url(item["url"])
-        if key in existing_urls:
+        replacements[(source_project, claim_id)] = _fact_pack_item(pack, fact, str(pack_path))
+
+    def current_key(item: Dict[str, Any]) -> tuple[str, str]:
+        source = item.get("source") or {}
+        if source.get("kind") != "scientific_fact":
+            return "", ""
+        claim_id = str(source.get("claim_id") or "")
+        old_project = str(source.get("project_id") or "")
+        if not old_project and Path(str(source.get("fact_pack") or "")).name == pack_path.name:
+            old_project = source_project
+        return old_project, claim_id
+
+    history = read_jsonl(project_id, "fact-pack-history.jsonl")
+    items: List[Dict[str, Any]] = []
+    added: List[Dict[str, Any]] = []
+    updated: List[Dict[str, Any]] = []
+    unchanged: List[Dict[str, Any]] = []
+    retracted: List[str] = []
+    handled: set[tuple[str, str]] = set()
+    for old in existing_items:
+        key = current_key(old)
+        if key in withdrawn:
+            retracted.append(key[1])
+            history.append({"event": "retracted", "at": pack.get("generated_at"), "item": old})
             continue
-        existing_urls.add(key)
-        added.append(item)
-    items = dedupe(existing_items + added)
+        if key in replacements:
+            handled.add(key)
+            new = replacements[key]
+            if (old.get("native") or {}).get("content_hash") == (new.get("native") or {}).get("content_hash"):
+                items.append(old)
+                unchanged.append(old)
+            else:
+                history.append({"event": "superseded", "at": pack.get("generated_at"), "item": old,
+                                "replacement_id": new["id"]})
+                items.append(new)
+                updated.append(new)
+            continue
+        items.append(old)
+    for key, item in replacements.items():
+        if key not in handled and key not in withdrawn:
+            items.append(item)
+            added.append(item)
+    if history:
+        write_jsonl(project_id, "fact-pack-history.jsonl", history)
+
+    regular_items = [i for i in items if (i.get("source") or {}).get("kind") != "scientific_fact"]
+    scientific_items = [i for i in items if (i.get("source") or {}).get("kind") == "scientific_fact"]
+    items = dedupe(regular_items) + scientific_items
     _assign_evidence(items)
     write_jsonl(project_id, "items.jsonl", items)
     entities = _entities_from_items(project, items)
@@ -695,14 +752,15 @@ def add_fact_pack(project_id: str, path: str) -> Dict[str, Any]:
     cov = coverage(project_id)
     write_json(project_id, "coverage.json", cov)
     _db_save_research(project_id, items, facts_out, entities)
-    return {"added": len(added), "refused": refused, "fact_pack": pack.get("generated_at"),
+    return {"added": len(added), "updated": len(updated), "unchanged": len(unchanged),
+            "retracted": sorted(set(retracted)), "refused": refused, "fact_pack": pack.get("generated_at"),
             "items": len(items), "coverage": cov}
 
 
 def _fact_pack_command(args) -> int:
     result = add_fact_pack(args.project, args.path)
-    print("已导入科研事实包：新增 %d 条，拒绝 %d 条，当前证据 %d 条" % (
-        result["added"], len(result["refused"]), result["items"]))
+    print("已同步科研事实包：新增 %d 条，更新 %d 条，撤回 %d 条，拒绝 %d 条，当前证据 %d 条" % (
+        result["added"], result["updated"], len(result["retracted"]), len(result["refused"]), result["items"]))
     for row in result["refused"]:
         print("  拒绝 %s（status=%s）：%s" % (row["claim_id"], row["status"], row["reason"]))
     return 0

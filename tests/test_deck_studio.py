@@ -182,6 +182,86 @@ class FolovoDeckStudioTest(unittest.TestCase):
             self.assertFalse(bad["ok"])
             self.assertEqual("FAIL", bad["media_binding"]["verdict"])
 
+    def test_bound_media_uses_verified_bytes_and_preserves_last_good_deck(self):
+        import base64
+        import hashlib
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            approved = root / "approved.png"
+            old = root / "old.png"
+            approved.write_bytes(b"approved-image-bytes")
+            old.write_bytes(b"old-image-bytes")
+            binding = {
+                "schema": "ovo.media-binding/1", "binding_id": "mb-revision", "project_id": "p",
+                "assets": [{"asset_id": "A1", "ref": "approved.png", "kind": "image",
+                            "sha256": "sha256:" + hashlib.sha256(approved.read_bytes()).hexdigest()}],
+                "bindings": [{"asset_id": "A1", "target_kind": "slide", "target_id": "02", "role": "after"}],
+            }
+
+            def spec(side):
+                return {"title": "Media revision", "slides": [
+                    {"label": "01", "title": "Cover"},
+                    {"label": "02", "title": "Compare", "interactive": {
+                        "kind": "before_after_slider", "before": dict(side), "after": dict(side)}},
+                ]}
+
+            spec_path = root / "spec.json"
+            spec_path.write_text(json.dumps(spec({"asset_id": "A1"})), encoding="utf-8")
+            out = root / "out"
+            good = deck_studio.compose_deck(spec_path, out_dir=out, media_binding=binding)
+            self.assertTrue(good["ok"], good)
+            self.assertIn(base64.b64encode(b"approved-image-bytes").decode(), Path(good["html"]).read_text())
+
+            official = out / "deck.html"
+            official.write_text("last good", encoding="utf-8")
+            spec_path.write_text(json.dumps(spec({"src": "old.png"})), encoding="utf-8")
+            stale = deck_studio.compose_deck(spec_path, out_dir=out, media_binding=binding)
+            self.assertFalse(stale["ok"])
+            self.assertEqual("last good", official.read_text(encoding="utf-8"))
+            self.assertTrue(Path(stale["preview_html"]).is_file())
+
+            approved.unlink()
+            for document in (spec_path, spec({"src": "approved.png"})):
+                official.write_text("last good", encoding="utf-8")
+                failed = deck_studio.compose_deck(document, out_dir=out, media_binding=binding)
+                self.assertFalse(failed["ok"])
+                self.assertEqual("last good", official.read_text(encoding="utf-8"))
+
+    def test_bound_before_after_roles_cannot_be_swapped(self):
+        import hashlib
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name, payload in (("before.png", b"before"), ("after.png", b"after")):
+                (root / name).write_bytes(payload)
+            binding = {
+                "schema": "ovo.media-binding/1", "binding_id": "mb-roles", "project_id": "p",
+                "assets": [{"asset_id": name.split(".")[0].upper(), "ref": name, "kind": "image",
+                            "sha256": "sha256:" + hashlib.sha256((root / name).read_bytes()).hexdigest()}
+                           for name in ("before.png", "after.png")],
+                "bindings": [
+                    {"asset_id": "BEFORE", "target_kind": "slide", "target_id": "02", "role": "before"},
+                    {"asset_id": "AFTER", "target_kind": "slide", "target_id": "02", "role": "after"},
+                ],
+            }
+
+            def document(before, after):
+                return {"title": "Roles", "slides": [
+                    {"label": "01", "title": "Cover"},
+                    {"label": "02", "title": "Compare", "interactive": {
+                        "kind": "before_after_slider", "before": before, "after": after}},
+                ]}
+
+            path = root / "spec.json"
+            path.write_text(json.dumps(document({"asset_id": "BEFORE"}, {"asset_id": "AFTER"})), encoding="utf-8")
+            good = deck_studio.compose_deck(path, out_dir=root / "out", media_binding=binding)
+            self.assertTrue(good["ok"], good)
+            path.write_text(json.dumps(document({"src": "after.png"}, {"src": "before.png"})), encoding="utf-8")
+            swapped = deck_studio.compose_deck(path, out_dir=root / "out", media_binding=binding)
+            self.assertFalse(swapped["ok"])
+            self.assertIn("RENDERED_MEDIA_MISMATCH", json.dumps(swapped["media_binding"]["errors"]))
+
     def test_fashion_directions_cli_and_mcp_with_style_and_frameless(self):
         proposal = design.propose_directions({"title": "高定展陈提案"})
         self.assertEqual(len(proposal["directions"]), 3)

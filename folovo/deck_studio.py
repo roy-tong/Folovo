@@ -141,6 +141,10 @@ def compose_deck(
     }
     if "media_binding" in rendered:
         result["media_binding"] = rendered["media_binding"]
+    if rendered.get("preview_path"):
+        result["preview_html"] = rendered["preview_path"]
+    if not binding_ok:
+        return result
 
     if pptx:
         from .renderers.studio_pptx import render_studio_pptx

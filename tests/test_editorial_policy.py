@@ -5,6 +5,7 @@ import json
 import os
 import tempfile
 import unittest
+from unittest import mock
 
 from folovo import design, generate, host_context, intake, projects, review
 
@@ -98,6 +99,16 @@ class EditorialPolicyIntegrationTests(unittest.TestCase):
         })
         good_review = review.review_draft(pid, "D1")
         self.assertEqual("PASS", good_review["verdict"], good_review["issues"])
+
+    def test_learned_voice_rules_reach_draft_and_platform_prompt_packs(self):
+        project = projects.create_project("写作偏好测试", seed_type="article", intent="polish")
+        intake.apply_defaults(project["id"])
+        intake.confirm_task(project["id"])
+        with mock.patch("folovo.preference_learning.load_learned_voice_prompt",
+                        return_value="用户已学习禁词/避讳表达（禁止使用）：临时样机编号甲"):
+            for stage in ("draft", "platform_adapt"):
+                pack = generate.prompt_pack(project["id"], stage)
+                self.assertIn("临时样机编号甲", pack["system"])
 
     def test_default_outline_is_constructive_unless_audit_mode(self):
         project = projects.create_project("产品立项方案", seed_type="product", title="新硬件立项")

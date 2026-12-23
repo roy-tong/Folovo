@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from folovo import agent, cli, generate, host_context, intake, mcp, projects, review
+from folovo import agent, cli, generate, host_context, intake, mcp, projects, research, review
 
 
 class HostOpenWorkflowTest(unittest.TestCase):
@@ -27,6 +27,45 @@ class HostOpenWorkflowTest(unittest.TestCase):
         else:
             os.environ["FOLOVO_HOME"] = self.old
         self.tmp.cleanup()
+
+    def test_fact_pack_updates_replays_and_explicitly_retracts_by_source_project(self):
+        pack_path = Path(self.tmp.name) / "same-name.json"
+
+        def fact(claim_id, statement, scope="local"):
+            return {
+                "claim_id": claim_id, "claim": statement, "status": "supported", "scope": scope,
+                "conditions": [], "evidence_classes": ["primary_empirical"],
+                "evidence_ids": ["E-" + claim_id], "limitations": ["local only"],
+            }
+
+        def sync(source_project, facts, excluded=None):
+            pack_path.write_text(json.dumps({
+                "schema": "resovo.scientific-fact-pack/1", "project_id": source_project,
+                "generated_at": "2026-12-23T00:00:00+00:00", "facts": facts,
+                "excluded_unverified_claim_ids": excluded or [],
+            }), encoding="utf-8")
+            return research.add_fact_pack(self.pid, str(pack_path))
+
+        first = sync("p1", [fact("C1", "Robots arrive in 20 seconds."), fact("C2", "Operators carry batteries.")])
+        self.assertEqual(2, first["added"])
+        replay = sync("p1", [fact("C1", "Robots arrive in 20 seconds."), fact("C2", "Operators carry batteries.")])
+        self.assertEqual(2, replay["unchanged"])
+        changed = sync("p1", [fact("C1", "Robots arrive in 30 seconds.", "narrow")])
+        self.assertEqual(1, changed["updated"])
+        self.assertEqual([], changed["retracted"])
+        sync("p2", [fact("C1", "Another project keeps this statement.")])
+        retracted = sync("p1", [], ["C1"])
+        self.assertEqual(["C1"], retracted["retracted"])
+
+        items = [i for i in projects.read_jsonl(self.pid, "items.jsonl")
+                 if i["source"].get("kind") == "scientific_fact"]
+        self.assertEqual({("p1", "C2"), ("p2", "C1")},
+                         {(i["source"]["project_id"], i["source"]["claim_id"]) for i in items})
+        prompt = generate.prompt_pack(self.pid, "draft")["user"]
+        self.assertNotIn("20 seconds", prompt)
+        self.assertIn("Operators carry batteries", prompt)
+        history = projects.read_jsonl(self.pid, "fact-pack-history.jsonl")
+        self.assertEqual(["superseded", "retracted"], [row["event"] for row in history])
 
     def test_strategy_wait_is_invalidated_by_draft_and_review_gate_survives(self):
         def next_mcp(planning):
