@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.6.4 — 2026-12-23
+
+### Fixed
+
+- Scientific fact packs synchronize by source project and claim ID: changed claims and boundaries replace the active item, explicit exclusions retract stale evidence from future prompt packs, unchanged replays are idempotent, and old items remain in local history.
+- Learned voice rules now reach both draft and platform-adaptation prompt packs.
+- Studio media bindings resolve `asset_id` references and verify final embedded bytes per slide and before/after role. Missing, stale, swapped or rootless media produces only a preview; successful publication atomically replaces the previous deck.
+
+### Changed
+
+- Require `ovo-lab>=1.8.4` for final-media verification and revision-safe atomic publication.
+
+### Verification
+
+- 340 unit tests pass (15 conditional skips), including second-sync retraction, unchanged replay, cross-project identity, stale/missing media, last-good preservation and swapped before/after roles.
+
 ## 1.6.3 — 2026-12-22
 
 ### Fixed

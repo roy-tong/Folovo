@@ -100,7 +100,7 @@ def augment_prompt_pack(
 ) -> Tuple[str, Dict[str, Any], Dict[str, Any]]:
     """Inject editorial rules, audience, disclosure level and visual assets into prompts."""
     compiled = directives_for(project, stage=stage)
-    block = compiled["prompt_block"]
+    block = rules_for(project, stage)
     if stage != "seed_analyze" and block not in system:
         system = system.rstrip() + "\n\n" + block
     enriched = dict(user_data)
