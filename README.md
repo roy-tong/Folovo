@@ -4,7 +4,7 @@
 
 **From signal to folio.**
 
-Folovo is agent-native professional information and content operations. Bring an article, a product, a company, an event, or a half-formed thought. Your agent uses Folovo to find the evidence, propose topics, build an outline, and draft for the platform you actually publish on. The same evidence ledger can become a static HTML deck; the editions export also supports editable PowerPoint text.
+Folovo is the evidence-backed content & creative deck engine inside **[OVO Lab](https://roy-tong.github.io/ovo/en.html)**. Bring an article, a product, a company, an event, or a half-formed thought. Your agent uses Folovo to find the evidence, propose topics, build an outline, and draft for the platform you actually publish on (or feed brand-aligned landing/creative briefs downstream to Adovo & Growovo). The same evidence ledger can become a Keynote-grade static HTML deck; the editions export also supports editable PowerPoint text.
 
 It is not a generic writing tool or a prompt wrapper that writes faster. It keeps an evidence ledger, stops when the evidence is thin, and asks you to confirm the task and the final draft. Topic and outline confirmation follows the collaboration mode you choose.
 
