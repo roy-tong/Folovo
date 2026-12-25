@@ -70,6 +70,8 @@ def cmd_sources(_: argparse.Namespace) -> int:
 
 
 def cmd_doctor(args: argparse.Namespace) -> int:
+    from .offline_doctor import offline_requested as _off_req, run_offline_doctor as _off_run
+    if _off_req(args): return _off_run(args)
     selected = resolve_sources(args.sources, args.days)
     print(f"doctor：query={args.query!r}，sources={','.join(selected)}")
     feed_items = profile_feeds(args.profile) if args.profile else None
@@ -965,6 +967,7 @@ def build_parser() -> argparse.ArgumentParser:
     doctor.add_argument("--sources", default="auto")
     doctor.add_argument("--en", default=None)
     doctor.add_argument("--profile", action="append", default=[], help="同时体检 feed profile")
+    doctor.add_argument("--offline", action="store_true", help="离线自检：只校验信源适配器与本地配置，不发网络请求")
     doctor.set_defaults(func=cmd_doctor)
 
     sources = signal_sub.add_parser("sources", help="列出信源和默认 RSS")

@@ -37,8 +37,22 @@ creative = ["ovo-lab>=1.8.3", "markdown-it-py"]
 folovo = "folovo.cli:main"
 folovo-mcp = "folovo.mcp:main"
 
-[tool.setuptools.packages.find]
-include = ["folovo*"]
+[tool.setuptools]
+packages = [
+    "folovo",
+    "folovo.renderers",
+    "folovo._skills",
+    "folovo._skills.references",
+]
+include-package-data = false
+
+[tool.setuptools.package-dir]
+folovo = "folovo"
+"folovo.renderers" = "folovo/renderers"
+"folovo._skills" = "skills/folovo"
+"folovo._skills.references" = "skills/folovo/references"
 
 [tool.setuptools.package-data]
 folovo = ["design_primitives.json"]
+"folovo._skills" = ["*.md", "scripts/*"]
+"folovo._skills.references" = ["*.md"]

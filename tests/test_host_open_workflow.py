@@ -29,21 +29,41 @@ class HostOpenWorkflowTest(unittest.TestCase):
         self.tmp.cleanup()
 
     def test_fact_pack_updates_replays_and_explicitly_retracts_by_source_project(self):
+        import hashlib
+
+        def csha(obj):
+            return hashlib.sha256(json.dumps(obj, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+        def with_rec(rec):
+            body = {k: v for k, v in rec.items() if k != "record_sha256"}
+            return dict(body, record_sha256=csha(body))
+
         pack_path = Path(self.tmp.name) / "same-name.json"
 
-        def fact(claim_id, statement, scope="local"):
+        def fact(claim_id, statement, scope="local", project="p1"):
+            sd = csha({"statement": statement, "scope": scope, "conditions": [], "limitations": ["local only"]})
+            ev = with_rec({"id": "E-" + claim_id, "project_id": project, "summary": "controlled run", "evidence_class": "primary_empirical",
+                           "verification_status": "PASS", "verification_authority": "MACHINE_CHECKED", "lifecycle_scope": "active"})
+            lk = with_rec({"id": "L-" + claim_id, "source_id": claim_id, "target_id": ev["id"], "relation": "supported_by",
+                           "confidence": "registered_deterministic", "claim_digest": sd})
             return {
-                "claim_id": claim_id, "claim": statement, "status": "supported", "scope": scope,
-                "conditions": [], "evidence_classes": ["primary_empirical"],
-                "evidence_ids": ["E-" + claim_id], "limitations": ["local only"],
+                "claim_id": claim_id, "claim_version": 1, "claim": statement, "status": "supported", "scope": scope,
+                "conditions": [], "evidence_classes": ["primary_empirical"], "evidence_ids": [ev["id"]], "limitations": ["local only"],
+                "statement_digest": sd, "evidence_records": [ev], "support_links": [lk], "verification_receipts": [],
             }
 
-        def sync(source_project, facts, excluded=None):
-            pack_path.write_text(json.dumps({
-                "schema": "resovo.scientific-fact-pack/1", "project_id": source_project,
-                "generated_at": "2026-12-23T00:00:00+00:00", "facts": facts,
-                "excluded_unverified_claim_ids": excluded or [],
-            }), encoding="utf-8")
+        def sync(source_project, facts, withdrawals=None):
+            gen = "2026-12-23T00:00:00+00:00"
+            excl = [] if facts else ["C-unlisted"]
+            body = {
+                "schema": "resovo.scientific-fact-pack/2", "project_id": source_project,
+                "generated_at": gen, "facts": facts, "withdrawals": withdrawals or [],
+                "excluded_unverified_claim_ids": excl,
+            }
+            doc = dict(body, pack_digest=csha({"project_id": source_project, "generated_at": gen,
+                                             "facts": facts, "withdrawals": withdrawals or [],
+                                             "excluded_unverified_claim_ids": excl}))
+            pack_path.write_text(json.dumps(doc), encoding="utf-8")
             return research.add_fact_pack(self.pid, str(pack_path))
 
         first = sync("p1", [fact("C1", "Robots arrive in 20 seconds."), fact("C2", "Operators carry batteries.")])
@@ -53,9 +73,20 @@ class HostOpenWorkflowTest(unittest.TestCase):
         changed = sync("p1", [fact("C1", "Robots arrive in 30 seconds.", "narrow")])
         self.assertEqual(1, changed["updated"])
         self.assertEqual([], changed["retracted"])
-        sync("p2", [fact("C1", "Another project keeps this statement.")])
-        retracted = sync("p1", [], ["C1"])
-        self.assertEqual(["C1"], retracted["retracted"])
+        sync("p2", [fact("C1", "Another project keeps this statement.", project="p2")])
+
+        # Omission and excluded_unverified_claim_ids never retract; only authorized withdrawals do.
+        not_retracted = sync("p1", [], [])
+        self.assertEqual([], not_retracted["retracted"])
+        bad_w = sync("p1", [], [{"claim_id": "C1", "authorization": {"fake": True}}])
+        self.assertEqual([], bad_w["retracted"])
+        self.assertTrue(any(r["status"] == "withdrawal" for r in bad_w["refused"]))
+
+        auth = with_rec({"id": "J-W1", "project_id": "p1", "actor_type": "HUMAN_SIGNED", "actor_name": "owner",
+                         "outcome": "APPROVED", "confirmation_channel": "cli_confirmed", "approval_receipt_sha256": "a" * 64,
+                         "target_ids": ["C1"], "target_versions": {"C1": 2}})
+        withdrawn = sync("p1", [], [{"claim_id": "C1", "authorization": auth}])
+        self.assertEqual(["C1"], withdrawn["retracted"])
 
         items = [i for i in projects.read_jsonl(self.pid, "items.jsonl")
                  if i["source"].get("kind") == "scientific_fact"]

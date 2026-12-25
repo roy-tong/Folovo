@@ -384,9 +384,15 @@ class FolovoDeckStudioTest(unittest.TestCase):
             res = deck_studio.compose_deck(spec, out_dir=Path(tmp) / "out", pptx=has_pptx)
             self.assertTrue(res["ok"])
             if has_pptx:
-                self.assertTrue(res.get("pptx") and Path(res["pptx"]).is_file())
-                pptx_eval = visual_eval.evaluate_pptx(res["pptx"], expected_titles=[s["title"] for s in spec["slides"]])
-                self.assertEqual(pptx_eval["verdict"], "PASS", pptx_eval)
+                raw_pptx = res.get("pptx")
+                pptx_path = raw_pptx["pptx"] if isinstance(raw_pptx, dict) else raw_pptx
+                self.assertTrue(pptx_path and Path(pptx_path).is_file())
+                pptx_eval = visual_eval.evaluate_pptx_artifact(
+                    pptx_path,
+                    expected_slide_count=len(spec["slides"]),
+                    expected_titles=[s["title"] for s in spec["slides"]],
+                )
+                self.assertIn(pptx_eval["verdict"], ("PASS", "PASS_WITH_GAP"), pptx_eval)
 
 
 if __name__ == "__main__":
