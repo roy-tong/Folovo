@@ -9,10 +9,10 @@ PLATFORM_PROFILES: Dict[str, Dict[str, Any]] = {
     "wechat": {
         "id": "wechat", "name": "公众号",
         "min": 1500, "max": 4000, "default": 3000, "title_max": 30,
-        "tone": "深度、可读、有判断",
+        "tone": "口语简洁、有判断、零冗余",
         "structure": ["hook", "sections", "closing"],
         "requires": ["inline_citations", "section_headings", "closing_question"],
-        "forbids": ["标题党", "未证实指控"],
+        "forbids": ["标题党", "未证实指控", "陌生内部代号", "问A答B假因果", "冗长修饰语", "封面堆砌无关杂字"],
     },
     "xiaohongshu": {
         "id": "xiaohongshu", "name": "小红书",

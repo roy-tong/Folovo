@@ -117,11 +117,19 @@ def replace_blockquotes(html: str) -> str:
 
 
 def enhance_svg(html: str) -> str:
-    """Constrain inline SVG to the reading column and exempt it from width checks."""
-    style = "display:block;max-width:100%;height:auto;margin:0 auto"
+    """Constrain inline SVG to the reading column and prevent fixed-pixel overflow."""
+    style = "display:block;width:100%;max-width:100%;height:auto;margin:0 auto"
+    has_viewbox = bool(re.search(r'\bviewBox\s*=\s*["\'][^"\']+["\']', html, re.I))
 
-    def add_style(match: re.Match) -> str:
+    def normalize_svg(match: re.Match) -> str:
         tag = match.group(0)
+        tag_has_vb = bool(re.search(r'\bviewBox\s*=\s*["\'][^"\']+["\']', tag, re.I))
+        if tag_has_vb:
+            # Strip fixed pixel width/height attributes so WeChat/preview containers
+            # scale cleanly via viewBox instead of overflowing 677px/375px columns.
+            tag = re.sub(r'\s+(?:width|height)\s*=\s*["\']\s*\d+(?:\.\d+)?(?:px)?\s*["\']', "", tag, flags=re.I)
+            if not re.search(r'\bwidth\s*=', tag, re.I):
+                tag = tag.replace("<svg", '<svg width="100%"', 1)
         if re.search(r'\bstyle\s*=', tag, re.I):
             return re.sub(
                 r'\bstyle\s*=\s*"([^"]*)"',
@@ -132,10 +140,11 @@ def enhance_svg(html: str) -> str:
             )
         return tag.replace("<svg", f'<svg style="{style}"', 1)
 
-    html = re.sub(r"<svg\b[^>]*>", add_style, html, count=1, flags=re.I)
+    html = re.sub(r"<svg\b[^>]*>", normalize_svg, html, flags=re.I)
+    overflow_rule = "overflow:hidden" if has_viewbox else "overflow-x:auto"
     return (
         '<section data-ignore-width="" '
-        'style="margin:20px 0;max-width:100%;overflow-x:auto;box-sizing:border-box">'
+        f'style="margin:20px 0;max-width:100%;{overflow_rule};box-sizing:border-box">'
         + html
         + "</section>"
     )

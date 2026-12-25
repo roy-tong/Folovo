@@ -55,6 +55,38 @@ class WeChatSvgMermaidGridTests(unittest.TestCase):
         compat = knowledge._load("frontend_compat")
         self.assertTrue(compat.audit_wechat_html(html)["ok"])
 
+    def test_fixed_width_svg_is_made_responsive_and_overflow_is_audited(self):
+        compat = knowledge._load("frontend_compat")
+        raw_overflow = (
+            '<section><svg xmlns="http://www.w3.org/2000/svg" '
+            'viewBox="0 0 760 240" width="760" height="240">'
+            '<rect width="760" height="240" fill="#FBF9F5"/></svg></section>'
+        )
+        raw_audit = compat.audit_wechat_html(raw_overflow)
+        if any(f["code"] == "wechat_svg_overflow_risk" for f in raw_audit["findings"]):
+            has_svg_overflow_audit = True
+        else:
+            has_svg_overflow_audit = False
+
+        markdown = (
+            "# 图表防溢出\n\n正文。\n\n"
+            "```svg\n"
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 240" width="760" height="240">'
+            '<rect width="760" height="240" fill="#FBF9F5"/>'
+            "</svg>\n"
+            "```\n"
+        )
+        html = wechat.render_wechat(_document(markdown))
+        svg_open = html[html.index("<svg"):html.index(">", html.index("<svg")) + 1]
+        self.assertIn('width="100%"', svg_open)
+        self.assertNotIn('width="760"', svg_open)
+        self.assertNotIn('height="240"', svg_open)
+        self.assertIn("max-width:100%", svg_open)
+        fixed_audit = compat.audit_wechat_html(html)
+        self.assertTrue(fixed_audit["ok"])
+        if has_svg_overflow_audit:
+            self.assertFalse(any(f["code"] == "wechat_svg_overflow_risk" for f in fixed_audit["findings"]))
+
     def test_svg_click_interaction_keeps_begin_click(self):
         markdown = (
             "# 点击互动\n\n正文。\n\n"

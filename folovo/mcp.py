@@ -8,6 +8,7 @@ from typing import Any, Dict, List, Optional
 from . import __version__, agent, deck, delivery, evaluation, exporting, generate, ingest, intake, platforms, projects, research, review as review_mod, store
 from .feeds import describe as describe_feeds
 from .pipeline import load_run, run_sweep
+from .mcp_validation import error_reply as _mcp_error_reply, validate_tool_input as _validate_mcp_input
 from .sources import FEEDS, SOURCE_REGISTRY
 
 SERVER_NAME = "folovo"
@@ -157,7 +158,7 @@ TOOLS: List[Dict[str, Any]] = [
                 "studio_spec": {"type": ["object", "string"], "description": "ovo.deck-studio/1 spec dict or JSON path"},
                 "media_binding": {"type": ["object", "string"], "description": "optional ovo.media-binding/1 manifest dict or JSON path for SHA-256 asset verification"},
             },
-            "required": [],
+            "required": ["project"],
         },
     },
     {
@@ -197,6 +198,7 @@ TOOLS: List[Dict[str, Any]] = [
                 "modified": {"type": "boolean"},
                 "exception": {"type": "boolean"},
             },
+            "required": ["project"],
         },
     },
     {
@@ -223,7 +225,7 @@ TOOLS: List[Dict[str, Any]] = [
         "inputSchema": {"type": "object", "properties": {
             "project": {"type": "string"}, "context": {"type": "object"},
             "action": {"type": "string", "enum": ["apply", "import_askovo_reasoning"]},
-            "askovo_reasoning": {"type": ["object", "string"]}}},
+            "askovo_reasoning": {"type": ["object", "string"]}}, "required": ["project"]},
     },
     {
         "name": "folovo_apply",
@@ -250,6 +252,8 @@ TOOLS: List[Dict[str, Any]] = [
             "before": {}, "after": {}, "reason": {"type": "string"}, "event_id": {"type": "string"}}},
     },
 ]
+from .mcp_validation import apply_schema_contracts as _apply_schema_contracts  # noqa: E402
+_apply_schema_contracts(TOOLS)
 
 #: Old names stay callable for one release but are not listed by ``tools/list``.
 _LEGACY_ACTIONS = {
@@ -619,6 +623,7 @@ def _call_tool(name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
         name, defaults = _LEGACY_ACTIONS[name]
         for key, value in defaults.items():
             arguments.setdefault(key, value)
+    arguments = _validate_mcp_input(name, arguments, TOOLS)
     if name == "folovo_start":
         source = str(arguments.get("url") or arguments.get("input") or "").strip()
         seed_article = None
@@ -753,7 +758,7 @@ def _handle(message: Dict[str, Any]) -> None:
                                 duration_ms=int((__import__("time").monotonic() - started) * 1000),
                                 error_code=type(exc).__name__, product_event="mcp.tool.failed",
                                 attempt_id=attempt_id, details={"phase": "tool", "intent": name})
-            _respond(request_id, _tool_result(f"{type(exc).__name__}: {exc}", is_error=True))
+            _mcp_error_reply(exc, request_id, _tool_result, _respond)
         return
 
     _respond(request_id, error={"code": -32601, "message": f"Method not found: {method}"})
