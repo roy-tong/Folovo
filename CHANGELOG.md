@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.6.6 — 2026-12-25
+
+### Fixed / Changed
+
+- Package split submodules (`generate_parts`, `slide_plan_parts`, `sources_parts`) into Folovo wheel via explicit `packages` and `package-dir` mappings; lightweight `folovo.fast_cli` entry serves probes with dynamically resolved version and delegates real commands to `folovo.cli`.
+- Clarify MCP stage=draft schema guidance (`markdown` field and `host_context_revision`); decompose generator, slide-plan and sources modules with public facades preserved.
+
+### Verification
+
+- Wheel content and clean-install profile command verified; Folovo offline suite passes.
+
 ## 1.6.5 — 2026-12-25
 
 ### Added
