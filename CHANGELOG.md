@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.6.5 — 2026-12-25
+
+### Added
+
+- Packaged Folovo skill and reference files inside the wheel (`folovo._skills` and `folovo._skills.references`) with explicit package lists and offline discovery support; `fact_packs` sharing improvements and new host-open / MCP repair tests.
+
+### Fixed
+
+- MCP parameter validation for platform tools and local `offline doctor` checks; WeChat SVG overflow audit compatibility guard across older ovo-lab pins; `research.py` / `cli.py` / `platforms.py` repair alignment and deck_studio test stabilization.
+
+### Verification
+
+- Standalone CI Python 3.9 and 3.12, Windows smoke, shared-consumer, clean-install and font smoke suites pass.
+
 ## 1.6.4 — 2026-12-23
 
 ### Fixed

@@ -1,4 +1,4 @@
 """Folovo: from signal to folio. Keyword-driven content and document intelligence with local time series."""
 
-__version__ = "1.6.4"
+__version__ = "1.6.5"
 SCHEMA_VERSION = "folovo/1"
