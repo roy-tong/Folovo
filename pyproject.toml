@@ -34,7 +34,7 @@ professional = ["ovo-lab>=1.8.3"]
 creative = ["ovo-lab>=1.8.3", "markdown-it-py"]
 
 [project.scripts]
-folovo = "folovo.cli:main"
+folovo = "folovo.fast_cli:main"
 folovo-mcp = "folovo.mcp:main"
 
 [tool.setuptools]
