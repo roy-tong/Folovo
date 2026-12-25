@@ -233,7 +233,7 @@ TOOLS: List[Dict[str, Any]] = [
         "inputSchema": {"type": "object", "properties": {
             "project": {"type": "string"},
             "stage": {"type": "string", "enum": ["seed_analyze", "topics", "outline", "draft", "platform_adapt"]},
-            "response": {"type": "object"}, "provenance": {"type": "object"}},
+            "response": {"type": "object", "description": "Stage payload. For stage=draft, include non-empty string markdown (field name is markdown, not body_markdown) and echo host_context_revision from the prompt pack."}, "provenance": {"type": "object"}},
             "required": ["project", "stage", "response"]},
     },
     {

@@ -34,7 +34,7 @@ professional = ["ovo-lab>=1.8.3"]
 creative = ["ovo-lab>=1.8.3", "markdown-it-py"]
 
 [project.scripts]
-folovo = "folovo.cli:main"
+folovo = "folovo.fast_cli:main"
 folovo-mcp = "folovo.mcp:main"
 
 [tool.setuptools]
@@ -43,6 +43,9 @@ packages = [
     "folovo.renderers",
     "folovo._skills",
     "folovo._skills.references",
+    "folovo.generate_parts",
+    "folovo.slide_plan_parts",
+    "folovo.sources_parts",
 ]
 include-package-data = false
 
@@ -51,6 +54,9 @@ folovo = "folovo"
 "folovo.renderers" = "folovo/renderers"
 "folovo._skills" = "skills/folovo"
 "folovo._skills.references" = "skills/folovo/references"
+"folovo.generate_parts" = "folovo/generate_parts"
+"folovo.slide_plan_parts" = "folovo/slide_plan_parts"
+"folovo.sources_parts" = "folovo/sources_parts"
 
 [tool.setuptools.package-data]
 folovo = ["design_primitives.json"]
