@@ -11,7 +11,18 @@ requires-python = ">=3.9"
 license = { text = "MIT" }
 authors = [{ name = "Roy.Tong" }]
 keywords = ["content-production", "document-production", "reports", "presentations", "research", "intelligence", "rss", "aihot", "mcp", "agent-skill"]
-dependencies = ["ovo-lab>=1.8.4"]
+dependencies = [
+    "ovo-lab>=1.8.4",
+    "feedparser>=6",
+    "beautifulsoup4>=4.12",
+    "pypdf>=4",
+    "python-docx>=1.1",
+    "python-pptx>=1.0",
+    "markdown-it-py>=3",
+    "Pillow>=10",
+    "rapidfuzz>=3",
+    "jieba>=0.42",
+]
 
 [project.urls]
 Homepage = "https://roy-tong.github.io/ovo/folovo/"

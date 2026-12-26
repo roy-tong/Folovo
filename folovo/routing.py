@@ -99,20 +99,70 @@ PLANS: Dict[str, Dict[str, Any]] = {
     },
 }
 
-# 关键词是下限识别，不是分类器；拿不准就落到默认档（深度文章）。
+# 关键词是下限识别，不是分类器；拿不准就落到默认档并给出澄清选项。
 CUES: List[Dict[str, Any]] = [
     {"intent": "polish", "weight": 3,
-     "words": ("润色", "改写", "改一下", "帮我改", "顺一顺", "校对", "措辞", "polish", "rephrase")},
+     "words": ("润色", "改写", "改一下", "改这段", "改这句", "改这篇", "改得", "帮我改",
+               "顺一顺", "顺顺", "校对", "措辞", "语气", "缩一下", "改短", "polish", "rephrase", "tighten")},
     {"intent": "deck", "weight": 3,
-     "words": ("bp", "商业计划", "路演", "提案", "方案", "演示", "ppt", "pitch", "slides", "deck")},
+     "words": ("bp", "商业计划", "路演", "提案", "方案", "演示", "幻灯片", "投资委员会", "投委会",
+               "两张", "三张", "几张", "几页", "汇报材料", "ppt", "pptx", "pitch", "slides", "slide", "deck", "keynote")},
     {"intent": "report", "weight": 3,
-     "words": ("报告", "调研", "白皮书", "盘点", "行业研究", "report", "survey")},
+     "words": ("报告", "调研", "白皮书", "盘点", "行业研究", "拆解一下", "研究一下", "report", "survey")},
     # 新闻类只认「时间压力」信号；「发布会/翻车」是题材，归 seed_type 管，不算意图。
     {"intent": "news", "weight": 2,
-     "words": ("热点", "突发", "刚刚", "刷屏", "热搜", "时效", "trending", "breaking")},
+     "words": ("热点", "突发", "刚刚", "刚发生", "快评", "刷屏", "热搜", "时效", "trending", "breaking")},
     {"intent": "take", "weight": 2,
-     "words": ("观点", "我觉得", "我的看法", "评论", "评价一下", "立场", "take")},
+     "words": ("观点", "我觉得", "我的看法", "评论", "评价一下", "立场", "吐槽", "聊聊", "take")},
 ]
+
+NEGATION_PREFIXES = ("不要做", "不用做", "别做", "不是做", "不要写", "不用写", "别写",
+                     "不要", "不用", "别", "不是", "无需", "不必", "不做", "不写",
+                     "don't make", "do not make", "not a ", "no ", "without ")
+
+SWITCH_MARKERS = ("改成", "改为", "换成", "转为", "只改", "只润色", "只写", "直接做", "直接写", "而是")
+
+CLARIFY_OPTIONS = [
+    {"intent": "polish", "label": "润色改写（基于已有原文）"},
+    {"intent": "take", "label": "观点评论 / 快评"},
+    {"intent": "article", "label": "深度文章（带证据账本）"},
+    {"intent": "report", "label": "调研报告"},
+    {"intent": "deck", "label": "演示稿 / BP / 汇报页"},
+]
+
+
+def _split_clauses(text: str) -> List[str]:
+    import re
+    # First split on punctuation, then split on explicit pivot phrases like 只改/改成/只润色/直接做
+    # so no-space inputs such as "不要做PPT只润色原文" and "别写报告改成PPT" isolate negation cleanly.
+    pivot_re = "(" + "|".join(re.escape(m) for m in SWITCH_MARKERS) + ")"
+    parts: List[str] = []
+    for raw in re.split(r"[，,。；;！!\n]+", text):
+        raw = raw.strip()
+        if not raw:
+            continue
+        sub = re.split(pivot_re, raw)
+        buf = ""
+        for piece in sub:
+            if not piece:
+                continue
+            if piece in SWITCH_MARKERS:
+                if buf.strip():
+                    parts.append(buf.strip())
+                buf = piece
+            else:
+                buf += piece
+        if buf.strip():
+            parts.append(buf.strip())
+    return parts
+
+
+def _is_negated(clause: str, word: str) -> bool:
+    idx = clause.find(word)
+    if idx < 0:
+        return False
+    window = clause[max(0, idx - 12):idx].strip()
+    return any(prefix in window for prefix in NEGATION_PREFIXES)
 
 
 def plan(intent: str = DEFAULT_INTENT) -> Dict[str, Any]:
@@ -129,31 +179,58 @@ def plan(intent: str = DEFAULT_INTENT) -> Dict[str, Any]:
 
 
 def classify(text: str, seed_type: str = "", goal: str = "") -> Dict[str, Any]:
-    """按关键词给一个意图；拿不准就返回默认档并说明为什么没定。"""
+    """按关键词与否定窗口给一个意图；拿不准时标 low 并附澄清选项。"""
     haystack = " ".join(str(part or "") for part in (text, goal)).lower()
+    clauses = _split_clauses(haystack) or [haystack]
     scores: Dict[str, int] = {}
     hits: Dict[str, List[str]] = {}
-    for cue in CUES:
-        for word in cue["words"]:
-            if word and word in haystack:
-                scores[cue["intent"]] = scores.get(cue["intent"], 0) + int(cue["weight"])
-                hits.setdefault(cue["intent"], []).append(word)
+    negated: List[str] = []
+    for clause in clauses:
+        for cue in CUES:
+            intent_name = cue["intent"]
+            for word in cue["words"]:
+                if not word or word not in clause:
+                    continue
+                if _is_negated(clause, word):
+                    if intent_name not in negated:
+                        negated.append(intent_name)
+                    continue
+                scores[intent_name] = scores.get(intent_name, 0) + int(cue["weight"])
+                hits.setdefault(intent_name, []).append(word)
+    for neg_intent in negated:
+        if neg_intent in scores and not hits.get(neg_intent):
+            scores.pop(neg_intent, None)
     if not scores:
+        options = [opt for opt in CLARIFY_OPTIONS if opt["intent"] not in negated]
         return {"intent": DEFAULT_INTENT, "label": PLANS[DEFAULT_INTENT]["label"],
                 "weight": PLANS[DEFAULT_INTENT]["weight"], "confidence": "low",
-                "reasons": ["没有命中任何意图关键词；按默认档（深度文章）走"],
+                "reasons": ["没有命中任何未被否定的意图关键词；按默认档（深度文章）走，建议确认意图"],
+                "negated_intents": negated,
+                "clarify_options": options,
                 "seed_type": seed_type or "unknown"}
     ranked = sorted(scores.items(), key=lambda item: (-item[1], item[0]))
     intent = ranked[0][0]
     tied = [name for name, score in ranked if score == ranked[0][1]]
     confidence = "low" if len(tied) > 1 else ("high" if ranked[0][1] >= 3 else "medium")
     reasons = [f"命中「{word}」→ {PLANS[intent]['label']}" for word in hits.get(intent, [])[:3]]
+    if negated:
+        reasons.append("已排除否定意图：" + " / ".join(PLANS[n]["label"] for n in negated if n in PLANS))
+    out: Dict[str, Any] = {
+        "intent": intent,
+        "label": PLANS[intent]["label"],
+        "weight": PLANS[intent]["weight"],
+        "confidence": confidence,
+        "reasons": reasons,
+        "negated_intents": negated,
+        "seed_type": seed_type or "unknown",
+    }
     if len(tied) > 1:
         reasons.append("多个意图同分：" + " / ".join(PLANS[name]["label"] for name in tied)
                        + "；按名称排序取第一个，请显式 --intent 确认")
-    return {"intent": intent, "label": PLANS[intent]["label"],
-            "weight": PLANS[intent]["weight"], "confidence": confidence,
-            "reasons": reasons, "seed_type": seed_type or "unknown"}
+        out["clarify_options"] = [
+            {"intent": name, "label": PLANS[name]["label"]} for name in tied
+        ]
+    return out
 
 
 def for_project(project: Dict[str, Any]) -> Dict[str, Any]:
