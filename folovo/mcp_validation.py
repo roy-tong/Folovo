@@ -71,6 +71,11 @@ def apply_schema_contracts(tools: List[Dict[str, Any]]) -> None:
                     {"if": {"required": ["action"], "properties": {"action": {"const": "select_topic"}}},
                      "then": {"required": ["topic_id"]}},
                 ]
+            elif name == "folovo_editorial_memory":
+                sch["allOf"] = [
+                    {"if": {"required": ["action"], "properties": {"action": {"const": "rollback"}}},
+                     "then": {"required": ["event_id"]}},
+                ]
             elif name == "folovo_research":
                 sch["required"] = []
                 sch["allOf"] = [

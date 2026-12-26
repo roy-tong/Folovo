@@ -245,7 +245,7 @@ TOOLS: List[Dict[str, Any]] = [
         "name": "folovo_editorial_memory",
         "description": "Read verified adoption decisions/notes or manage local My Voice / My Taste preference learning (action=summary|record_feedback|synthesize|status|rollback).",
         "inputSchema": {"type": "object", "properties": {
-            "action": {"type": "string", "enum": ["summary", "record_feedback", "synthesize", "status", "rollback"], "default": "summary"},
+            "action": {"type": "string", "enum": ["summary", "record_feedback", "synthesize", "status", "rollback"], "default": "status"},
             "runs": {"type": "array", "items": {"type": "string"}}, "owner": {"type": "string"},
             "publications": {"type": "array", "items": {"type": "string"}}, "store_dir": {"type": "string"},
             "kind": {"type": "string"}, "decision": {"type": "string"}, "category": {"type": "string"},
@@ -697,11 +697,12 @@ def _call_tool(name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
     if name == "folovo_platforms":
         return _tool_result(_dump(platforms.load_profiles()))
     if name == "folovo_editorial_memory":
-        if str(arguments.get("action") or "summary") != "summary":
-            from . import preference_learning
-            return _tool_result(_dump(preference_learning.handle_mcp(arguments)))
-        return _tool_result(_dump(evaluation.editorial_memory(
-            arguments.get("runs") or [], str(arguments.get("owner") or ""), arguments.get("publications") or ())))
+        action = str(arguments.get("action") or "status")
+        if action == "summary" and (arguments.get("runs") or arguments.get("owner") or arguments.get("publications")):
+            return _tool_result(_dump(evaluation.editorial_memory(
+                arguments.get("runs") or [], str(arguments.get("owner") or ""), arguments.get("publications") or ())))
+        from . import preference_learning
+        return _tool_result(_dump(preference_learning.handle_mcp(dict(arguments, action="status" if action == "summary" else action))))
     return _tool_result(f"未知工具：{name}", is_error=True)
 
 
