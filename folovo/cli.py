@@ -287,6 +287,23 @@ def cmd_start(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_compile_pack(args: argparse.Namespace) -> int:
+    from .compile_pack import compile_pack as _compile_pack
+    draft_text = Path(args.draft_file).read_text(encoding="utf-8") if args.draft_file else ""
+    sources = json.loads(Path(args.sources_file).read_text(encoding="utf-8")) if args.sources_file else []
+    res = _compile_pack(
+        prompt=args.prompt,
+        draft_text=draft_text,
+        sources=sources if isinstance(sources, list) else sources.get("sources", []),
+        allowed_domains=args.allow_domain,
+    )
+    if args.json:
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+    else:
+        print(f"compile-pack: {res['status']} intent={res['intent']} formal_ready={res['formal_ready']}")
+    return 0 if res["status"] != "FAIL" else 1
+
+
 def cmd_route(args: argparse.Namespace) -> int:
     if args.project:
         project = projects.load_project(args.project)
@@ -1025,6 +1042,14 @@ def build_parser() -> argparse.ArgumentParser:
     route.add_argument("--seed-type", default="", help="配合 text 使用的种子类型")
     route.add_argument("--json", action="store_true")
     route.set_defaults(func=cmd_route)
+
+    cpack = sub.add_parser("compile-pack", help="单次调用意图路由与来源/正文 URL 白名单预检")
+    cpack.add_argument("--prompt", required=True, help="用户任务描述")
+    cpack.add_argument("--draft-file", default="", help="可选正文文件（检查其中 URL 白名单）")
+    cpack.add_argument("--sources-file", default="", help="可选来源列表 JSON 文件")
+    cpack.add_argument("--allow-domain", action="append", default=[], help="允许的域名（可重复）")
+    cpack.add_argument("--json", action="store_true")
+    cpack.set_defaults(func=cmd_compile_pack)
 
     watch_parser = sub.add_parser("watch", help="托管式内容监控：到期项目与下一步（不生成内容）")
     watch_sub = watch_parser.add_subparsers(dest="watch_action", required=True)
