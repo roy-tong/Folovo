@@ -3,9 +3,15 @@ name: folovo
 description: Folovo 内容生产工作流：从一篇文章、产品、公司、事件、人物、技术、政策或随机文本出发，先由 Agent 引导补齐平台/读者/目标，再扩展研究、建立证据账本、生成选题和大纲；用户确认后按公众号/小红书/知乎/X 等平台写成有引用的成稿。规范场景为 direct-polish（已有文章直接润色）、open-host-collaboration（宿主上下文与语义产物协作）、creative-deck-delivery（已批准稿生成创意静态 HTML，无 PPTX，视觉 QA 待完成）。也保留可选 `folovo signal` 采集插件（关键词多信源 sweep、SQLite 时间序列）、12 个高层 MCP 工具和真实盲评入口。触发词：Folovo、直接润色、文章润色、宿主协作、创意 deck、内容生产、选题、大纲、成稿、事件复盘、产品评测、公司观察、平台改写、公众号、小红书、知乎、多信源采集、研究素材、AIHOT 数据。
 ---
 
-# Folovo
+# Folovo → 已按「3+1 架构」并入 `Resovo`（研究出版/Deck）与 `Adovo`（营销文案合规），保留 `folovo` 兼容别名
 
-Folovo 是 OVO Lab 产品线的内容生产产品，**用户在自己的 Agent 里使用**；Skill/MCP 是主入口，CLI 是调试/headless。，内部引擎叫 **Signal**。它有两种用法：
+> **2026-12-27 3+1 架构收敛说明**：原 Folovo 研究信号、证据账本、直通润色数字对账、深度报告与原生 HTML/PDF/DOCX/PPTX/`ovo.deck-review/1` 编译审查已完整并入 **`ovo-resovo`**（`ovo resovo` / `resovo-mcp`）；多平台营销脚本与落地页合规改稿已并入 **`ovo-adovo`**（`ovo adovo` / `adovo-mcp`）。历史命令 `folovo` 与 `folovo-mcp` 保持 100% 兼容转发。策略检索统一调用 **`ovo_strategy_search`**（`product: "resovo"` 或 `"adovo"`）。
+
+## 首要 AI-Native 策略调度与版本绑定执行闭环（`resovo-mcp` / `ovo resovo` / 兼容别名 `folovo`）
+
+1. **宿主语义理解与多路神经检索**：由宿主 AI 提取交付物意图、读者上下文与明确禁用项（如「只润色不改数字、不要做 PPT」），以 `structured_intent` 或 3–6 组症状/机制 `expanded_queries` 调用 **`ovo_strategy_search`**（`product: "resovo"`）或 `ovo_session_open`（必要时查阅 `ovo_experience_catalog`），自主权衡直通润色数字守恒（`folovo:direct-source-preserving-polish`）、多源独立证据门禁（`folovo:evidence-first-investigative-ledger`）与建设性单页收尾等经验。
+2. **计划核验与类型化 DAG 执行（`ovo_session_check` → `ovo_session_commit` → `ovo_session_execute`）**：通过 `ovo_folovo_project_op` 管理持久化项目状态机（`start`、`add_evidence`、`mutate_context` 支持 `folovo.host-context/2` `patch|replace|remove` 并自动令旧审稿批准失效、`polish_parity` 原文数字多重集对账、`approve` 成稿 SHA-256 绑定具名批准、`export_proof`），以及原生导出 `export-html` / `export-deck` / `export-pdf` / `export-docx` / `export-pptx` 与 `ovo_folovo_review_deck`（`ovo.deck-review/1`）。
+3. **动态观察与无感沉淀（`ovo_session_observe` / `ovo_experience_ingest`）**：用户改口或成稿修订触发局部节点失效重排；新增写作教训直接用自然语言通过 `ovo_experience_ingest` 入库，无需维护关键词表。它有两种用法：
 
 1. **内容工作流**（主）：开放输入 → Agent 引导 → 研究 → 证据 → 选题 → 大纲 → 按模式确认 → 平台成稿。
 2. **`folovo signal`**（可选插件）：需要关键词采集时，`folovo signal sweep` 跑一次多源采集，输出简报和 JSONL，写入 SQLite 时间序列；写作主链不依赖它。
@@ -14,7 +20,7 @@ Folovo 是 OVO Lab 产品线的内容生产产品，**用户在自己的 Agent �
 
 ## 先调用 next
 
-需要组合或插入任务时，用 `folovo next <project> --planning '{}'` 或 `folovo_next(project, planning={})` 获取候选与提案格式，核对材料后提交决定；已选任务见 `recommended_actions`，既有确认要求见 `workflow_gate`。每完成一步，先调用 `./scripts/folovo next <project> --json`（MCP `folovo_next`），按 `next_tool` / `next_command` 继续，**不要硬编码流程**。
+需要组合或插入任务时，用 `folovo next <project> --planning '{}'` 或 `folovo_next(project, planning={})` 获取候选与提案格式，核对材料后提交决定；已选任务见 `recommended_actions`，既有确认要求见 `workflow_gate`。每完成一步，可通过原生 `folovo status --dir <project>` / MCP `ovo_folovo_project_op`（`op="status"`）或 `folovo next <project> --json` 核查当前证据门禁、数字对账与版本批准状态，**不要硬编码流程**。
 
 ## 协作模式
 
@@ -38,7 +44,7 @@ Folovo 是 OVO Lab 产品线的内容生产产品，**用户在自己的 Agent �
 | `open-host-collaboration` | 宿主已有读者/产品上下文，或已生成选题、大纲、草稿、平台稿 | `context` / `prompt` / `apply` / `next`；MCP `folovo_context` / `folovo_apply` / `folovo_next`。输出带上下文版本（revision）与来源记录的产物、选择性失效状态和下一步；独立跨宿主真实任务、具名结果验收和 L2/L3 仍未完成。 |
 | `creative-deck-delivery` | 已有批准稿，需要宿主完成创意概念、视觉参考与自由页面 | `deck <project> D1 --tier creative`，再用 `--creative-file`；MCP `folovo_export`（`format=deck`）传 `creative`。输出 `creative-plan.json`、deck brief 和静态 `deck.html`（`pending_visual_qa`）；无 PPTX，独立视觉 QA、真实盲评、采用和 L2/L3 仍未完成。 |
 
-真实比较从 `python3 -m ovo_eval` 开始，协议见下文「盲评与真实采用」。准备数据不等于独立评审或通过验收。
+真实比较从原生 `ovo eval` 开始，协议见下文「盲评与真实采用」。准备数据不等于独立评审或通过验收。
 
 ## 什么时候用
 
@@ -107,14 +113,18 @@ Folovo 是 OVO Lab 产品线的内容生产产品，**用户在自己的 Agent �
 
 离线/无模型时加 `--no-model`，会生成**骨架稿**并在草稿里标注；接入宿主模型或 API 后才生成完整长稿。
 
-`deck` 是导出后的可选动作，不是第五道门。已有的结构草稿和专业版可使用清单声明的旧版渲染器。标准多版式 HTML 走 `export-draft --format editions --targets deck`；本次新生成的非空 HTML 与匹配的有效 `render-manifest.json` 同时存在才算渲染成功。导出记录实际模块与 executable 的完整身份哈希。`--tier creative` 生成 `creative-plan.json`（业务目标、受众、事实、缺口与分镜按证据填好，概念、母题、艺术指导和 3–5 张视觉参考留 `pending_author`）与不含固定页的 `deck-brief.json`；宿主按 pending 字段写完后提交概念、视觉参考及自由 HTML 页面到 `deck ... --creative-file creative.json`（MCP `folovo_export` 的 `format=deck` + `creative` 对象），生成实际 `deck.html`，状态为 `pending_visual_qa`。数字必须能在材料中找到；功能成功不等于视觉验收。不承诺 PPTX，不把 HTML 说成可编辑演示文件。导出同时返回 `layout_audit` 和 `deck_review`（`ovo.deck-review/1`：标题承诺数量与页面条目对账、字号下限、每页文字预算、深浅主题翻转、舞台居中与安全区、实测页/栏版心、卡片中部空洞、页脚重叠、破图、叙事节拍、图表与源锚点覆盖、主线页序、证据边界页位置）。创意档没有浏览器 measurements 时是 `UNCHECKED`，不是 `PASS`；error 级问题须写明 `audit_acknowledgement` 才可放行。改版前跑 `python3 -m ovo_content deck diff 旧.json 新.json`。
+`deck` 是导出后的可选动作，不是第五道门。已有的结构草稿和专业版可使用清单声明的旧版渲染器。标准多版式 HTML 走 `export-draft --format editions --targets deck`；本次新生成的非空 HTML 与匹配的有效 `render-manifest.json` 同时存在才算渲染成功。导出记录实际模块与 executable 的完整身份哈希。`--tier creative` 生成 `creative-plan.json`（业务目标、受众、事实、缺口与分镜按证据填好，概念、母题、艺术指导和 3–5 张视觉参考留 `pending_author`）与不含固定页的 `deck-brief.json`；宿主按 pending 字段写完后提交概念、视觉参考及自由 HTML 页面到 `deck ... --creative-file creative.json`（MCP `folovo_export` 的 `format=deck` + `creative` 对象），生成实际 `deck.html`，状态为 `pending_visual_qa`。数字必须能在材料中找到；功能成功不等于视觉验收。不承诺 PPTX，不把 HTML 说成可编辑演示文件。导出同时返回 `layout_audit` 和 `deck_review`（`ovo.deck-review/1`：标题承诺数量与页面条目对账、字号下限、每页文字预算、深浅主题翻转、舞台居中与安全区、实测页/栏版心、卡片中部空洞、页脚重叠、破图、叙事节拍、图表与源锚点覆盖、主线页序、证据边界页位置）。创意档没有浏览器 measurements 时是 `UNCHECKED`，不是 `PASS`；error 级问题须写明 `audit_acknowledgement` 才可放行。改版前跑原生 `ovo folovo review-deck --input 新.json --diff-old 旧.json`。
 
-## 一次导出公众号、博客和演示稿
+## 原生多格式导出（HTML / Deck / PDF / DOCX / PPTX）
 
-准备已审查批准的主稿和所需平台稿。在仓库中安装可选依赖 `python3 -m pip install '.[editions]'`，再运行以下命令。
+准备已审查批准的主稿，直接调用纯 Rust `folovo` / `ovo folovo`（无需安装任何 Python/pip 依赖）：
 
 ```bash
-folovo export-draft PROJECT D1 --format editions --targets wechat blog deck pptx
+folovo export-html --input draft.md --out wechat.html --title "标题"
+folovo export-deck --input slides.json --out deck.html
+folovo export-pdf  --input draft.md --out report.pdf --title "标题"
+folovo export-docx --input draft.md --out doc.docx --title "标题"
+folovo export-pptx --input slides.json --out deck.pptx
 ```
 
 MCP 使用 `folovo_export`，传 `format="editions"` 和 `targets=["wechat","blog","deck","pptx"]`。省略 targets 默认导出四种格式。用 `--out` 指定一个新目录，默认在项目 exports 下创建独立目录。任一目标缺少批准或渲染失败，整包停止，已有导出保留。
@@ -291,3 +301,13 @@ verdict：`PASS` / `PASS_WITH_GAP` / `FAIL`。FAIL 不能 `approve`。
 - 搜索优先用宿主 Agent 能力；不要把搜索 API 当默认依赖。
 - 公众号账号级 URL 只放本地配置，不提交仓库。
 - Folovo 处于 **early preview**，L2/L3 **未通过**，**不是委托服务**；仍在孵化/验证中，不对外宣称“可委托服务”。
+
+
+## AI-Native Strategy & Execution Loop (v4 Rust Core)
+
+当通过 `ovo` CLI 或 MCP（`folovo-mcp` / `ovo mcp`）处理开放式内容生产、改稿或视觉 deck 任务时，由宿主 AI 自主完成以下闭环，无需用户指定策略 ID 或手写扩展词：
+
+1. **语义理解与重构（宿主负责）：** 准确区分正向交付物（允许多交付物并行）与禁用范围（含双重否定与条件转折），自主生成 3–6 个症状/方法维度的 `expanded_queries` 与权威 `exclusions`，不依赖底层关键词规则猜测否定。
+2. **开启会话与取回经验（`ovo_session_open` / `ovo_strategy_search`）：** 传入 `expanded_queries`、`facts`、`exclusions` 取回相关经验与反例；候选稀疏或语义边界不清时主动调用 `ovo_experience_catalog` 审阅全量目录。
+3. **组合方案与硬约束核验（`ovo_session_check` → `ovo_session_commit`）：** 自由选用 0 条/多条目录策略（`choices`）或提出库外方案（`novel_proposals`），为每个动作节点绑定 `strategy_ids` 与 `depends_on`，交由 Rust 核验 URL 白名单、`ovo.deck-review/1` 版式审查及交付门禁。
+4. **动态观察与重排（`ovo_session_observe`）：** 用户改口、新增禁用要求或审稿反馈到达时，通过 `ovo_session_observe` 写入新事实/禁令，仅重排返回的 `invalidated_nodes` 与其下游依赖。
