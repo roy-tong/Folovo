@@ -2,6 +2,9 @@
 
 <p><a href="README.md">English</a> | <b>简体中文</b></p>
 
+> [!IMPORTANT]
+> **产品线整合公告（2026-12）：** Folovo 的能力已按真实业务场景拆解并入 OVO Lab 主线产品：多渠道营销文案、广告脚本与商品承接页改稿已内化至 **[Adovo (`roy-tong/Adovo`)](https://github.com/roy-tong/Adovo)**；多源行业信号采集、证据简报、长文润色与静态 HTML Deck 编译已整体并入 **[Resovo (`roy-tong/Resovo`)](https://github.com/roy-tong/Resovo)**（[Resovo 产品页](https://roy-tong.github.io/ovo/resovo/)）。本仓库保留作兼容归档参考。
+
 **把信号变成可交付的作品。**
 
 Folovo 是 agent 原生的专业信息与内容运营产品。你可以给一篇文章、一个产品、一家公司、一个事件，或者一段还没想清楚的想法。你的 agent 用 Folovo 找证据、提选题、搭大纲，再按你真正要发布的平台成稿。同一套证据账本，可以继续生成静态 deck；也可将批准稿导出为公众号片段、博客页面和可编辑的 PPTX 文字稿。

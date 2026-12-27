@@ -2,6 +2,9 @@
 
 <p><b>English</b> | <a href="README.zh-CN.md">简体中文</a></p>
 
+> [!IMPORTANT]
+> **Consolidation Notice (2026-12):** Folovo's capabilities are now unified into OVO Lab's core product lines: marketing ad scripts and storefront landing-page workflows live inside **[Adovo (`roy-tong/Adovo`)](https://github.com/roy-tong/Adovo)**, while multi-source industry signal sweeps, evidence briefs, article polishing, and static HTML decks live inside **[Resovo (`roy-tong/Resovo`)](https://github.com/roy-tong/Resovo)** ([Product Page](https://roy-tong.github.io/ovo/resovo/en.html)). This repository remains available as an archive and compatibility reference.
+
 **From signal to folio.**
 
 Folovo is the evidence-backed content & creative deck engine inside **[OVO Lab](https://roy-tong.github.io/ovo/en.html)**. Bring an article, a product, a company, an event, or a half-formed thought. Your agent uses Folovo to find the evidence, propose topics, build an outline, and draft for the platform you actually publish on (or feed brand-aligned landing/creative briefs downstream to Adovo & Growovo). The same evidence ledger can become a Keynote-grade static HTML deck; the editions export also supports editable PowerPoint text.
