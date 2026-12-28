@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.6.7 — 2026-12-28
+
+### Fixed / Changed
+
+- **Python 3.9 Compatibility & CLI Size Guard**: Restores Python 3.9 test compatibility and keeps `folovo/cli.py` within the module line-count guard (merged PR #25).
+- **3+1 Consolidation Alignment**: Documents consolidation of Folovo research/deck workflows into `Resovo` and marketing copy/lander checks into `Adovo`, while keeping `folovo` CLI and MCP contracts backward compatible.
+
+### Verification
+
+- Offline unit tests, out-of-box default tests, and wheel packaging checks pass.
+
 ## 1.6.6 — 2026-12-25
 
 ### Fixed / Changed
