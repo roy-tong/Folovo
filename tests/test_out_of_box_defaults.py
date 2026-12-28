@@ -1,8 +1,8 @@
 from __future__ import annotations
 
+import ast
 import os
 import sys
-import tomllib
 from pathlib import Path
 from unittest import TestCase, mock
 
@@ -13,8 +13,14 @@ if str(REPO) not in sys.path:
 
 class OutOfBoxDefaultsTest(TestCase):
     def test_pyproject_includes_default_document_and_zh_dependencies(self) -> None:
-        data = tomllib.loads((REPO / "pyproject.toml").read_text(encoding="utf-8"))
-        deps = " ".join(data["project"]["dependencies"]).lower()
+        text = (REPO / "pyproject.toml").read_text(encoding="utf-8")
+        try:
+            import tomllib
+        except ModuleNotFoundError:
+            dependencies = ast.literal_eval("[" + text.split("dependencies = [", 1)[1].split("]", 1)[0] + "]")
+        else:
+            dependencies = tomllib.loads(text)["project"]["dependencies"]
+        deps = " ".join(dependencies).lower()
         for pkg in (
             "feedparser",
             "beautifulsoup4",
