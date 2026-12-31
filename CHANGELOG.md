@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.6.8 — 2026-12-31
+
+### Fixed
+
+- Make RSS knowledge-bridge test fixture `pubDate` relative to current time so the `days=30` window never expires on calendar dates (fixes `test_rss_runtime_executes_shared_acquisition` failure from 2026-12-31 onwards).
+
 ## 1.6.7 — 2026-12-28
 
 ### Fixed / Changed
