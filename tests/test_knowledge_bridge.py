@@ -1,6 +1,8 @@
 """Shared knowledge pack consumption: provenance, overlay, and explicit fallback."""
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
+from email.utils import format_datetime
 import json
 import os
 import tempfile
@@ -65,7 +67,7 @@ class KnowledgeBridgeTest(unittest.TestCase):
                              url=feed["url"])
         response.body = (b"<rss><channel><title>F</title><item><title>Real title</title>"
                          b"<description>Real feed item</description>"
-                         b"<pubDate>Mon, 01 Dec 2026 08:00:00 GMT</pubDate>"
+                         b"<pubDate>" + format_datetime(datetime.now(timezone.utc) - timedelta(days=1)).encode("ascii") + b"</pubDate>"
                          b"<link>https://example.com/t</link></item></channel></rss>")
         response.text.return_value = response.body.decode()
         with mock.patch.object(sources, "FEEDS", []), \
